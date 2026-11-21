@@ -48,8 +48,8 @@ function filterParetoFrontier(items, priceOf, metricOf) {
   return result;
 }
 
-function codingIndexOf(record) {
-  return record.coding_index;
+function intelligenceIndexOf(record) {
+  return record.intelligence_index;
 }
 
 function buildAxisView(buckets, priceField, paretoOnly) {
@@ -59,13 +59,13 @@ function buildAxisView(buckets, priceField, paretoOnly) {
   var view = [];
   buckets.forEach(function (bucket) {
     var items = paretoOnly
-      ? filterParetoFrontier(bucket.items, priceOf, codingIndexOf)
+      ? filterParetoFrontier(bucket.items, priceOf, intelligenceIndexOf)
       : bucket.items.slice();
     var rows = items.map(function (record) {
       return {
         id: record.id,
         name: record.name,
-        coding_index: record.coding_index,
+        intelligence_index: record.intelligence_index,
         price_per_million: priceOf(record),
       };
     });

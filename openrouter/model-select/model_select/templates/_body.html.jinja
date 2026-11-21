@@ -2,8 +2,8 @@
 <h1>model-select report</h1>
 <fieldset>
   <legend>ランク分け設定</legend>
-  <label>coding_index 下限（閾値）:
-    <input type="number" id="threshold-input" min="{{ floor }}" step="1" value="{{ threshold_default }}">
+  <label>intelligence_index 下限（閾値）:
+    <input type="number" id="threshold-input" min="{{ floor }}" step="any" value="{{ threshold_default }}">
   </label>
   <label>bucketステップ幅:
     <input type="number" id="step-input" min="0.1" step="1" value="{{ step_default }}">
@@ -19,7 +19,7 @@
       フル表示
     </label>
   </p>
-  <p class="summary">coding_index &lt; {{ floor }} のモデルはPython側取得段階で恒久的に除外されており、この閾値では復活しません。Pareto表示は同じbucket内で価格・ベンチマーク双方において劣るモデルを隠します。</p>
+  <p class="summary">intelligence_index &lt; {{ floor }} のモデルはPython側取得段階で恒久的に除外されており、この閾値では復活しません。Pareto表示は同じbucket内で価格・ベンチマーク双方において劣るモデルを隠します。</p>
 </fieldset>
 <fieldset>
   <legend>プロバイダ絞り込み</legend>

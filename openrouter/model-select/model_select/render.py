@@ -12,7 +12,6 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-THRESHOLD_DEFAULT = 65
 STEP_DEFAULT = 3
 
 _TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
@@ -25,7 +24,7 @@ _ENV = Environment(
 def render_report(generated_at: datetime, records: list[dict], floor: float) -> str:
     """自己完結HTMLレポートを組み立てる。
 
-    ``records``は``id``/``name``/``provider``/``coding_index``/
+    ``records``は``id``/``name``/``provider``/``intelligence_index``/
     ``price_prompt_per_million``/``price_completion_per_million``の6フィールドを持つ
     フラットなモデルレコードのリスト。``provider``は``id``の``/``前（作成組織 slug）。
     ``floor``はPython側で既に足切り済みの下限値で、HTML側の閾値入力の``min``属性に使う。
@@ -39,6 +38,6 @@ def render_report(generated_at: datetime, records: list[dict], floor: float) -> 
         generated_at_display=generated_at.strftime("%Y-%m-%d %H:%M:%S %z"),
         records_json=records_json,
         floor=floor,
-        threshold_default=max(THRESHOLD_DEFAULT, floor),
+        threshold_default=floor,
         step_default=STEP_DEFAULT,
     )

@@ -15,13 +15,13 @@ function renderBucket(bucket) {
 
   var heading = document.createElement("h3");
   heading.textContent =
-    "coding_index [" + formatMetric(bucket.low) + ", " + formatMetric(bucket.high) + ")";
+    "intelligence_index [" + formatMetric(bucket.low) + ", " + formatMetric(bucket.high) + ")";
   frag.appendChild(heading);
 
   var table = document.createElement("table");
   var thead = document.createElement("thead");
   var headRow = document.createElement("tr");
-  ["モデル", "ID", "coding_index", "価格（$/M tokens）"].forEach(function (text) {
+  ["モデル", "ID", "intelligence_index", "価格（$/M tokens）"].forEach(function (text) {
     var th = document.createElement("th");
     th.textContent = text;
     headRow.appendChild(th);
@@ -41,9 +41,9 @@ function renderBucket(bucket) {
     tdId.textContent = row.id;
     tr.appendChild(tdId);
 
-    var tdCoding = document.createElement("td");
-    tdCoding.textContent = formatMetric(row.coding_index);
-    tr.appendChild(tdCoding);
+    var tdIntelligence = document.createElement("td");
+    tdIntelligence.textContent = formatMetric(row.intelligence_index);
+    tr.appendChild(tdIntelligence);
 
     var tdPrice = document.createElement("td");
     tdPrice.textContent = row.price_per_million.toFixed(2);
@@ -112,7 +112,7 @@ function renderAxis(containerId, summaryId, priceField, minimum, step, scoped, p
   var summary = document.getElementById(summaryId);
   clearChildren(container);
 
-  var buckets = groupByBucket(scoped, codingIndexOf, minimum, step);
+  var buckets = groupByBucket(scoped, intelligenceIndexOf, minimum, step);
   var view = buildAxisView(buckets, priceField, paretoOnly);
 
   summary.textContent =

@@ -7,7 +7,7 @@ SAMPLE_RECORDS = [
         "id": "openai/gpt-5.5",
         "name": "GPT-5.5",
         "provider": "openai",
-        "coding_index": 71.5,
+        "intelligence_index": 71.5,
         "price_prompt_per_million": 1.25,
         "price_completion_per_million": 10.0,
     },
@@ -15,7 +15,7 @@ SAMPLE_RECORDS = [
         "id": "anthropic/claude-sonnet-5",
         "name": "Claude Sonnet 5",
         "provider": "anthropic",
-        "coding_index": 70.0,
+        "intelligence_index": 70.0,
         "price_prompt_per_million": 3.0,
         "price_completion_per_million": 15.0,
     },
@@ -56,3 +56,8 @@ def test_render_report_embeds_generation_time():
     assert '<meta name="generated-at" content="2026-09-07T12:34:56+00:00">' in html
     assert '<time datetime="2026-09-07T12:34:56+00:00">2026-09-07 12:34:56 +0000</time>' in html
     assert "生成日時:" in html
+
+
+def test_render_report_uses_floor_as_initial_threshold():
+    html = render_report(datetime(2026, 9, 7, tzinfo=timezone.utc), SAMPLE_RECORDS, floor=20)
+    assert 'id="threshold-input" min="20" step="any" value="20"' in html

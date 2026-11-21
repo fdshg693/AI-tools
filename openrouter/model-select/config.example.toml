@@ -1,0 +1,2 @@
+# 取得する Intelligence Index の下限。HTML の初期閾値にも使う。
+intelligence_index_floor = 20
