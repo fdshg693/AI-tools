@@ -61,6 +61,31 @@ meta:
   version: 0.1.2
 ---
 
+- azspeech-cli
+---
+name: azspeech-cli
+description: Turns text or multi-speaker dialogue into an mp3/wav audio file with this project's `azspeech` CLI (Azure AI Speech text-to-speech). Covers choosing between `say` (one speaker, text or SSML) and `dialogue` (a YAML script that assigns a voice, style and speed to each speaker), picking Japanese voices from `azspeech voices`, writing scripts that sound natural, checking cost and length with `--dry-run` before synthesizing, and handling the output path. Use when asked to read text aloud, make narration, or produce a conversation/podcast-style audio file.
+
+# 前提条件: `azspeech` コマンドが PATH 上にインストール済み（`uv tool install --editable tools/azspeech`）で、
+# Azure Speech のキーとリージョンが環境変数（AZURE_SPEECH_KEY・AZURE_SPEECH_REGION）か
+# グローバル設定 ~/.config/azspeech/config.toml にあること。このスキルはインストール・リソース作成・キー設定を一切行わない。
+# 出力先は AZSPEECH_OUTPUT_DIR かプロジェクト設定 .azspeech.toml の output_dir で変えられる（既定は git ルート基準の temp/azspeech）
+# フラグの表はこのスキルに転記しない。正本は `azspeech --ai-help`（下で動的に埋め込む）
+# SKILL.md は薄いエントリ。台本の書き方と声の選び方は同階層の dialogue.md
+# このスキルの設計意図は同階層の README.md 参照（人間のメンテナ向け）
+meta:
+  tag: []
+  requires_repo_tools: azspeech
+  requires_env: AZURE_SPEECH_KEY, AZURE_SPEECH_REGION, AZSPEECH_OUTPUT_DIR
+  dependencies: httpx, PyYAML
+  requires_install: uv tool install --editable tools/azspeech
+  requires_hooks: none
+  requires_skills: none
+  status: experimental
+  description: no description
+  version: 1.0.0
+---
+
 - browser-context-tools
 ---
 name: browser-context-tools
