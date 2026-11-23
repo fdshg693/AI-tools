@@ -110,6 +110,21 @@ lines:
 - 429 と 5xx は `Retry-After`（無ければ指数バックオフ）で 3 回まで再試行する。標準の声の 429 は、レート上限（S0 は 30 TPS）だけでなく、その声のバックエンドの容量不足でも返る。
 - 声の一覧はキャッシュしない（一覧の取得は課金されない）。
 
+### 未検証・既知の課題
+
+実機で確かめたのは `southeastasia`・S0 での `voices`、`say`（mp3・wav・スタイル・DragonHD）、`dialogue`（1 リクエストと、上限を下げて 3 リクエストに分けた mp3・wav の連結）まで（2026-11-23）。
+
+- DragonHDOmni（`<声>:DragonHDOmniLatestNeural`）と MAI-Voice-2-Flash の ja-JP の声は、ドキュメントにはあるが `voices` の一覧に出なかった。Omni 向けの検証（`pause` のエラーなど）はテストだけで、実機では試していない。
+- 長さの概算はやや短めに出る（見本の台本で概算 0.5 分、実際は約 34 秒）。上限の 8 分は 10 分に対して余裕を取っているが、ぎりぎりの台本では注意。
+- `dialogue --dry-run` は、声の一覧と照合したかどうか（キーが無いと省く）を表示しない。
+- F0 で HD 音声が使えるかは未確認。
+
+### 音声認識（`transcribe`）を足すときのメモ
+
+- fast transcription: `POST https://{name}.cognitiveservices.azure.com/speechtotext/transcriptions:transcribe?api-version=2025-10-15`。multipart/form-data（`audio` と `definition` の JSON）で、TTS と同じキーを `Ocp-Apim-Subscription-Key` に付ける。同期で結果が返る。このため設定に `endpoint` を用意してある。
+- 話者分離は `definition` の `"diarization": {"maxSpeakers": 2, "enabled": true}`、言語は `"locales": ["ja-JP"]`。
+- F0 では fast / batch transcription が使えない。S0 の上限は 600 リクエスト / 分、1 ファイル 500MB 未満・5 時間未満。
+
 ## 設定
 
 上ほど優先し、キー単位で決まる。正本は `azspeech_core/config.py` の docstring。
