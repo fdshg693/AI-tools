@@ -8,3 +8,4 @@ export * from './scope';
 export * from './pareto';
 export * from './bucket';
 export * from './search';
+export * from './domains';

@@ -21,6 +21,16 @@ export function filterById<T extends { id: string }>(models: readonly T[], query
   return models.filter((model) => String(model.id ?? '').toLowerCase().includes(needle));
 }
 
+/** ID か名前の部分一致（大文字小文字を区別しない）。空の検索語なら全件。サイトの検索欄で使う。 */
+export function filterByText<T extends { id: string; name?: string }>(models: readonly T[], query: string): T[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [...models];
+  return models.filter(
+    (model) =>
+      String(model.id ?? '').toLowerCase().includes(needle) || String(model.name ?? '').toLowerCase().includes(needle),
+  );
+}
+
 function createdOf(model: { created?: unknown }): number {
   const n = typeof model.created === 'number' ? model.created : Number(model.created);
   return Number.isFinite(n) && model.created !== null && model.created !== undefined && model.created !== ''

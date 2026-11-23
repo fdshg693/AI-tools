@@ -1,5 +1,8 @@
 import {
+  ATTRIBUTION,
+  availableDomains,
   DEFAULT_PROVIDERS,
+  domainLabel,
   fetchModels,
   normalizeModels,
   priceOf,
@@ -11,7 +14,7 @@ import {
 import { alignTable, formatIndex, formatPrice, toJson } from '../format';
 import { UsageError, type CliIO } from '../io';
 
-export const ATTRIBUTION = '指数（intelligence と領域別）は Artificial Analysis 由来（OpenRouter Models API 経由）。';
+export { ATTRIBUTION, domainLabel };
 
 export type CompareOptions = {
   priceField: PriceField;
@@ -22,12 +25,6 @@ export type CompareOptions = {
   domains?: 'all' | string[];
   json: boolean;
 };
-
-/** `engineering_index` → `engineering`、`finance_and_accounting_index` → `finance`（表の見出し用）。 */
-export function domainLabel(key: string): string {
-  const base = key.replace(/_index$/, '');
-  return base.split('_and_')[0] ?? base;
-}
 
 /** 指定（キー・`_index` 抜き・見出しのどれでも可）を API のキー名に解決する。 */
 export function resolveDomains(requested: 'all' | string[], available: readonly string[]): string[] {
@@ -44,12 +41,6 @@ export function resolveDomains(requested: 'all' | string[], available: readonly 
     throw new UsageError(`不明な領域です: ${unknown.join(', ')}（使える値: ${allowed}）`);
   }
   return resolved;
-}
-
-function availableDomains(models: readonly SnapshotModel[]): string[] {
-  const keys = new Set<string>();
-  for (const m of models) for (const key of Object.keys(m.domainIndexes ?? {})) keys.add(key);
-  return [...keys].sort();
 }
 
 /**

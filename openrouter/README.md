@@ -84,7 +84,7 @@ openrouter-models compare --json
 ## core の共有
 
 - `package.json` の `exports["./core"]` は TypeScript ソース（`src/core/index.ts`）を直接指す。サイト（`site/openrouter-site/`）と定期更新 Lambda は `workspace:*` で import し、Vite・tsup がソースを読む。ビルドが要るのは CLI の `bin`（`dist/cli.js`）だけ。
-- 取得・正規化（スナップショットの型）・スコープ・価格・Pareto・bucket・ID 検索は `src/core/` に 1 か所だけ書く。CLI やサイトに同じロジックを書き直さない。
+- 取得・正規化（スナップショットの型）・スコープ・価格・Pareto・bucket・ID／名前の検索・領域別指数の見出しと出典表示は `src/core/` に 1 か所だけ書く。CLI やサイトに同じロジックを書き直さない。
 - `core` には Node 専用 API（`node:*`・`process`・`Buffer` など）を入れない。ブラウザ・Lambda・CLI で同じコードを動かすため。`pnpm typecheck` が `tsconfig.core.json`（Node の型も DOM の型も無し）で検査する。`fetch` は引数で差し替えられ、省略時はグローバルの `fetch`。
 - CLI 固有の処理（引数・表の整形・終了コード）は `src/cli/` に置く。
 
@@ -133,7 +133,7 @@ tools/openrouter/
 ├── tsconfig.core.json     # core 用（Node・DOM の型なし）
 ├── tsup.config.ts         # dist/cli.js・dist/core.js のビルド
 ├── src/
-│   ├── core/              # 取得・正規化・スコープ・価格・Pareto・bucket・検索（共有ロジック）
+│   ├── core/              # 取得・正規化・スコープ・価格・Pareto・bucket・検索・領域別指数（共有ロジック）
 │   └── cli/
 │       ├── bin.ts         # bin のエントリ（process との接続だけ）
 │       ├── index.ts       # 引数の解析・サブコマンドの振り分け・--version・終了コード

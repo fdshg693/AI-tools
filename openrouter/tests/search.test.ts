@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyIdSearch, authorFromModelId, filterById, sortByNewest, uniqueAuthors } from '../src/core';
+import { applyIdSearch, authorFromModelId, filterById, filterByText, sortByNewest, uniqueAuthors } from '../src/core';
 import { ids } from './helpers';
 
 test('authorFromModelId strips ~', () => {
@@ -55,4 +55,14 @@ test('applyIdSearch: newest first, then limit', () => {
     { id: 'openai/gpt-5.6-luna', created: 200 },
   ];
   assert.deepEqual(ids(applyIdSearch(models, 'gpt-', 2)), ['openai/gpt-5', 'openai/gpt-5.6-luna']);
+});
+
+test('filterByText matches id or name, case-insensitive', () => {
+  const models = [
+    { id: 'openai/gpt-x', name: 'OpenAI: GPT X' },
+    { id: 'z-ai/glm-5', name: 'Z.ai: GLM 5' },
+  ];
+  assert.deepEqual(ids(filterByText(models, 'glm')), ['z-ai/glm-5']);
+  assert.deepEqual(ids(filterByText(models, 'openai: gpt')), ['openai/gpt-x']);
+  assert.equal(filterByText(models, '  ').length, 2);
 });
