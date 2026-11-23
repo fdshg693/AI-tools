@@ -1,0 +1,29 @@
+# Packaging for the imagegen CLI (image generation via OpenAI Image API / Gemini Interactions API).
+#
+# Install once so the `imagegen` command is on PATH:
+#
+#     uv tool install --editable tools/llm/imagegen
+#
+# For tests in the shared workspace venv, run `uv sync && uv run pytest tools/llm/imagegen`
+# from the repo root.
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "imagegen"
+version = "0.1.0"
+description = "Image generation CLI (OpenAI / Gemini): write images with sidecar metadata, cost estimates and JSON output for AI agents"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.27",
+    "Pillow>=10.0",
+]
+
+[project.scripts]
+imagegen = "imagegen_cli:main"
+
+[tool.setuptools]
+packages = ["imagegen_core", "imagegen_core.providers"]
+py-modules = ["imagegen_cli"]

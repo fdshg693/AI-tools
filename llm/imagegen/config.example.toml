@@ -1,0 +1,32 @@
+# imagegen settings example. Copy to one of:
+#   global : ~/.config/imagegen/config.toml
+#            ($IMAGEGEN_CONFIG_HOME/config.toml or $XDG_CONFIG_HOME/imagegen/config.toml if set)
+#   project: <any dir from cwd up to the git root>/.imagegen.toml   (nearest wins per key)
+# Precedence: env var > nearest .imagegen.toml > global config.toml > default.
+# Check what is in effect with `imagegen config` (key values are never shown).
+# Every value is a TOML string.
+
+# API keys. Global config or env only (rejected in .imagegen.toml).
+# Only the key of the provider you call is required.
+openai_api_key = ""   # Env: OPENAI_API_KEY
+gemini_api_key = ""   # Env: GEMINI_API_KEY
+
+# Default provider when --provider / --model are omitted: "openai" or "gemini".
+# Env: IMAGEGEN_PROVIDER
+# provider = "openai"
+
+# Default model per provider. Env: IMAGEGEN_OPENAI_MODEL / IMAGEGEN_GEMINI_MODEL
+# openai_model = "gpt-image-2.5-flare"
+# gemini_model = "gemini-nano-banana-2.1"
+
+# Default OpenAI quality: low | medium | high | xhigh | max | auto. Env: IMAGEGEN_QUALITY
+# quality = "medium"
+
+# Where `generate` writes files when -o is omitted. Default "temp/imagegen".
+# Env: IMAGEGEN_OUTPUT_DIR. A relative path written in a project .imagegen.toml resolves
+# against that file's directory; anywhere else against the git root of the cwd.
+# output_dir = "temp/imagegen"
+
+# Stop before calling the API when the estimated cost (USD) of one command exceeds this.
+# Env: IMAGEGEN_MAX_COST. --max-cost overrides it.
+# max_cost = "0.5"
