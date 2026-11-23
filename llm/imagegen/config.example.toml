@@ -30,3 +30,12 @@ gemini_api_key = ""   # Env: GEMINI_API_KEY
 # Stop before calling the API when the estimated cost (USD) of one command exceeds this.
 # Env: IMAGEGEN_MAX_COST. --max-cost overrides it.
 # max_cost = "0.5"
+
+# Long edge (px) of the preview <name>.preview.jpg|webp that `generate` writes for agents
+# to Read instead of the original. Env: IMAGEGEN_PREVIEW_SIZE. --preview-size overrides it.
+# preview_size = "768"
+
+# Claude resolution tier used for token estimates: "high" (Claude 4.7+, long edge 2576px,
+# 4784 tokens) or "standard" (older models, 1568px / 1568 tokens).
+# Env: IMAGEGEN_TOKEN_TIER. --token-tier overrides it. (`inspect` ignores settings.)
+# token_tier = "high"

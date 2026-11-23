@@ -142,7 +142,6 @@ def _plan_gemini(opts: Options, spec: models.ModelSpec, params: dict, notes: lis
             notes.append(
                 f"Gemini は {requested[0]}x{requested[1]} を直接作れないため、"
                 f"アスペクト比 {aspect}・{image_size}（{expected[0]}x{expected[1]}）で生成します"
-                "（指定寸法への合わせ込みは未対応。HTML 側の CSS で合わせてください）"
             )
         else:
             requested = None

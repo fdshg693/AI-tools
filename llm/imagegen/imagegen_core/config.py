@@ -37,6 +37,8 @@ SETTINGS: dict[str, str] = {
     "quality": "IMAGEGEN_QUALITY",
     "output_dir": "IMAGEGEN_OUTPUT_DIR",
     "max_cost": "IMAGEGEN_MAX_COST",
+    "preview_size": "IMAGEGEN_PREVIEW_SIZE",
+    "token_tier": "IMAGEGEN_TOKEN_TIER",
 }
 SECRET_SETTINGS = frozenset({"openai_api_key", "gemini_api_key"})
 KEY_SETTING_BY_PROVIDER = {"openai": "openai_api_key", "gemini": "gemini_api_key"}
@@ -47,7 +49,10 @@ DEFAULTS: dict[str, str] = {
     "openai_model": "gpt-image-2.5-flare",
     "gemini_model": "gemini-nano-banana-2.1",
     "quality": "medium",
+    "preview_size": "768",
+    "token_tier": "high",
 }
+TOKEN_TIERS = ("high", "standard")
 
 
 class ConfigError(ValueError):
@@ -159,6 +164,8 @@ class Settings:
     output_dir: Path
     max_cost: float | None
     files: tuple[ConfigFile, ...]
+    preview_size: int = 768
+    token_tier: str = "high"
 
     def model_for(self, provider: str) -> str:
         return self.openai_model if provider == "openai" else self.gemini_model
@@ -217,7 +224,24 @@ def load_settings(cwd: Path | None = None) -> Settings:
             raise ConfigError(
                 f"max_cost {raw_cost!r}（{get('max_cost').source}）は数値（USD）で書いてください"
             ) from exc
+    raw_preview = _clean(get("preview_size").value) or DEFAULTS["preview_size"]
+    try:
+        preview_size = int(raw_preview)
+    except ValueError as exc:
+        raise ConfigError(
+            f"preview_size {raw_preview!r}（{get('preview_size').source}）は整数（px）で書いてください"
+        ) from exc
+    if preview_size < 16:
+        raise ConfigError(f"preview_size は 16 以上にしてください（{get('preview_size').source}）")
+    token_tier = _clean(get("token_tier").value).lower() or DEFAULTS["token_tier"]
+    if token_tier not in TOKEN_TIERS:
+        raise ConfigError(
+            f"token_tier {token_tier!r}（{get('token_tier').source}）は使えません。"
+            f"使える値: {', '.join(TOKEN_TIERS)}"
+        )
     return Settings(
+        preview_size=preview_size,
+        token_tier=token_tier,
         provider=provider,
         openai_model=_clean(get("openai_model").value) or DEFAULTS["openai_model"],
         gemini_model=_clean(get("gemini_model").value) or DEFAULTS["gemini_model"],

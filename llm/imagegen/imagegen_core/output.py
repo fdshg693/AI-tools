@@ -1,21 +1,19 @@
-"""Output paths, image writing (with format conversion via Pillow) and sidecar JSON."""
+"""Output paths, file writing, sidecar JSON and the token fields of the JSON records."""
 
 from __future__ import annotations
 
-import io
 import json
 import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from PIL import Image
+from . import postprocess, tokens
 
 FORMAT_BY_EXTENSION = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp"}
 EXTENSION_BY_FORMAT = {"png": ".png", "jpeg": ".jpg", "webp": ".webp"}
 FORMAT_CHOICES = ("png", "jpeg", "webp")
 DEFAULT_FORMAT = "png"
-PIL_FORMAT = {"png": "PNG", "jpeg": "JPEG", "webp": "WEBP"}
 
 
 class OutputError(ValueError):
@@ -93,7 +91,7 @@ def resolve_paths(
             paths = [output_dir / f"{name}{ext}"]
         else:
             paths = [output_dir / f"{name}-{i}{ext}" for i in range(1, n + 1)]
-        if not any(p.exists() or sidecar_path(p).exists() for p in paths):
+        if not any(c.exists() for p in paths for c in companions(p)):
             return [p.resolve() for p in paths]
         k += 1
 
@@ -102,33 +100,56 @@ def sidecar_path(image: Path) -> Path:
     return image.with_suffix(".json")
 
 
-def check_overwrite(paths: list[Path], force: bool, sidecar: bool) -> None:
+def preview_candidates(image: Path) -> list[Path]:
+    """Both possible preview names (``.jpg``, or ``.webp`` for transparent images)."""
+    return [postprocess.preview_path(image, transparent) for transparent in (False, True)]
+
+
+def companions(image: Path, sidecar: bool = True, preview: bool = True) -> list[Path]:
+    out = [image]
+    if sidecar:
+        out.append(sidecar_path(image))
+    if preview:
+        out += preview_candidates(image)
+    return out
+
+
+def check_overwrite(paths: list[Path], force: bool, sidecar: bool, preview: bool = False) -> None:
     if force:
         return
-    existing = [p for p in paths if p.exists()]
-    if sidecar:
-        existing += [sidecar_path(p) for p in paths if sidecar_path(p).exists()]
+    existing = [c for p in paths for c in companions(p, sidecar, preview) if c.exists()]
     if existing:
         listed = ", ".join(str(p) for p in existing)
         raise OverwriteError(f"既にファイルがあります: {listed}（上書きするなら --force）")
 
 
-def encode(data: bytes, fmt: str, compression: int | None) -> tuple[bytes, int, int, bool]:
-    """Return ``(bytes, width, height, converted)``; re-encode only when needed."""
-    with Image.open(io.BytesIO(data)) as img:
-        img.load()
-        width, height = img.size
-        actual = (img.format or "").upper()
-        if actual == PIL_FORMAT[fmt] and (compression is None or fmt == "png"):
-            return data, width, height, False
-        if fmt == "jpeg" and img.mode not in ("RGB", "L"):
-            img = img.convert("RGB")
-        buf = io.BytesIO()
-        kwargs: dict[str, Any] = {}
-        if fmt in ("jpeg", "webp"):
-            kwargs["quality"] = compression if compression is not None else 90
-        img.save(buf, format=PIL_FORMAT[fmt], **kwargs)
-        return buf.getvalue(), width, height, True
+def token_fields(
+    width: int,
+    height: int,
+    tier: str,
+    *,
+    pil_format: str | None = None,
+    mode: str | None = None,
+    frames: int = 1,
+    size_bytes: int | None = None,
+) -> dict[str, Any]:
+    """``tokens_estimate`` / ``read_size`` / ``read_warnings`` for one image."""
+    est = tokens.estimate(width, height, tier)
+    fields: dict[str, Any] = {"tokens_estimate": est.tokens, "token_tier": est.tier}
+    if est.resized:
+        fields["read_size"] = "x".join(map(str, est.read_size))
+    warnings = tokens.read_warnings(
+        width,
+        height,
+        est,
+        pil_format=pil_format,
+        mode=mode,
+        frames=frames,
+        size_bytes=size_bytes,
+    )
+    if warnings:
+        fields["read_warnings"] = warnings
+    return fields
 
 
 def write_bytes(path: Path, data: bytes) -> None:

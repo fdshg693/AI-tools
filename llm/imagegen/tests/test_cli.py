@@ -173,3 +173,110 @@ def test_dry_run_needs_no_key(isolated, capsys):
 def test_missing_key(isolated, capsys):
     code, _, err = run(capsys, "generate", "x", "-o", "d.png")
     assert code == 1 and "OPENAI_API_KEY" in err
+
+
+def test_generate_writes_preview_and_token_estimates(mock_api, capsys):
+    repo, _ = mock_api
+    code, out, err = run(capsys, "generate", "hills", "--size", "1536x1024", "-o", "h.png")
+    assert code == 0, err
+    rec = json.loads(out)
+    # the mock returns size/16 -> 96x64
+    assert (rec["width"], rec["height"]) == (96, 64)
+    assert rec["tokens_estimate"] == 4 * 3 and rec["token_tier"] == "high"
+    assert rec["preview"] == str((repo / "h.preview.jpg").resolve())
+    assert rec["preview_tokens_estimate"] == 12  # never upscaled
+    assert "read_warnings" not in rec
+    sidecar = json.loads((repo / "h.json").read_text(encoding="utf-8"))
+    assert sidecar["preview"] == rec["preview"] and sidecar["options"]["fit"] == "none"
+    # rerun without --force is refused because of the preview / image
+    code, _, err = run(capsys, "generate", "hills", "-o", "h.png")
+    assert code == 1 and "--force" in err
+
+
+def test_generate_no_preview_and_standard_tier(mock_api, capsys):
+    repo, _ = mock_api
+    code, out, _ = run(
+        capsys, "generate", "x", "-o", "n.png", "--no-preview", "--token-tier", "standard"
+    )
+    rec = json.loads(out)
+    assert code == 0 and "preview" not in rec and rec["token_tier"] == "standard"
+    assert not (repo / "n.preview.jpg").exists()
+
+
+def test_generate_gemini_fit_crop(mock_api, capsys):
+    repo, _ = mock_api
+    code, out, err = run(
+        capsys,
+        "generate",
+        "fox",
+        "--model",
+        "gemini-nano-banana-2.1",
+        "--size",
+        "160x90",
+        "--fit",
+        "crop",
+        "-o",
+        "g.jpg",
+    )
+    assert code == 0, err
+    rec = json.loads(out)
+    assert (rec["width"], rec["height"]) == (160, 90)
+    assert "--fit crop" in err
+    with Image.open(repo / "g.jpg") as img:
+        assert img.size == (160, 90)
+
+
+def test_fit_usage_errors(mock_api, capsys):
+    code, _, err = run(capsys, "generate", "x", "--fit", "pad")
+    assert code == 2 and "--size" in err
+    code, _, err = run(capsys, "generate", "x", "--pad-color", "red", "--size", "1024x1024")
+    assert code == 2 and "--fit pad" in err
+    code, _, err = run(
+        capsys,
+        "generate",
+        "x",
+        "--fit",
+        "pad",
+        "--pad-color",
+        "transparent",
+        "--size",
+        "1024x1024",
+        "-o",
+        "a.jpg",
+    )
+    assert code == 2 and "透明" in err
+
+
+def test_dry_run_reports_tokens(isolated, capsys):
+    code, out, err = run(capsys, "generate", "x", "--dry-run", "--size", "3840x2160", "-o", "d.png")
+    assert code == 0, err
+    rec = json.loads(out)
+    assert rec["tokens_estimate"] == 4784 and rec["read_size"] == "2576x1449"
+    assert rec["preview_tokens_estimate"] == 448
+    assert any("3000px" in w for w in rec["read_warnings"])
+
+
+def test_inspect(isolated, capsys, make_image):
+    repo, _ = isolated
+    (repo / "big.png").write_bytes(make_image("PNG", (3840, 2160)))
+    (repo / "logo.svg").write_text("<svg/>", encoding="utf-8")
+    code, out, err = run(capsys, "inspect", "big.png", "logo.svg", "--preview")
+    assert code == 0, err
+    big, svg = (json.loads(line) for line in out.strip().splitlines())
+    assert big["tokens_estimate"] == 4784 and big["format"] == "png"
+    assert big["preview_size"] == "768x432" and big["preview_tokens_estimate"] == 448
+    assert (repo / "big.preview.jpg").is_file()
+    assert "SVG" in svg["read_warnings"][0]
+    # preview exists now: refused per file without --force, exit 1
+    code, out, _ = run(capsys, "inspect", "big.png", "--preview")
+    assert code == 1 and "--force" in json.loads(out)["error"]
+    code, out, _ = run(capsys, "inspect", "big.png", "--preview", "--force", "--human")
+    assert code == 0 and "preview:" in out and "注意:" in out
+
+
+def test_inspect_missing_and_broken(isolated, capsys):
+    repo, _ = isolated
+    (repo / "bad.png").write_bytes(b"not an image")
+    code, out, _ = run(capsys, "inspect", "nope.png", "bad.png")
+    a, b = (json.loads(line) for line in out.strip().splitlines())
+    assert code == 1 and "ありません" in a["error"] and "読めません" in b["error"]

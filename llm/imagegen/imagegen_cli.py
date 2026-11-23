@@ -1,7 +1,8 @@
-"""imagegen: image generation CLI for AI agents (generate / models / config).
+"""imagegen: image generation CLI for AI agents (generate / inspect / models / config).
 
-stdout carries only results: one JSON line per written image for ``generate`` (or a
-human-readable line with ``--human``), the model table/JSON, or the config description.
+stdout carries only results: one JSON line per written (``generate``) or inspected
+(``inspect``) image (or human-readable lines with ``--human``), the model table/JSON, or
+the config description.
 Notes about conversions, the cost estimate, retries and errors go to stderr.
 Exit codes: 0 ok, 1 runtime error (settings, API, file), 2 usage error.
 """
@@ -15,7 +16,9 @@ import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from imagegen_core import config, models, output, plan
+from PIL import Image, UnidentifiedImageError
+
+from imagegen_core import config, models, output, plan, postprocess, tokens
 from imagegen_core.models import ModelError
 from imagegen_core.providers import ProviderError, make_provider
 from imagegen_core.providers.base import DEFAULT_TIMEOUT
@@ -136,6 +139,121 @@ def _choose_provider(args: argparse.Namespace, settings: config.Settings) -> tup
     return provider, settings.model_for(provider)
 
 
+def _fit_target(args: argparse.Namespace, fmt: str) -> tuple[int, int] | None:
+    """Validate ``--fit`` / ``--pad-color`` before any API call; the target size or None."""
+    if args.pad_color is not None and args.fit != "pad":
+        raise UsageError("--pad-color は --fit pad のときだけ使えます")
+    if args.fit == "none":
+        return None
+    if not args.size:
+        raise UsageError(f"--fit {args.fit} には合わせる寸法 --size WxH が要ります")
+    try:
+        postprocess.parse_color(args.pad_color, fmt)
+        return models.parse_size(args.size)
+    except (postprocess.PostprocessError, ModelError) as exc:
+        raise UsageError(str(exc)) from exc
+
+
+def _write_preview(path: Path, img, max_edge: int, tier: str, force: bool) -> dict[str, object]:
+    """Write ``<name>.preview.jpg|webp`` and return its fields for the JSON record."""
+    try:
+        data, pfmt, pw, ph = postprocess.make_preview(img, max_edge)
+    except postprocess.PostprocessError as exc:
+        raise UsageError(str(exc)) from exc
+    transparent = pfmt == "webp"
+    target = postprocess.preview_path(path, transparent)
+    stale = postprocess.preview_path(path, not transparent)
+    if not force and target.exists():
+        raise output.OverwriteError(f"既にファイルがあります: {target}（上書きするなら --force）")
+    output.write_bytes(target, data)
+    if force and stale.exists():
+        stale.unlink()  # an older preview of the other kind would be misleading
+    return {
+        "preview": str(target),
+        "preview_size": f"{pw}x{ph}",
+        "preview_tokens_estimate": tokens.estimate(pw, ph, tier).tokens,
+    }
+
+
+def _human_line(record: dict) -> str:
+    parts = [record["path"]]
+    if "width" in record:
+        parts.append(f"{record['width']}x{record['height']}")
+    if "bytes" in record:
+        parts.append(f"{record['bytes']:,} bytes")
+    if "tokens_estimate" in record:
+        read = f"→{record['read_size']}" if "read_size" in record else ""
+        parts.append(f"≈{record['tokens_estimate']:,} tok{read}")
+    if record.get("cost_usd") is not None:
+        parts.append(f"${record['cost_usd']:.4f}")
+    lines = ["  ".join(parts)]
+    if "preview" in record:
+        lines.append(
+            f"  preview: {record['preview']}  {record['preview_size']}  "
+            f"≈{record['preview_tokens_estimate']:,} tok"
+        )
+    lines += [f"  注意: {w}" for w in record.get("read_warnings", [])]
+    if "error" in record:
+        lines.append(f"  エラー: {record['error']}")
+    return "\n".join(lines)
+
+
+def cmd_inspect(args: argparse.Namespace) -> int:
+    """Dimensions, bytes and token estimates of existing images (no settings, no keys)."""
+    failed = False
+    for name in args.files:
+        record = _inspect_one(Path(name), args)
+        failed |= "error" in record
+        print(_human_line(record) if args.human else json.dumps(record, ensure_ascii=False))
+    return EXIT_ERROR if failed else EXIT_OK
+
+
+def _inspect_one(path: Path, args: argparse.Namespace) -> dict:
+    record: dict = {"path": str(path.expanduser().resolve())}
+    if not path.is_file():
+        record["error"] = "ファイルがありません"
+        return record
+    record["bytes"] = path.stat().st_size
+    if path.suffix.lower() == ".svg":
+        record["format"] = "svg"
+        record["read_warnings"] = [
+            "SVG は Claude が画像として読めない（Read はテキストとして読む）。"
+            "見た目を確かめるならラスター画像に書き出す"
+        ]
+        return record
+    try:
+        with Image.open(path) as img:
+            img.load()
+            frames = getattr(img, "n_frames", 1)
+            record |= {
+                "width": img.width,
+                "height": img.height,
+                "format": (img.format or "").lower(),
+                "mode": img.mode,
+            }
+            if frames > 1:
+                record["frames"] = frames
+            record |= output.token_fields(
+                img.width,
+                img.height,
+                args.token_tier,
+                pil_format=img.format,
+                mode=img.mode,
+                frames=frames,
+                size_bytes=record["bytes"],
+            )
+            if args.preview:
+                try:
+                    record |= _write_preview(
+                        path, img, args.preview_size, args.token_tier, args.force
+                    )
+                except output.OverwriteError as exc:
+                    record["error"] = str(exc)
+    except (UnidentifiedImageError, OSError) as exc:
+        record["error"] = f"画像として読めません: {exc}"
+    return record
+
+
 def cmd_generate(args: argparse.Namespace) -> int:
     prompt = _read_prompt(args)
     settings = config.load_settings()
@@ -162,9 +280,20 @@ def cmd_generate(args: argparse.Namespace) -> int:
         )
     except (ModelError, output.OutputError) as exc:
         raise UsageError(str(exc)) from exc
+    target = _fit_target(args, fmt)
+    preview_size = args.preview_size or settings.preview_size
+    tier = args.token_tier or settings.token_tier
 
     for note in p.notes:
         eprint(note)
+    if p.requested_size:
+        rw, rh = p.requested_size
+        if target:
+            eprint(f"生成後に --fit {args.fit} で {rw}x{rh} に合わせます")
+        else:
+            eprint(
+                f"{rw}x{rh} に合わせるなら --fit crop（中央で切る）か --fit pad（余白）を付けます"
+            )
     max_cost = args.max_cost if args.max_cost is not None else settings.max_cost
     w, h = p.expected_size
     eprint(
@@ -177,10 +306,16 @@ def cmd_generate(args: argparse.Namespace) -> int:
         )
 
     paths = output.resolve_paths(out_arg, fmt, args.n, settings.output_dir, prompt)
-    output.check_overwrite(paths, args.force, not args.no_sidecar)
+    output.check_overwrite(paths, args.force, not args.no_sidecar, not args.no_preview)
     if args.dry_run:
+        fw, fh = target or p.expected_size
         for path in paths:
-            print(json.dumps({"path": str(path), "dry_run": True}, ensure_ascii=False))
+            record = {"path": str(path), "dry_run": True, "width": fw, "height": fh}
+            record |= output.token_fields(fw, fh, tier)
+            if not args.no_preview:
+                pw, ph = postprocess.preview_dims(fw, fh, preview_size)
+                record["preview_tokens_estimate"] = tokens.estimate(pw, ph, tier).tokens
+            print(json.dumps(record, ensure_ascii=False))
         return EXIT_OK
 
     key = config.api_key(provider, settings)
@@ -201,8 +336,19 @@ def cmd_generate(args: argparse.Namespace) -> int:
     per_image = (result.cost_usd / len(result.images)) if result.cost_usd is not None else None
     created = datetime.now(timezone.utc).isoformat(timespec="seconds")
     for i, (image, path) in enumerate(zip(result.images, paths)):
-        data, width, height, converted = output.encode(image.data, fmt, args.compression)
-        if converted:
+        proc = postprocess.process(
+            image.data,
+            fmt,
+            args.compression,
+            fit_mode=args.fit,
+            target=target,
+            pad_color=args.pad_color,
+        )
+        data = proc.data
+        width, height = proc.image.size
+        if proc.fitted:
+            eprint(f"{path.name}: --fit {args.fit} で {width}x{height} に合わせました")
+        elif proc.converted:
             eprint(f"{path.name}: 受け取った {image.mime_type} を {fmt} で書き出しました")
         output.write_bytes(path, data)
         record = {
@@ -217,6 +363,16 @@ def cmd_generate(args: argparse.Namespace) -> int:
         }
         if p.requested_size:
             record["requested_size"] = "x".join(map(str, p.requested_size))
+        record |= output.token_fields(
+            width,
+            height,
+            tier,
+            pil_format=postprocess.PIL_FORMAT[fmt],
+            mode=proc.image.mode,
+            size_bytes=len(data),
+        )
+        if not args.no_preview:
+            record |= _write_preview(path, proc.image, preview_size, tier, args.force)
         if not args.no_sidecar:
             sidecar = {
                 **record,
@@ -229,6 +385,8 @@ def cmd_generate(args: argparse.Namespace) -> int:
                     "resolution": p.request.image_size or args.resolution,
                     "background": args.background,
                     "compression": args.compression,
+                    "fit": args.fit,
+                    "pad_color": args.pad_color,
                     "n": args.n,
                     "index": i + 1,
                     "params": p.request.params,
@@ -242,8 +400,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
             }
             record["sidecar"] = str(output.write_sidecar(path, sidecar))
         if args.human:
-            cost = f"${per_image:.4f}" if per_image is not None else "費用不明"
-            print(f"{path}  {width}x{height}  {len(data):,} bytes  {cost}")
+            print(_human_line(record))
         else:
             print(json.dumps(record, ensure_ascii=False))
     if result.cost_usd is not None:
@@ -257,9 +414,19 @@ def cmd_generate(args: argparse.Namespace) -> int:
 AI_HELP_NOTES = """\
 メモ（エージェント向け）:
 - 出力: generate は書き出した画像ごとに 1 行の JSON（path・width・height・bytes・format・provider・
-  model・cost_usd・sidecar）を標準出力に出す。変換の通知・見込み費用・再試行・エラーは標準エラー。
+  model・cost_usd・tokens_estimate・preview・preview_tokens_estimate・sidecar、該当すれば read_size・
+  read_warnings）を標準出力に出す。変換の通知・見込み費用・再試行・エラーは標準エラー。
 - 画像そのものを Read しないで済むよう、結果の判断は JSON とサイドカー（<name>.json。プロンプト・
   全オプション・API への送信内容・使用量）で行う。
+- 見た目を確かめるときは元画像ではなく縮小版 <name>.preview.jpg（透過があれば .webp。既定は長辺 768px、
+  16:9 で約 450 トークン）を Read する。元画像は Claude 側で縮小されたうえで最大 4,784 トークン
+  （tokens_estimate）を使う。read_warnings があれば読む前に確認する。
+- tokens_estimate は Claude の式 ceil(w/28)×ceil(h/28) と段階ごとの自動縮小（--token-tier high: 長辺
+  2576px・4784 tok、standard: 1568px・1568 tok）から API を呼ばずに出す推定値。
+- inspect FILE... は既存の画像（スクリーンショットなど）の寸法・バイト数・推定トークン・read_warnings を
+  出す。--preview で縮小版も作る。生成しないのでキーも設定も要らない。
+- --fit crop|pad は --size に合わせる後処理（中央で切る / --pad-color の余白。既定は png・webp なら透明、
+  jpeg なら白）。主に Gemini の固定寸法を --size に合わせるのに使う。
 - 出力先: -o 省略時は git ルート基準の temp/imagegen/<プロンプトの英数字>-<日時>.png（output_dir で変更可）。
   -o の拡張子（.png / .jpg / .webp）から形式を決める。--format と食い違うとエラー。既存ファイルは --force
   が無ければ上書きしない。-n 2 以上は name-1.png, name-2.png。
@@ -267,7 +434,7 @@ AI_HELP_NOTES = """\
   `imagegen models` で一覧と概算単価。
 - 寸法: --size WxH か、--aspect 16:9 と --resolution 1K|2K|4K。OpenAI は WxH を直接作る（16 の倍数・
   長辺 3840 以下・比 1:3〜3:1）。Gemini はアスペクト比 × 段階の固定寸法（16:9 の 1K は 1376x768）なので、
-  --size は最も近い比と段階に変換し、何をしたかを標準エラーに出す（指定寸法へのリサイズはしない）。
+  --size は最も近い比と段階に変換し、何をしたかを標準エラーに出す（指定寸法に揃えるなら --fit）。
 - Gemini で使えない指定はエラー: --background transparent（透過は openai の png/webp）、auto 以外の --quality。
   webp は変換して書き出す。-n は 1 枚ずつ並列に呼ぶ。
 - 画像に文字（見出し・ラベル）を描かせない。文字は HTML 側で書く（崩れやすく、直すたびに費用がかかる）。
@@ -329,12 +496,53 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_gen.add_argument("--force", action="store_true", help="既存ファイルを上書きする")
     p_gen.add_argument("--no-sidecar", action="store_true", help="サイドカー JSON を書かない")
-    p_gen.add_argument("--human", action="store_true", help="JSON ではなく人向けの 1 行で出す")
     p_gen.add_argument(
-        "--dry-run", action="store_true", help="API を呼ばずに出力先と見込み費用だけを出す"
+        "--fit",
+        choices=postprocess.FIT_CHOICES,
+        default="none",
+        help="--size に合わせる: crop（中央で切る）/ pad（余白）/ none（既定。モデルの出力のまま）",
+    )
+    p_gen.add_argument(
+        "--pad-color", metavar="COLOR", help="--fit pad の余白の色（CSS 色名・#hex・transparent）"
+    )
+    _add_token_options(p_gen, defaults_from_settings=True)
+    p_gen.add_argument("--no-preview", action="store_true", help="目視用の縮小版を書かない")
+    p_gen.add_argument("--human", action="store_true", help="JSON ではなく人向けの行で出す")
+    p_gen.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="API を呼ばずに出力先・見込み費用・推定トークンだけを出す",
     )
     p_gen.set_defaults(func=cmd_generate)
+
+    p_ins = sub.add_parser(
+        "inspect", help="既存の画像の寸法・バイト数・Claude が読むときの推定トークン（キー不要）"
+    )
+    p_ins.add_argument("files", nargs="+", metavar="FILE", help="画像ファイル")
+    p_ins.add_argument("--preview", action="store_true", help="<name>.preview.jpg|webp も書く")
+    _add_token_options(p_ins, defaults_from_settings=False)
+    p_ins.add_argument("--force", action="store_true", help="既存の縮小版を上書きする")
+    p_ins.add_argument("--human", action="store_true", help="JSON ではなく人向けの行で出す")
+    p_ins.set_defaults(func=cmd_inspect)
     return parser
+
+
+def _add_token_options(p: argparse.ArgumentParser, *, defaults_from_settings: bool) -> None:
+    # generate reads the settings (preview_size / token_tier) when these are omitted;
+    # inspect works without any settings, so it has fixed defaults.
+    p.add_argument(
+        "--preview-size",
+        type=int,
+        default=None if defaults_from_settings else postprocess.DEFAULT_PREVIEW_SIZE,
+        metavar="PX",
+        help=f"縮小版の長辺（既定 {postprocess.DEFAULT_PREVIEW_SIZE}）",
+    )
+    p.add_argument(
+        "--token-tier",
+        choices=tuple(tokens.TIERS),
+        default=None if defaults_from_settings else tokens.DEFAULT_TIER,
+        help="推定に使う Claude の解像度の段階（既定 high＝Claude 4.7 以降）",
+    )
 
 
 def print_ai_help(parser: argparse.ArgumentParser) -> None:
