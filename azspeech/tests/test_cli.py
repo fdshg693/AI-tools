@@ -132,3 +132,75 @@ def test_voices_filter_and_json(configured, capsys):
     assert azspeech_cli.main(["voices", "--locale", "ja", "--json"]) == 0
     data = json.loads(capsys.readouterr().out)
     assert [v["ShortName"] for v in data] == ["ja-JP-NanamiNeural"]
+
+
+SCRIPT = """
+cast:
+  A: ja-JP-NanamiNeural
+  B: ja-JP-KeitaNeural
+defaults: {pause: 200ms}
+lines:
+  - A: こんにちは
+  - B: やあ
+  - A: 元気？
+    style: chat
+"""
+
+
+def test_dialogue_dry_run_without_settings(isolated, capsys, tmp_path):
+    path = tmp_path / "s.yaml"
+    path.write_text(SCRIPT, encoding="utf-8")
+    assert azspeech_cli.main(["dialogue", str(path), "--dry-run"]) == 0
+    out = capsys.readouterr()
+    assert "<!-- request 1/1: lines 1-3" in out.out
+    assert '<break time="200ms"/>' in out.out
+    assert "声の存在とスタイルの確認を省きます" in out.err
+    assert "3 行・1 リクエスト" in out.err
+
+
+def test_dialogue_synthesizes_and_validates(configured, capsys, tmp_path, monkeypatch):
+    repo, requests = configured
+    path = tmp_path / "s.yaml"
+    # en-US-AvaNeural stands in for a second voice that exists in the mocked list
+    path.write_text(SCRIPT.replace("ja-JP-KeitaNeural", "en-US-AvaNeural"), encoding="utf-8")
+    monkeypatch.setattr(
+        azspeech_cli.dialogue.plan_chunks, "__kwdefaults__", {"max_voices": 1, "max_minutes": 8.0}
+    )
+    assert azspeech_cli.main(["dialogue", str(path)]) == 0
+    out = capsys.readouterr().out.strip()
+    assert out.startswith(str(repo.resolve() / "temp" / "azspeech" / "dialogue-"))
+    synth = [r for r in requests if r.url.path.endswith("/v1")]
+    assert len(synth) == 3
+    with open(out, "rb") as f:
+        assert f.read() == b"AUDIO" * 3
+
+
+def test_dialogue_rejects_unknown_style_and_voice(configured, capsys, tmp_path):
+    path = tmp_path / "s.yaml"
+    ok_voices = SCRIPT.replace("ja-JP-KeitaNeural", "en-US-AvaNeural")
+    path.write_text(ok_voices.replace("style: chat", "style: sad"), encoding="utf-8")
+    assert azspeech_cli.main(["dialogue", str(path)]) == 2
+    assert "スタイル 'sad'" in capsys.readouterr().err
+    path.write_text(SCRIPT, encoding="utf-8")  # KeitaNeural is not in the mocked list
+    assert azspeech_cli.main(["dialogue", str(path)]) == 2
+    assert "ja-JP-KeitaNeural" in capsys.readouterr().err
+
+
+def test_dialogue_split_needs_concat_format(configured, capsys, tmp_path, monkeypatch):
+    path = tmp_path / "s.yaml"
+    path.write_text(SCRIPT.replace("ja-JP-KeitaNeural", "en-US-AvaNeural"), encoding="utf-8")
+    monkeypatch.setattr(
+        azspeech_cli.dialogue.plan_chunks, "__kwdefaults__", {"max_voices": 1, "max_minutes": 8.0}
+    )
+    code = azspeech_cli.main(
+        ["dialogue", str(path), "--format", "ogg-24khz-16bit-mono-opus", "-o", str(tmp_path / "x")]
+    )
+    assert code == 2
+    assert ".mp3 か .wav" in capsys.readouterr().err
+
+
+def test_dialogue_script_error_exit_2(isolated, capsys, tmp_path):
+    path = tmp_path / "s.yaml"
+    path.write_text("cast: {A: ja-JP-NanamiNeural}\nlines: [{Z: x}]\n", encoding="utf-8")
+    assert azspeech_cli.main(["dialogue", str(path), "--dry-run"]) == 2
+    assert "cast にありません" in capsys.readouterr().err

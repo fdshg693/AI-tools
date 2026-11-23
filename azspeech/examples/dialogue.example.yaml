@@ -1,0 +1,29 @@
+# azspeech dialogue の台本の見本（3 人の会話）。
+#   azspeech dialogue tools/azspeech/examples/dialogue.example.yaml --dry-run   # SSML と概算だけ
+#   azspeech dialogue tools/azspeech/examples/dialogue.example.yaml -o talk.mp3
+
+cast: # 話者名 → 声。声だけなら文字列、話し方も決めるならマッピング
+  司会:
+    voice: ja-JP-NanamiNeural
+    style: cheerful # スタイルを持つ ja-JP の声は NanamiNeural だけ（chat / cheerful / customerservice）
+  ケイタ:
+    voice: ja-JP-KeitaNeural
+    rate: "+5%"
+  マユ: ja-JP-MayuNeural
+
+defaults:
+  pause: 300ms # 2 行目以降の各行の前に入れる間合い
+
+lines:
+  - 司会: みなさん、こんにちは。今日は週末の予定について話します。
+  - ケイタ: 僕はキャンプに行く予定です。天気が良ければいいんですけど。
+  - マユ: いいですね！私は家で映画を見ようかと思っています。
+  - 司会: お二人とも楽しそうですね。
+    style: chat # 行ごとに上書きできる
+  - speaker: ケイタ # speaker と text で書いてもよい
+    text: マユさん、おすすめの映画はありますか？
+    pause: 800ms
+  - マユ: うーん、最近見た中では……ちょっと考えさせてください。
+    rate: "-10%"
+  - 司会: それでは、また来週お会いしましょう。
+    style: null # null で cast のスタイルを外す

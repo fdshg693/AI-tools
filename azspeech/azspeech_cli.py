@@ -1,7 +1,7 @@
-"""azspeech: Azure AI Speech CLI (voices / say / config).
+"""azspeech: Azure AI Speech CLI (voices / say / dialogue / config).
 
 stdout carries only the result (the written file's absolute path, the voice table/JSON,
-or the SSML for ``--print-ssml``); progress, estimates and errors go to stderr.
+or the SSML for ``--print-ssml`` / ``dialogue --dry-run``); progress, estimates and errors go to stderr.
 Exit codes: 0 ok, 1 runtime error (settings, API, file), 2 usage error.
 """
 
@@ -14,7 +14,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from azspeech_core import config, output, ssml, voices
+from azspeech_core import concat, config, dialogue, output, script, ssml, voices
 from azspeech_core.client import SpeechApiError, SpeechClient
 
 TOOL_ROOT = Path(__file__).resolve().parent
@@ -86,30 +86,11 @@ def _read_text(args: argparse.Namespace) -> str:
     return sys.stdin.read()
 
 
-def _rate_factor(rate: str | None) -> float:
-    if not rate:
-        return 1.0
-    named = {
-        "x-slow": 0.5,
-        "slow": 0.64,
-        "medium": 1.0,
-        "fast": 1.55,
-        "x-fast": 2.0,
-        "default": 1.0,
-    }
-    key = rate.lower()
-    if key in named:
-        return named[key]
-    if key.endswith("%"):
-        return max(1.0 + float(key[:-1]) / 100.0, 0.1)
-    return max(float(key), 0.1)
-
-
 def _check_length(
     text: str, voice: str, rate: str | None, settings: config.Settings | None
 ) -> None:
     locale = ssml.locale_from_voice(voice)
-    factor = _rate_factor(rate)
+    factor = ssml.rate_factor(rate)
     minutes = ssml.estimate_minutes(text, locale, None) / factor
     if minutes > REFINE_MINUTES and settings is not None:
         with make_client(settings) as client:
@@ -195,6 +176,100 @@ def cmd_say(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _read_script(source: str) -> script.Script:
+    if source == "-":
+        text, name = sys.stdin.read(), "標準入力の台本"
+    else:
+        try:
+            text = Path(source).read_text(encoding="utf-8")
+        except OSError as exc:
+            raise config.ConfigError(f"台本 {source} を読めません: {exc}") from exc
+        name = source
+    try:
+        return script.load_script(text, name)
+    except script.ScriptError as exc:
+        raise UsageError(f"{name}: {exc}") from exc
+
+
+def cmd_dialogue(args: argparse.Namespace) -> int:
+    parsed = _read_script(args.script)
+
+    settings: config.Settings | None
+    try:
+        settings = config.load_settings()
+    except config.ConfigError:
+        if not args.dry_run:
+            raise
+        settings = None
+        eprint(
+            "azspeech: 設定（キー・リージョン）が無いので、声の存在とスタイルの確認を省きます"
+            "（長さは言語ごとの既定の速さで概算）"
+        )
+
+    wpm_by_voice: dict[str, float | None] = {}
+    if settings is not None:
+        with make_client(settings) as client:
+            listed = client.list_voices()
+        try:
+            script.check_voices(parsed, listed)
+        except script.ScriptError as exc:
+            raise UsageError(f"{args.script}: {exc}") from exc
+        for member in parsed.cast.values():
+            wpm_by_voice[member.voice] = voices.words_per_minute(
+                voices.find_voice(listed, member.voice)
+            )
+
+    try:
+        chunks = dialogue.plan_chunks(parsed, lambda v: wpm_by_voice.get(v))
+    except dialogue.DialogueError as exc:
+        raise UsageError(f"{args.script}: {exc}") from exc
+    documents = [chunk.to_ssml(parsed.lang) for chunk in chunks]
+    billable = sum(ssml.billable_characters(d) for d in documents)
+    minutes = sum(chunk.minutes for chunk in chunks)
+    summary = (
+        f"{len(parsed.lines)} 行・{len(chunks)} リクエスト・約 {minutes:.1f} 分"
+        f"（課金文字数の概算 {billable}、漢字は 1 字 2 文字）"
+    )
+
+    if args.dry_run:
+        for i, (chunk, document) in enumerate(zip(chunks, documents), start=1):
+            first, last = chunk.lines[0].number, chunk.lines[-1].number
+            print(
+                f"<!-- request {i}/{len(chunks)}: lines {first}-{last}, "
+                f"<voice> {len(chunk.groups)}, 約 {chunk.minutes:.1f} 分 -->"
+            )
+            print(document)
+        eprint(f"azspeech: {summary}")
+        return EXIT_OK
+
+    assert settings is not None
+    out_arg = Path(args.output) if args.output else None
+    try:
+        output_format, extension = output.choose_format(out_arg, args.format)
+    except output.OutputError as exc:
+        raise UsageError(str(exc)) from exc
+    if len(chunks) > 1 and extension not in concat.CONCAT_EXTENSIONS:
+        raise UsageError(
+            f"この台本は {len(chunks)} リクエストに分かれるため、つなげる .mp3 か .wav で出力してください"
+            f"（指定された形式の拡張子: {extension}）"
+        )
+    path = output.resolve_output_path(out_arg, extension, settings.output_dir, "dialogue")
+    eprint(f"azspeech: 合成します: {summary}")
+    pieces = []
+    with make_client(settings) as client:
+        for i, document in enumerate(documents, start=1):
+            if len(documents) > 1:
+                eprint(f"azspeech: リクエスト {i}/{len(documents)}")
+            pieces.append(client.synthesize(document, output_format))
+    try:
+        audio = concat.concat_audio(pieces, extension)
+    except concat.ConcatError as exc:
+        raise config.ConfigError(str(exc)) from exc
+    output.write_audio(path, audio)
+    print(path)
+    return EXIT_OK
+
+
 # --- parser ------------------------------------------------------------------------------
 
 
@@ -211,6 +286,15 @@ AI_HELP_NOTES = f"""\
   （ja-JP でスタイル付きは NanamiNeural の chat / cheerful / customerservice だけ）。
 - HD 音声（名前に :DragonHD を含む）は --style / --rate / --pitch を受け付けない（エラーにする）。
 - 1 回の合成は 10 分まで（超えた分は切り捨て）。長い文章は分けて合成する。
+- 対話は `azspeech dialogue <台本.yaml>`。台本は cast（話者名 → 声。voice・style・style_degree・rate・pitch）、
+  任意の defaults（pause: 2 行目以降の前の間合い）、lines（「話者名: セリフ」か speaker/text、行ごとに
+  style・rate・pitch・pause で上書き。null で cast の値を消す）。SSML は書かない（CLI がエスケープする）。
+  見本は tools/azspeech/examples/dialogue.example.yaml。
+- dialogue は声の一覧と照合し、存在しない声・その声に無いスタイルは合成前にエラー。HD 音声の話者に
+  style・rate・pitch を付けてもエラー。長い台本は行の境界で自動的に分けて合成し、1 ファイルにつなぐ
+  （分かれるときの出力は .mp3 か .wav だけ）。1 行が約 8 分を超えたらエラーなので行を分ける。
+- `dialogue --dry-run` は合成せず、リクエストごとの SSML と行数・リクエスト数・分数・課金文字数の概算を出す
+  （設定が無くても動くが、そのときは声の照合を省く）。
 - 課金は合成した文字数（マークアップ込み、漢字は 1 字 2 文字）。API を呼ばずに SSML と概算を見るなら --print-ssml。
 - キーとリージョンは環境変数かグローバル設定から読む。確認は `azspeech config`（キーの値は出さない）。
 """
@@ -219,7 +303,7 @@ AI_HELP_NOTES = f"""\
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="azspeech",
-        description="Azure AI Speech の CLI。声の一覧と、テキスト・SSML の音声ファイル化",
+        description="Azure AI Speech の CLI。声の一覧と、テキスト・SSML・対話台本の音声ファイル化",
     )
     parser.add_argument("--version", action="store_true", help="版数を表示して終了する")
     parser.add_argument(
@@ -259,6 +343,23 @@ def build_parser() -> argparse.ArgumentParser:
         "--print-ssml", action="store_true", help="合成せずに SSML と課金文字数の概算を出す"
     )
     p_say.set_defaults(func=cmd_say)
+
+    p_dialogue = sub.add_parser(
+        "dialogue", help="YAML の対話台本（話者ごとに声を割り当てる）を 1 本の音声ファイルにする"
+    )
+    p_dialogue.add_argument("script", help="台本の YAML ファイル。- で標準入力から読む")
+    p_dialogue.add_argument(
+        "-o", "--output", help="出力ファイル（.mp3 / .wav）。省略時は output_dir に作る"
+    )
+    p_dialogue.add_argument(
+        "--format", help="Azure の出力形式名（分割が要る台本は mp3 / wav のみ）"
+    )
+    p_dialogue.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="合成せずに、リクエストごとの SSML と課金文字数・長さの概算を出す",
+    )
+    p_dialogue.set_defaults(func=cmd_dialogue)
     return parser
 
 

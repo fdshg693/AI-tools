@@ -1,11 +1,12 @@
 """SSML building, option checks, and estimates (billing characters, audio length).
 
-Step4 (``dialogue``) reuses ``escape_text``, ``voice_element`` and the estimators.
+``dialogue`` reuses ``check_options``, ``wrap_voice``, ``break_element`` and the estimators.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from xml.sax.saxutils import escape
 
 SSML_NS = "http://www.w3.org/2001/10/synthesis"
@@ -43,6 +44,19 @@ def is_hd_voice(voice: str) -> bool:
     return ":DragonHD" in voice
 
 
+def is_omni_voice(voice: str) -> bool:
+    """DragonHDOmni voices accept neither ``prosody`` nor ``break``."""
+    return ":DragonHDOmni" in voice
+
+
+CLI_NAMES = {
+    "rate": "--rate",
+    "pitch": "--pitch",
+    "style": "--style",
+    "style_degree": "--style-degree",
+}
+
+
 def check_options(
     voice: str,
     *,
@@ -50,12 +64,17 @@ def check_options(
     pitch: str | None = None,
     style: str | None = None,
     style_degree: float | None = None,
+    names: Mapping[str, str] = CLI_NAMES,
 ) -> None:
-    """Fail before synthesis instead of letting Azure silently ignore an option."""
+    """Fail before synthesis instead of letting Azure silently ignore an option.
+
+    ``names`` maps option keys to how the caller spells them in messages
+    (CLI flags by default; script keys for ``dialogue``).
+    """
     if is_hd_voice(voice):
         given = [
-            flag
-            for flag, value in (("--style", style), ("--rate", rate), ("--pitch", pitch))
+            names[key]
+            for key, value in (("style", style), ("rate", rate), ("pitch", pitch))
             if value is not None
         ]
         if given:
@@ -64,16 +83,40 @@ def check_options(
                 "これらを外すか、ja-JP-NanamiNeural などの標準の声を使ってください。"
             )
     if rate is not None and not _RATE_RE.match(rate):
-        raise SsmlOptionError(f"--rate {rate!r} は使えません（例: +10%、-20%、1.2、slow）")
+        raise SsmlOptionError(f"{names['rate']} {rate!r} は使えません（例: +10%、-20%、1.2、slow）")
     if pitch is not None and not _PITCH_RE.match(pitch):
-        raise SsmlOptionError(f"--pitch {pitch!r} は使えません（例: +5%、-2st、+50Hz、high）")
+        raise SsmlOptionError(
+            f"{names['pitch']} {pitch!r} は使えません（例: +5%、-2st、+50Hz、high）"
+        )
     if style is not None and not _STYLE_RE.match(style):
-        raise SsmlOptionError(f"--style {style!r} は使えません（例: cheerful）")
+        raise SsmlOptionError(f"{names['style']} {style!r} は使えません（例: cheerful）")
     if style_degree is not None:
         if style is None:
-            raise SsmlOptionError("--style-degree は --style と一緒に指定してください")
+            raise SsmlOptionError(
+                f"{names['style_degree']} は {names['style']} と一緒に指定してください"
+            )
         if not 0.01 <= style_degree <= 2:
-            raise SsmlOptionError("--style-degree は 0.01〜2 の範囲で指定してください")
+            raise SsmlOptionError(f"{names['style_degree']} は 0.01〜2 の範囲で指定してください")
+
+
+def rate_factor(rate: str | None) -> float:
+    """Approximate speed multiplier of a ``prosody rate`` value (for length estimates)."""
+    if not rate:
+        return 1.0
+    named = {
+        "x-slow": 0.5,
+        "slow": 0.64,
+        "medium": 1.0,
+        "fast": 1.55,
+        "x-fast": 2.0,
+        "default": 1.0,
+    }
+    key = rate.lower()
+    if key in named:
+        return named[key]
+    if key.endswith("%"):
+        return max(1.0 + float(key[:-1]) / 100.0, 0.1)
+    return max(float(key), 0.1)
 
 
 def voice_element(
@@ -86,7 +129,28 @@ def voice_element(
     style_degree: float | None = None,
 ) -> str:
     """One ``<voice>`` element with optional ``express-as`` / ``prosody`` around escaped text."""
-    body = escape_text(text)
+    return wrap_voice(
+        voice, escape_text(text), rate=rate, pitch=pitch, style=style, style_degree=style_degree
+    )
+
+
+MAX_BREAK_MS = 20000
+
+
+def break_element(ms: int) -> str:
+    return f'<break time="{ms}ms"/>'
+
+
+def wrap_voice(
+    voice: str,
+    body: str,
+    *,
+    rate: str | None = None,
+    pitch: str | None = None,
+    style: str | None = None,
+    style_degree: float | None = None,
+) -> str:
+    """Like ``voice_element`` but ``body`` is already SSML (escaped text and ``<break/>``)."""
     prosody_attrs = "".join(
         f' {name}="{escape_text(value)}"'
         for name, value in (("rate", rate), ("pitch", pitch))

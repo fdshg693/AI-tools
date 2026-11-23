@@ -1,6 +1,6 @@
 # azspeech
 
-Azure AI Speech の CLI。使える声の一覧（`voices`）と、1 話者のテキスト・SSML を音声ファイル（mp3 / wav）にする合成（`say`）を持つ。Speech SDK は使わず、REST API を `httpx` で呼ぶ。対話台本の合成（`dialogue`）と、将来の音声認識（`transcribe`）も同じ CLI・同じ設定に足していく。
+Azure AI Speech の CLI。使える声の一覧（`voices`）、1 話者のテキスト・SSML を音声ファイル（mp3 / wav）にする合成（`say`）、話者ごとに声を割り当てた対話台本を 1 本の音声にする合成（`dialogue`）を持つ。Speech SDK は使わず、REST API を `httpx` で呼ぶ。将来の音声認識（`transcribe`）も同じ CLI・同じ設定に足していく。
 
 CLI のフラグを変えたら、同じ変更で `azspeech --ai-help` の注意書き（`azspeech_cli.py` の `AI_HELP_NOTES`）を見直す。
 
@@ -42,6 +42,9 @@ echo "標準入力から読む" | azspeech say --voice ja-JP-KeitaNeural
 azspeech say --ssml script.ssml -o out.mp3      # SSML をそのまま合成
 azspeech say "テスト" --print-ssml               # 合成せず SSML と課金文字数の概算を出す
 
+azspeech dialogue talk.yaml -o talk.mp3         # 対話台本を 1 本の音声に
+azspeech dialogue talk.yaml --dry-run           # 合成せず SSML・リクエスト数・長さ・課金文字数の概算
+
 azspeech --ai-help                              # エージェント向けに全サブコマンドの使い方と注意点
 azspeech --version
 ```
@@ -50,12 +53,13 @@ azspeech --version
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `voices`     | 声の一覧。`--locale`（`ja-JP` か `ja`）・`--gender`・`--type neural\|hd`・`--with-styles`・`--name`（部分一致）で絞る。`--json` で API の項目をそのまま |
 | `say`        | テキスト（引数、省略か `-` で標準入力）か `--ssml <file>` を合成する。`--voice`・`--rate`・`--pitch`・`--style`・`--style-degree`・`-o`・`--format`     |
+| `dialogue`   | YAML の対話台本（下の「対話台本」）を合成して 1 ファイルにする。`-` で標準入力。`-o`・`--format`・`--dry-run`                                           |
 | `config`     | cwd・git ルート・読み込んだ設定ファイル（優先順）・各設定値とその出どころ                                                                               |
 
 ### 出力
 
 - 成功時は、書き出したファイルの絶対パスだけを標準出力に出す。課金文字数の概算・再試行・警告・エラーは標準エラー。
-- `-o` を省くと `<output_dir>/say-<YYYYMMDD-HHMMSS>.mp3`（既定の `output_dir` は git ルート基準の `temp/azspeech`）。`-o` の相対パスは cwd 基準。
+- `-o` を省くと `<output_dir>/say-<YYYYMMDD-HHMMSS>.mp3`（`dialogue` は `dialogue-...`）（既定の `output_dir` は git ルート基準の `temp/azspeech`）。`-o` の相対パスは cwd 基準。
 - 出力形式は拡張子で決める: `.mp3` → `audio-24khz-96kbitrate-mono-mp3`、`.wav` → `riff-24khz-16bit-mono-pcm`。ほかの形式は `--format` に Azure の形式名（例: `riff-48khz-16bit-mono-pcm`）を渡す。
 - Azure の mp3 は固定ビットレートで、ID3 や Xing ヘッダーが付かず先頭から MPEG フレームになる（実機で確認）。
 - 終了コード: 0 成功、1 設定・API・ファイルのエラー、2 引数の誤り。
@@ -67,6 +71,37 @@ azspeech --version
 - `--rate` は `+10%`・`-20%`・`1.2`・`slow` など、`--pitch` は `+5%`・`-2st`・`+50Hz`・`high` など。形式が違えばエラー。
 - `--ssml` のときは `--voice` などのフラグを使えない（SSML の中に書く）。
 - 存在しない声の名前は HTTP 400 で、応答本文が空のことがある。`azspeech voices` で名前を確かめる。
+
+### 対話台本（`dialogue`）
+
+見本は [examples/dialogue.example.yaml](examples/dialogue.example.yaml)。
+
+```yaml
+cast: # 話者名 → 声（文字列）か、声と話し方（マッピング）
+  司会: { voice: ja-JP-NanamiNeural, style: cheerful }
+  ケイタ: { voice: ja-JP-KeitaNeural, rate: "+5%" }
+  マユ: ja-JP-MayuNeural
+defaults:
+  pause: 300ms # 2 行目以降の各行の前に入れる間合い（任意）
+lines:
+  - 司会: こんにちは。 # 「話者名: セリフ」
+  - マユ: どうも。
+    rate: "-10%" # 行ごとの上書き
+  - speaker: ケイタ # speaker / text で書いてもよい
+    text: よろしく。
+    pause: 800ms # この行の前の間合い（defaults.pause より優先）
+  - 司会: では。
+    style: null # null で cast の値を外す
+```
+
+- `cast` のキー: `voice`（必須）・`style`・`style_degree`（0.01〜2、`style` 必須）・`rate`・`pitch`。値の形式は `say` のフラグと同じ。
+- `lines` の行で上書きできるキー: `style`・`style_degree`・`rate`・`pitch`・`pause`。`pause` は `300ms`・`1.5s`・`500`（ms）で、0〜20 秒。
+- セリフはプレーンテキストで書く（`&`・`<` は CLI がエスケープする）。SSML で細かく制御したいときは `say --ssml` を使う。
+- 合成の前に声の一覧を 1 回取り、存在しない声・その声に無いスタイル（Azure は黙って無視する）をエラーにする。HD 音声の話者に `style`・`rate`・`pitch` を付けてもエラー。DragonHDOmni の声は間合い（`<break>`）にも対応しないので、その行の `pause` はエラーにし、`defaults.pause` は付けない。
+- 同じ話者・同じ話し方の行が続けば 1 つの `<voice>` にまとめ、行の間は `<break>` にする。
+- 分割: 1 リクエストを `<voice>` 40 個・約 8 分（Azure の上限は 50 個・10 分）までに収め、超えたら行の境界で次のリクエストに分ける。1 行が単独で約 8 分を超えたらエラー（行を分ける）。長さは声の `WordsPerMinute`・`rate`・間合いから概算する。
+- 連結: 分けた音声は ffmpeg なしで 1 ファイルにつなぐ。mp3 は MPEG フレームをそのまま連結し（ID3・Xing ヘッダーがあれば取り除く）、wav は `wave` で PCM をつなぐ。分割が要る台本の出力は mp3 か wav だけ（`--format` でほかの形式を指定するとエラー）。
+- `--dry-run` はリクエストごとの SSML を標準出力に、行数・リクエスト数・長さ・課金文字数の概算を標準エラーに出す。設定（キー）が無くても動くが、そのときは声の照合を省き、長さは言語ごとの既定の速さで概算する。
 
 ### 上限と課金
 
@@ -105,5 +140,9 @@ azspeech --version
 - `azspeech_core/ssml.py` — SSML の組み立てとエスケープ、オプションの検査、課金文字数と音声の長さの概算
 - `azspeech_core/voices.py` — 声の一覧の絞り込みと表示
 - `azspeech_core/output.py` — 出力形式の決定と書き出し
+- `azspeech_core/script.py` — 対話台本の読み込みと検証（声の一覧との照合を含む）
+- `azspeech_core/dialogue.py` — 台本 → SSML（`<voice>` のまとめと分割）
+- `azspeech_core/concat.py` — 分けて合成した mp3 / wav の連結
+- `examples/dialogue.example.yaml` — 対話台本の見本
 - `tests/` — HTTP をモックしたテスト（`uv run pytest tools/azspeech`）
 - `config.example.toml` — 設定の見本
