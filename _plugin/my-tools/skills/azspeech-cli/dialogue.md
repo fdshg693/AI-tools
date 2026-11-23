@@ -1,6 +1,6 @@
 # 声の選び方と台本の書き方
 
-台本の形式（キー・値の書き方）の正本は `azspeech --ai-help`。足りなければ見本の `tools/azspeech/examples/dialogue.example.yaml` を読む。ここには「どの声を選び、どう書けば自然に聞こえるか」だけを書く。
+台本の形式（キー・値の書き方）の正本は `azspeech --ai-help`。ここには「どの声を選び、どう書けば自然に聞こえるか」だけを書く。
 
 ## 声の選び方
 
@@ -84,5 +84,3 @@ lines:
     pause: 700ms
     rate: "-10%"
 ```
-
-より長い見本は `tools/azspeech/examples/dialogue.example.yaml`。

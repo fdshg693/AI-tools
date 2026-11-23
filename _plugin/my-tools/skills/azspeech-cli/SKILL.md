@@ -19,7 +19,7 @@ meta:
   requires_skills: none
   status: experimental
   description: no description
-  version: 1.0.0
+  version: 1.0.1
 ---
 
 # azspeech でテキスト・対話を音声ファイルにする
@@ -32,7 +32,7 @@ meta:
 azspeech --ai-help
 ```
 
-`azspeech` が見つからない、またはキー・リージョンが無いというエラーが出たら、このスキルでは対処しない（インストールやキー設定を試みない）。ユーザーに `tools/azspeech/README.md` の「インストール」「セットアップ」を案内する。設定の状態は `azspeech config` で確認できる（キーの値は出ない）。キーを画面に出すコマンド（`az cognitiveservices account keys list` など）は実行しない。
+`azspeech` が見つからない、またはキー・リージョンが無いというエラーが出たら、このスキルでは対処しない（インストールやキー設定を試みない）。ユーザーに、`azspeech` のインストールとキー・リージョンの設定が必要なことを伝える（手順は `azspeech` の README にある）。設定の状態は `azspeech config` で確認できる（キーの値は出ない）。キーを画面に出すコマンド（`az cognitiveservices account keys list` など）は実行しない。
 
 ## どれを使うか
 
