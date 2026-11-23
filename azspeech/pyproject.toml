@@ -1,0 +1,28 @@
+# Packaging for the azspeech CLI (Azure AI Speech: text-to-speech, later speech-to-text).
+#
+# Install once so the `azspeech` command is on PATH:
+#
+#     uv tool install --editable tools/azspeech
+#
+# For tests in the shared workspace venv, run `uv sync && uv run pytest tools/azspeech`
+# from the repo root.
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "azspeech"
+version = "0.1.0"
+description = "Azure AI Speech CLI: list voices and synthesize text or SSML to mp3/wav"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.27",
+]
+
+[project.scripts]
+azspeech = "azspeech_cli:main"
+
+[tool.setuptools]
+packages = ["azspeech_core"]
+py-modules = ["azspeech_cli"]

@@ -1,0 +1,25 @@
+# azspeech settings example. Copy to one of:
+#   global : ~/.config/azspeech/config.toml
+#            ($AZSPEECH_CONFIG_HOME/config.toml or $XDG_CONFIG_HOME/azspeech/config.toml if set)
+#   project: <any dir from cwd up to the git root>/.azspeech.toml   (nearest wins per key)
+# Precedence: env var > nearest .azspeech.toml > global config.toml > default.
+# Check what is in effect with `azspeech config` (the key's value is never shown).
+#
+# `just set-cli-key` in infra/azure-speech writes key/region/endpoint here for you,
+# without printing the key.
+
+# Speech resource key. Global config or env only (rejected in .azspeech.toml). Env: AZURE_SPEECH_KEY
+key = ""
+
+# Region of the Speech resource, e.g. "southeastasia". Required. Env: AZURE_SPEECH_REGION
+region = ""
+
+# Custom-domain endpoint, e.g. "https://<name>.cognitiveservices.azure.com".
+# Not used by TTS; kept for the future speech-to-text commands. Env: AZURE_SPEECH_ENDPOINT
+# endpoint = ""
+
+# Where `say` writes files when -o is omitted. Default "temp/azspeech". Env: AZSPEECH_OUTPUT_DIR
+# A relative path written in a project .azspeech.toml resolves against that file's directory;
+# anywhere else (this global file, the env var, the default) against the git root of the cwd
+# (the cwd itself outside git). Absolute paths and ~ are used as-is.
+# output_dir = "temp/azspeech"
