@@ -1,0 +1,11 @@
+{
+  // core はブラウザ・Lambda・CLI で共有する。Node の型も DOM の型も入れずに型検査し、
+  // node:* や process などの Node 専用 API が混ざったらここで落ちるようにする。
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": [],
+    "lib": ["ES2022"]
+  },
+  "include": ["src/core/**/*"],
+  "exclude": []
+}
