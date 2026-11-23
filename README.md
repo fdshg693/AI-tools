@@ -42,6 +42,7 @@
 
 ## カテゴリに入れていないツール
 
+- [azspeech](azspeech/README.md) — Azure AI Speech の音声合成（将来は音声認識も）
 - [interactive-cli-wrapper](interactive-cli-wrapper/README.md) — `repo-tools.yaml` のキーは `icw`
 - [linear-cli](linear-cli/README.md)
 - [pyinspect](pyinspect/README.md)
