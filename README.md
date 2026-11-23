@@ -32,9 +32,7 @@
 
 ### openrouter/ — OpenRouter のモデル一覧・選定の補助
 
-`repo-tools.yaml` には載せていない。
-
-- [openrouter](openrouter/README.md) — `openrouter-models` CLI（一覧・Pareto 比較）と openrouter-site と共有するロジック
+- [openrouter](openrouter/README.md) — `openrouter-models` CLI（一覧・Pareto 比較）と、サイト [openrouter-site](../site/openrouter-site/README.md)（bucket 分け・散布図などの詳しい比較）と共有するロジック（`repo-tools.yaml` のキーは `openrouter-models`）
 
 ### browser/ — playwright-cli によるブラウザ操作の補助
 
@@ -51,7 +49,7 @@
 - [textgraph](textgraph/README.md)
 - [vscode-profiles](vscode-profiles/README.md)
 
-`ai-usage`・`openrouter`・`browser/test-sites` 以外は [`repo-tools.yaml`](../registry/repo-tools.yaml) に登録済み。
+`ai-usage`・`browser/test-sites` 以外は [`repo-tools.yaml`](../registry/repo-tools.yaml) に登録済み。
 
 ## 他の置き場所
 

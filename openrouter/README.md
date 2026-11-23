@@ -4,7 +4,7 @@
 
 OpenRouter の [Models API](https://openrouter.ai/api/v1/models) から毎回ライブ取得して、モデルの一覧・作成組織の一覧・intelligence と価格の Pareto 比較を表（または JSON）で出す CLI。キャッシュも設定ファイルも持たない。
 
-bucket 分け・散布図・複数モデルの並べ比較などの詳しい比較はサイト（`site/openrouter-site/`。公開 URL は準備中）の責務で、CLI は持たない。
+bucket 分け・散布図・複数モデルの並べ比較などの詳しい比較はサイト（[site/openrouter-site](../../site/openrouter-site/README.md)。公開 URL は https://d36nsp4c98enq3.cloudfront.net/ ）の責務で、CLI は持たない。
 
 このパッケージには、CLI とサイト・定期更新 Lambda が共有するロジック（`core`）も入っている（「core の共有」節）。
 
@@ -22,6 +22,12 @@ pnpm add -g .
 ```
 
 インストール後は `openrouter-models` コマンドが PATH 上でどこからでも使える。ソースを変えたら `pnpm build` し直す。
+
+clone せずに特定のバージョンを入れるなら、[AI-tools の Release](https://github.com/fdshg693/AI-tools/releases) に添付した tarball（`pnpm pack` の成果物）を使う。タグは `openrouter-models-v<version>`。
+
+```bash
+pnpm add -g https://github.com/fdshg693/AI-tools/releases/download/openrouter-models-v<version>/openrouter-models-<version>.tgz
+```
 
 ## 使い方
 

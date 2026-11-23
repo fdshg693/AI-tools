@@ -1,6 +1,6 @@
 {
   "name": "openrouter-models",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "OpenRouter model catalog CLI (live list / providers / Pareto compare) and the core logic shared with openrouter-site",
   "type": "module",
@@ -10,6 +10,9 @@
   "bin": {
     "openrouter-models": "./dist/cli.js"
   },
+  "files": [
+    "dist"
+  ],
   "exports": {
     "./core": "./src/core/index.ts"
   },
