@@ -1,7 +1,0 @@
-output/*.html
-config.toml
-
-__pycache__/
-*.pyc
-*.pyo
-*.egg-info/

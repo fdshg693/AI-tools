@@ -2,10 +2,13 @@
   "name": "openrouter-models",
   "version": "0.1.0",
   "private": true,
-  "description": "OpenRouter model catalog logic (fetch, pricing, scope, Pareto, buckets) shared by the CLI and openrouter-site",
+  "description": "OpenRouter model catalog CLI (live list / providers / Pareto compare) and the core logic shared with openrouter-site",
   "type": "module",
   "engines": {
     "node": ">=20"
+  },
+  "bin": {
+    "openrouter-models": "./dist/cli.js"
   },
   "exports": {
     "./core": "./src/core/index.ts"

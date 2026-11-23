@@ -124,7 +124,7 @@ aim --web --prompt "2026年8月時点の最新ニュースは？"
 
 - 表示単位は `$/M tokens`（入力=`prompt`、出力=`completion`）。`--format json` なら `prompt_per_million` / `completion_per_million`
 - ライブラリからは `get_model_cost` で単価を取り、入力テキストの概算コストは `estimate_prompt_tokens`（1 token ≈ 4 chars）と `prompt_cost_usd`（入力のみ。出力は含めない）で出す。複数プロンプトは単価取得を1回にして足す。単発なら `estimate_prompt_cost_usd(model, text)`
-- 価格が複数ある場合（`pricing` のベース値と `pricing.overrides[]` のコンテキスト長閾値などによる割増）は、[model-select](../../openrouter/model-select/) と同じく**最大値**を採用する（安全側=最悪ケース。閾値条件は判定しない）。プロバイダ別の `/endpoints` 価格差は見ない
+- 価格が複数ある場合（`pricing` のベース値と `pricing.overrides[]` のコンテキスト長閾値などによる割増）は、[openrouter-models](../../openrouter/README.md) と同じく**最大値**を採用する（安全側=最悪ケース。閾値条件は判定しない）。プロバイダ別の `/endpoints` 価格差は見ない
 - モデルIDの `:free` variant（例: `openai/gpt-oss-120b:free`）はカタログに無いことがあり、呼び出し単価は `0` として扱う（HTTP は叩かない）
 - その他の variant は完全一致で取得し、404 なら suffix を除いたベース ID を再試行する
 

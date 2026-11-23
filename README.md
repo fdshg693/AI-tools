@@ -34,7 +34,7 @@
 
 `repo-tools.yaml` には載せていない。
 
-- [openrouter](openrouter/README.md) — [model-list](openrouter/model-list/README.md)、[model-select](openrouter/model-select/README.md)
+- [openrouter](openrouter/README.md) — `openrouter-models` CLI（一覧・Pareto 比較）と openrouter-site と共有するロジック
 
 ### browser/ — playwright-cli によるブラウザ操作の補助
 
