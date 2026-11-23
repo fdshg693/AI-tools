@@ -43,6 +43,12 @@ imagegen generate "..." -n 3 --quality low                             # 3 枚�
 imagegen generate "..." --dry-run                                      # 呼ばずに出力先と見込み費用
 imagegen generate --prompt-file prompt.txt -o out.jpg --compression 80
 imagegen generate "..." --model gemini-nano-banana-2.1 --size 1920x1080 --fit crop -o hero.jpg  # 寸法を揃える
+imagegen generate "Same scene at night" --ref hero.png -o hero-night.png        # 参照画像から編集
+imagegen generate "Replace the sky with stars" --ref hero.png --mask sky.png -o hero2.png  # マスク（OpenAI）
+
+imagegen batch deck/images.yaml --dry-run         # 1 デッキ分の枚数・見込み費用・推定トークン
+imagegen batch deck/images.yaml                   # 生成（最新の画像はスキップ）
+imagegen batch deck/images.yaml --only team       # 1 枚だけ作り直す
 
 imagegen inspect shot.png slides/img/*.png        # 既存の画像の寸法・推定トークン（キー不要）
 imagegen inspect shot.png --preview               # 縮小版 shot.preview.jpg も作る
@@ -54,12 +60,13 @@ imagegen --ai-help         # エージェント向けに全サブコマンドの
 imagegen --version
 ```
 
-| サブコマンド | 内容                                                                                         |
-| ------------ | -------------------------------------------------------------------------------------------- |
-| `generate`   | プロンプト（引数、省略か `-` で標準入力、`--prompt-file`）から画像を作る                     |
-| `inspect`    | 既存の画像の寸法・バイト数・推定トークン・`read_warnings`。`--preview` で縮小版も作る        |
-| `models`     | モデルごとの品質・アスペクト比・段階・形式・透過・最大枚数と概算単価。`--provider`・`--json` |
-| `config`     | cwd・git ルート・読み込んだ設定ファイル（優先順）・各設定値とその出どころ                    |
+| サブコマンド | 内容                                                                                               |
+| ------------ | -------------------------------------------------------------------------------------------------- |
+| `generate`   | プロンプト（引数、省略か `-` で標準入力、`--prompt-file`）から画像を作る。`--ref`・`--mask` で編集 |
+| `batch`      | YAML の仕様から複数枚をスタイルを揃えて作る。最新の画像はスキップ、`--dry-run` で見積もり          |
+| `inspect`    | 既存の画像の寸法・バイト数・推定トークン・`read_warnings`。`--preview` で縮小版も作る              |
+| `models`     | モデルごとの品質・アスペクト比・段階・形式・透過・最大枚数と概算単価。`--provider`・`--json`       |
+| `config`     | cwd・git ルート・読み込んだ設定ファイル（優先順）・各設定値とその出どころ                          |
 
 ### `generate` のオプション
 
@@ -74,6 +81,8 @@ imagegen --version
 | `--compression 0-100`                      | jpeg / webp の圧縮率                                                                                                                                                   |
 | `--background transparent\|opaque\|auto`   | 透過は OpenAI の png / webp だけ                                                                                                                                       |
 | `-n`                                       | 枚数。2 枚以上は `name-1.png`・`name-2.png`                                                                                                                            |
+| `--ref IMAGE`                              | 参照画像（複数可）。編集元や、画風・人物の見本として渡す（下の「参照画像とマスク」）                                                                                   |
+| `--mask PNG`                               | 編集する場所を透明にしたアルファ付き PNG。OpenAI だけ。1 枚目の `--ref` にかかる                                                                                       |
 | `--param KEY=VALUE`                        | プロバイダ固有の値を素通しする（値は JSON として読めれば JSON）。ドット区切りで入れ子にできる                                                                          |
 | `--max-cost USD`                           | 見込み費用が超えたら呼ばずに止める（設定 `max_cost` でも可）                                                                                                           |
 | `--timeout`                                | 1 リクエストの秒数（既定 180）                                                                                                                                         |
@@ -125,7 +134,7 @@ imagegen --version
 - Claude 側で自動縮小される大きさなら `read_size`（縮小後の寸法）が付く
 - 読む前に知っておくべきことがあれば `read_warnings`（文字列の配列）が付く（下の「トークン推定」）
 
-サイドカー `<name>.json` には、上の内容に加えて `prompt`・`options`（品質・寸法・背景・圧縮率・`--fit`・余白の色・枚数・`--param`）・`request`（API に送った本文。プロンプトを除く）・`revised_prompt`・`model_text`（Gemini が返したテキスト）・`usage`（API の使用量そのまま）・`cost_basis`・`created_at`・`imagegen_version` が入る。
+サイドカー `<name>.json` には、上の内容に加えて `prompt`・`options`（品質・寸法・背景・圧縮率・`--fit`・余白の色・枚数・`--param`・`--ref`・`--mask`）・`request`（API に送った本文。プロンプトを除く）・`revised_prompt`・`model_text`（Gemini が返したテキスト）・`usage`（API の使用量そのまま）・`cost_basis`・`created_at`・`imagegen_version` が入る。`batch` で作った画像には `batch`（仕様ファイル・`id`・指紋）も入る。
 
 ### 縮小版
 
@@ -162,6 +171,79 @@ Claude Code の Read も大きな画像をモデルの上限に合わせて縮�
 
 出典: <https://platform.claude.com/docs/en/build-with-claude/vision> と <https://platform.claude.com/docs/en/build-with-claude/vision-coordinates>（2026-11-24 確認）。規則が変わったら `tokens.py` の `TIERS` と冒頭の定数、`tests/test_tokens.py` の期待値（公式の表の値）、この節を直す。推定値を確かめたいときは Token counting API（`messages.count_tokens`）に画像を渡して比べる（CLI からは呼ばない）。
 
+### 参照画像とマスク（`--ref`・`--mask`）
+
+`--ref` を付けると、OpenAI は `/v1/images/edits`（multipart。各画像を `image[]`、マスクを `mask`）、Gemini は Interactions API の `input` をテキストと画像のブロックの配列にして送る。編集（「同じ構図で夜に」）にも、画風・人物の見本（「この人物で別の場面を」）にも使う。
+
+| 項目       | OpenAI                                                                                               | Gemini                                                             |
+| ---------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| 枚数       | 16 枚まで                                                                                            | 14 枚まで（モデルによって物体・人物の内訳が違う）                  |
+| 大きさ     | 1 枚 50MB 未満                                                                                       | インラインの合計を 20MB 未満に収める                               |
+| マスク     | `--mask`: 編集する場所を透明にしたアルファ付き PNG。1 枚目の `--ref` と同じ寸法。1 枚目は PNG で送る | 受けない（エラー）。「左の人物だけ消して」のようにプロンプトで指定 |
+| 入力の費用 | 画像入力 $8/1M。1360x768 で約 1,000 トークン（概算）                                                 | 1 枚約 1,120 トークン × モデルの入力単価（概算）                   |
+
+- PNG・JPEG・WebP 以外（BMP など）は変換して送る。上限を超える画像は長辺 2048 px（足りなければ半分ずつ）に縮小して送る。マスクも同じ寸法に縮小する。どれも標準エラーに出す
+- 見込み費用（`--max-cost`・`--dry-run`）に参照画像の入力費用を足す。OpenAI は GPT-4o のタイル計算による概算（実測で 1360x768 が 1,032 トークン、式では 1,105）、Gemini は 1 枚 1,120 トークンと表の入力単価による概算（`models.py` の冒頭）。呼んだ後の費用は OpenAI なら `usage` の画像入力トークン、Gemini なら `usage.input_tokens_by_modality` の画像があればそれを使う
+- サイドカーの `options.refs`・`options.mask` に参照画像の絶対パス、`request` に送った画像の名前とバイト数が入る（画像そのものは入れない）
+
+### `batch`（複数枚をスタイルを揃えて作る）
+
+YAML の仕様から、スライド 1 デッキ分などの複数枚を作る。見本は [examples/batch.example.yaml](examples/batch.example.yaml)。
+
+```yaml
+style: "Flat vector illustration, navy and coral palette, no text" # 全プロンプトの先頭に付く
+style_ref: cover # この画像を先に作り、ほかの画像の --ref に渡す
+defaults: # 全画像の既定
+  aspect: "16:9"
+  quality: medium
+images:
+  - id: cover
+    prompt: A lighthouse on a cliff at dawn
+    out: img/cover.png # 仕様ファイルからの相対パス
+  - id: icon
+    prompt: A lighthouse icon
+    out: img/icon.png
+    size: 1024x1024
+    aspect: null # 既定を打ち消す
+    background: transparent
+    style_ref: false # 参照しない
+```
+
+| キー                                                                                                                                                      | 意味                                                                                                  |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `style`                                                                                                                                                   | 全画像のプロンプトの先頭に空行を挟んで付ける共通の指示                                                |
+| `style_ref`                                                                                                                                               | この `id` の画像を先に作り、ほかの画像の 1 枚目の参照画像にする。画像側で `style_ref: false` なら外す |
+| `defaults`                                                                                                                                                | 下の画像ごとのオプションの既定。`null` で打ち消せる                                                   |
+| `images[].id`・`prompt`・`out`                                                                                                                            | 必須。`id` は英数字と `_ . -`。`out` の拡張子から形式を決める                                         |
+| `provider`・`model`・`size`・`aspect`・`resolution`・`quality`・`format`・`compression`・`background`・`fit`・`pad_color`・`params`（マッピング）・`refs` | `generate` の同名オプション。`refs` は上書き、`params` はキーごとに合成                               |
+| `images[].mask`                                                                                                                                           | `--mask` と同じ（OpenAI のみ）                                                                        |
+
+- 再生成の規則: `out` があり、そのサイドカーの `batch.fingerprint`（送るプロンプト・プロバイダ・モデル・オプション・参照画像とマスクの中身のハッシュ。`style_ref` の画像はその指紋）が同じ画像はスキップする。仕様のプロンプトや参照画像を変えると、その画像（`style_ref` なら参照しているすべて）だけを作り直す
+- `--only ID`（複数可）はその画像だけを作り直し、ほかはスキップする。`--force` は全部作り直す
+- `out` に、この仕様が作ったのではないファイル（`batch` のサイドカーが無い）があれば、`--force` が無ければ 1 枚も呼ばずに止める
+- `style_ref` の画像を先に 1 枚作り、残りを `--concurrency`（既定 3、最大 8）並列で作る。1 枚の失敗では止めず、`style_ref` が失敗したら参照する画像は作らない。失敗があれば終了コード 1
+- OpenAI では `style_ref` も `/v1/images/edits` で送るので、画風だけでなく構図もほぼそのまま引き継ぐ（実測: 表紙の灯台・崖がそのまま残り、船と港が足された）。構図を変えたい画像は `style_ref: false` にして `style` の文で揃えるか、プロンプトで「構図は変える」と明示する
+- `--max-cost` は生成する画像の見込みの合計に効く。超えたら 1 枚も呼ばない
+- `--dry-run` は API もキーも使わずに、画像ごとの予定（`status: planned`・`reason`・`estimate_usd`・`refs`・推定トークン）と合計を出す
+- `-n` は無い（1 項目 1 枚）。`--no-sidecar` にすると次回のスキップ判定ができない
+
+標準出力は画像ごとに 1 行の JSON（`id`・`status`（`generated`・`skipped`・`failed`・`planned`）・`reason`・`error` と、`generate` と同じ項目。スキップした画像はサイドカーから寸法・推定トークン・縮小版を写す）を、終わった順に出す。最後に合計の 1 行を出す。
+
+```json
+{
+  "summary": true,
+  "images": 5,
+  "generated": 2,
+  "skipped": 3,
+  "failed": 0,
+  "cost_usd": 0.1052,
+  "tokens_estimate_total": 6857,
+  "preview_tokens_estimate_total": 2576
+}
+```
+
+`preview_tokens_estimate_total` は、縮小版を全部 Read したときのトークン量の目安。
+
 ### `--fit`（寸法の合わせ込み）
 
 主に Gemini の固定寸法（16:9 の 2K は 2752x1536 など）を `--size` に揃えるのに使う。OpenAI は `--size` どおりに作るので、普通は何もしない。
@@ -176,7 +258,7 @@ Claude Code の Read も大きな画像をモデルの上限に合わせて縮�
 
 ### 費用
 
-- 呼ぶ前の見込み: OpenAI は 1024x1024 の品質ごとの出力トークン数（下の表）を画素数で比例させ、$30/1M を掛ける。`auto` は `high` として見込む。Gemini は段階ごとの出力トークン数 × モデルの単価
+- 呼ぶ前の見込み: OpenAI は 1024x1024 の品質ごとの出力トークン数（下の表）を画素数で比例させ、$30/1M を掛ける（実測では 2.5 flare の low・1360x768 が 110 トークンで、比例の見込み 196 より少ない。見込みは多めに出る）。`auto` は `high` として見込む。Gemini は段階ごとの出力トークン数 × モデルの単価
 - 呼んだ後の費用: OpenAI は応答の `usage`（テキスト入力 $5/1M・画像入力 $8/1M・画像出力 $30/1M）。Gemini は `usage.output_tokens_by_modality` の画像トークン × 単価。思考のトークン（`total_thought_tokens`。実測で 1K 1 枚あたり約 700）とテキストのトークンは単価を確認できていないので含めない。実際の請求はこれより多くなりうる。使用量が無ければ見込みと同じ表で出し、`cost_basis` を `table` にする
 - 2.6 系は low / medium の出力トークンが 2.5 の 3〜4 倍。安い下書きは 2.5 の low
 
@@ -208,7 +290,7 @@ Claude Code の Read も大きな画像をモデルの上限に合わせて縮�
 
 ## 終了コード
 
-0 成功・1 設定 / API / ファイルのエラー（既存ファイル、費用の上限超え、`inspect` で読めないファイルを含む）・2 引数の誤り（プロバイダが対応しない指定を含む）。
+0 成功・1 設定 / API / ファイルのエラー（既存ファイル、費用の上限超え、`inspect` で読めないファイル、`batch` で 1 枚でも失敗を含む）・2 引数の誤り（プロバイダが対応しない指定、`batch` の仕様の誤りを含む）。
 
 ## モデル表の更新
 

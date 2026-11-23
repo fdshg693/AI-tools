@@ -14,6 +14,17 @@ Sources (checked 2026-11-24):
   https://ai.google.dev/static/api/interactions.openapi.json (ImageResponseFormat, Usage).
   Nano Banana 2.1's 4K token count differs between the guide (2520) and the pricing page
   (3780); the pricing page is used.
+- Reference images (--ref): OpenAI accepts up to 16 images of < 50MB on /v1/images/edits,
+  the mask must be a PNG with alpha and the size of the first image. Gemini accepts up to
+  14 reference images (the per-kind split differs by model); inline data should keep the
+  whole request under 20MB.
+- Input cost of reference images is an approximation: OpenAI bills image input at $8/1M,
+  estimated here as the GPT-4o tile count (85 + 170 per 512px tile after fitting into
+  2048 and shortening to 768). Measured 2026-11-24 on gpt-image-2.5-flare: a 1360x768
+  reference cost 1032 image input tokens (the formula gives 1105; gpt-image-1's
+  high-fidelity surcharge does not apply).
+  Gemini counts an input image at about 1120 tokens (high media resolution); the input
+  prices per model below are not confirmed on the pricing page for every model.
 """
 
 from __future__ import annotations
@@ -60,6 +71,14 @@ GEMINI_STANDARD_ASPECTS = ("1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:1
 GEMINI_EXTENDED_ASPECTS = GEMINI_STANDARD_ASPECTS + ("1:4", "4:1", "1:8", "8:1")
 GEMINI_SIZE_FACTOR = {"512": 0.5, "1K": 1, "2K": 2, "4K": 4}
 GEMINI_SIZE_ORDER = ("512", "1K", "2K", "4K")
+GEMINI_REF_TOKENS = 1120
+
+# --- reference images ----------------------------------------------------------------------
+
+OPENAI_MAX_REFS = 16
+OPENAI_MAX_REF_BYTES = 50 * 1024 * 1024
+GEMINI_MAX_REFS = 14
+GEMINI_MAX_INLINE_BYTES = 20 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -77,6 +96,8 @@ class ModelSpec:
     aspects: tuple[str, ...] = ()
     image_sizes: dict[str, int] = field(default_factory=dict)  # image_size -> output tokens
     image_output_per_m: float = OPENAI_IMAGE_OUTPUT_PER_M
+    input_per_m: float = OPENAI_IMAGE_INPUT_PER_M  # reference images (approximate for Gemini)
+    max_refs: int = OPENAI_MAX_REFS
 
 
 _OPENAI_FMT = ("png", "jpeg", "webp")
@@ -145,6 +166,8 @@ MODELS: dict[str, ModelSpec] = {
             aspects=GEMINI_STANDARD_ASPECTS,
             image_sizes={"1K": 1120, "2K": 1680, "4K": 3780},
             image_output_per_m=30.0,
+            input_per_m=0.5,
+            max_refs=GEMINI_MAX_REFS,
         ),
         ModelSpec(
             "gemini-3.1-flash-image",
@@ -156,6 +179,8 @@ MODELS: dict[str, ModelSpec] = {
             aspects=GEMINI_EXTENDED_ASPECTS,
             image_sizes={"512": 747, "1K": 1120, "2K": 1680, "4K": 2520},
             image_output_per_m=60.0,
+            input_per_m=0.5,
+            max_refs=GEMINI_MAX_REFS,
         ),
         ModelSpec(
             "gemini-3-pro-image",
@@ -167,6 +192,8 @@ MODELS: dict[str, ModelSpec] = {
             aspects=GEMINI_STANDARD_ASPECTS,
             image_sizes={"1K": 1120, "2K": 1120, "4K": 2000},
             image_output_per_m=120.0,
+            input_per_m=2.0,
+            max_refs=GEMINI_MAX_REFS,
         ),
     )
 }
@@ -308,3 +335,40 @@ def gemini_image_tokens(usage: dict) -> int | None:
         if isinstance(entry, dict) and entry.get("modality") == "image":
             return int(entry.get("tokens") or 0)
     return None
+
+
+# --- reference images ----------------------------------------------------------------------
+
+
+def openai_ref_tokens(w: int, h: int) -> int:
+    """Approximate input tokens of one reference image on OpenAI (see the module docstring)."""
+    scale = min(1.0, 2048 / max(w, h))
+    sw, sh = w * scale, h * scale
+    scale = min(1.0, 768 / min(sw, sh))
+    sw, sh = sw * scale, sh * scale
+    tiles = math.ceil(sw / 512) * math.ceil(sh / 512)
+    return 85 + 170 * tiles
+
+
+def ref_cost(spec: ModelSpec, sizes: list[tuple[int, int]]) -> float:
+    """Pre-call estimate of the input cost of the reference images (per call)."""
+    if spec.provider == "openai":
+        tokens = sum(openai_ref_tokens(w, h) for w, h in sizes)
+    else:
+        tokens = GEMINI_REF_TOKENS * len(sizes)
+    return tokens * spec.input_per_m / 1_000_000
+
+
+def gemini_ref_cost(spec: ModelSpec, n_refs: int) -> float:
+    return GEMINI_REF_TOKENS * n_refs * spec.input_per_m / 1_000_000
+
+
+def gemini_input_image_cost(spec: ModelSpec, usage: dict, n_refs: int) -> float:
+    """Input cost of the reference images from ``usage`` (table value when it is missing)."""
+    if not n_refs:
+        return 0.0
+    if isinstance(usage, dict):
+        for entry in usage.get("input_tokens_by_modality") or []:
+            if isinstance(entry, dict) and entry.get("modality") == "image":
+                return int(entry.get("tokens") or 0) * spec.input_per_m / 1_000_000
+    return gemini_ref_cost(spec, n_refs)

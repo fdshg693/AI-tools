@@ -34,6 +34,9 @@ class Options:
     aspect: str | None = None
     resolution: str | None = None
     params: list[str] = field(default_factory=list)
+    # Sizes of the reference images as they will be sent (for the input-cost estimate).
+    # The images themselves are attached to ``Plan.request`` by the caller.
+    ref_sizes: list[tuple[int, int]] = field(default_factory=list)
 
 
 @dataclass
@@ -109,6 +112,7 @@ def _plan_openai(opts: Options, spec: models.ModelSpec, params: dict, notes: lis
         size = models.OPENAI_DEFAULT_SIZE
     tokens = models.openai_estimate_tokens(spec, quality, *size)
     estimate = tokens * opts.n * models.OPENAI_IMAGE_OUTPUT_PER_M / 1_000_000
+    estimate += models.ref_cost(spec, opts.ref_sizes)  # one call carries all n images
     request = ImageRequest(
         prompt=opts.prompt,
         model=spec.id,
@@ -164,7 +168,10 @@ def _plan_gemini(opts: Options, spec: models.ModelSpec, params: dict, notes: lis
         )
     if opts.n > 1:
         notes.append(f"Gemini は 1 回 1 枚のため、{opts.n} 回並列に呼びます")
-    estimate = models.gemini_estimate_cost(spec, image_size) * opts.n
+    # one call per image, each carrying every reference image
+    estimate = (
+        models.gemini_estimate_cost(spec, image_size) + models.ref_cost(spec, opts.ref_sizes)
+    ) * opts.n
     request = ImageRequest(
         prompt=opts.prompt,
         model=spec.id,

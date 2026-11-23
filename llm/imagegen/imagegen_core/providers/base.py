@@ -26,6 +26,15 @@ class ProviderError(RuntimeError):
 
 
 @dataclass
+class InputImage:
+    """A reference image (or mask) already read and, if needed, shrunk by ``refs``."""
+
+    data: bytes
+    mime_type: str
+    name: str  # file name sent to the API (multipart) / shown in notes
+
+
+@dataclass
 class ImageRequest:
     """What the user asked for, already validated against the model."""
 
@@ -41,6 +50,8 @@ class ImageRequest:
     aspect: str | None = None
     image_size: str | None = None
     params: dict[str, Any] = field(default_factory=dict)  # --param passthrough
+    refs: list[InputImage] = field(default_factory=list)  # --ref (edit / style reference)
+    mask: InputImage | None = None  # --mask (OpenAI only; applies to refs[0])
 
 
 @dataclass
@@ -112,11 +123,22 @@ class HttpClient:
         return min(2.0**attempt, MAX_RETRY_AFTER) + random.uniform(0, 0.5)
 
     def post_json(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        return self._post(path, json=body)
+
+    def post_multipart(
+        self,
+        path: str,
+        data: dict[str, str],
+        files: list[tuple[str, tuple[str, bytes, str]]],
+    ) -> dict[str, Any]:
+        return self._post(path, data=data, files=files)
+
+    def _post(self, path: str, **kwargs: Any) -> dict[str, Any]:
         attempt = 0
         while True:
             response: httpx.Response | None = None
             try:
-                response = self._http.post(path, json=body)
+                response = self._http.post(path, **kwargs)
             except httpx.TimeoutException as exc:
                 # Generation may have been billed; do not retry a timeout silently.
                 raise ProviderError(

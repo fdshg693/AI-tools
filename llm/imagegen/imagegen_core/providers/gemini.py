@@ -3,6 +3,10 @@
 One call returns one image, so ``n`` images are ``n`` calls run in parallel. The
 ``response_format`` image entry only accepts ``image/jpeg`` as ``mime_type``; for PNG/WebP
 the mime type is omitted and the CLI converts whatever comes back.
+
+Reference images (``--ref``) make ``input`` a list: the prompt as a text block, then one
+inline ``image`` block (base64 + ``mime_type``) per reference. Gemini has no mask; edits are
+described in the prompt.
 """
 
 from __future__ import annotations
@@ -80,7 +84,17 @@ class GeminiProvider:
             fmt["aspect_ratio"] = req.aspect
         if req.image_size:
             fmt["image_size"] = req.image_size
-        body: dict = {"model": req.model, "input": req.prompt, "response_format": fmt}
+        prompt_input: str | list[dict] = req.prompt
+        if req.refs:
+            prompt_input = [{"type": "text", "text": req.prompt}] + [
+                {
+                    "type": "image",
+                    "data": base64.b64encode(r.data).decode("ascii"),
+                    "mime_type": r.mime_type,
+                }
+                for r in req.refs
+            ]
+        body: dict = {"model": req.model, "input": prompt_input, "response_format": fmt}
         for key, value in req.params.items():
             set_param(body, PARAM_ALIASES.get(key, key), value)
         return body
@@ -132,12 +146,24 @@ class GeminiProvider:
             if tokens is None:
                 basis = "table"
                 cost += models.gemini_estimate_cost(spec, req.image_size or "1K")
+                cost += models.gemini_ref_cost(spec, len(req.refs))
             else:
                 cost += tokens * spec.image_output_per_m / 1_000_000
+                cost += models.gemini_input_image_cost(spec, usage, len(req.refs))
         return GenerationResult(
             images=[image for image, _ in results],
             cost_usd=cost,
             cost_basis=basis,
             usage=[usage for _, usage in results if usage],
-            request_body={k: v for k, v in body.items() if k != "input"},
+            request_body=_request_record(body, req),
         )
+
+
+def _request_record(body: dict, req: ImageRequest) -> dict:
+    """What was sent, for the sidecar: no prompt, reference images only by name and size."""
+    record = {k: v for k, v in body.items() if k != "input"}
+    if req.refs:
+        record["input_images"] = [
+            {"name": r.name, "mime_type": r.mime_type, "bytes": len(r.data)} for r in req.refs
+        ]
+    return record

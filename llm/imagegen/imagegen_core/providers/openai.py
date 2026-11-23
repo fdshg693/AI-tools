@@ -1,9 +1,16 @@
-"""OpenAI Image API adapter (``POST /v1/images/generations``)."""
+"""OpenAI Image API adapter.
+
+Without reference images: ``POST /v1/images/generations`` (JSON). With ``--ref``:
+``POST /v1/images/edits`` (multipart; each reference as ``image[]``, the mask as ``mask``,
+applied to the first reference). Both return base64 images and ``usage``.
+"""
 
 from __future__ import annotations
 
 import base64
+import json
 from collections.abc import Callable
+from typing import Any
 
 import httpx
 
@@ -85,9 +92,30 @@ class OpenAIProvider:
             set_param(body, key, value)
         return body
 
+    @staticmethod
+    def multipart_fields(body: dict[str, Any]) -> dict[str, str]:
+        """Form fields for ``/images/edits``: scalars as text, nested values as JSON."""
+        fields: dict[str, str] = {}
+        for key, value in body.items():
+            if isinstance(value, str):
+                fields[key] = value
+            elif isinstance(value, bool):
+                fields[key] = "true" if value else "false"
+            elif isinstance(value, int | float):
+                fields[key] = str(value)
+            else:
+                fields[key] = json.dumps(value, ensure_ascii=False)
+        return fields
+
     def generate(self, req: ImageRequest) -> GenerationResult:
         body = self.build_body(req)
-        data = self._client.post_json("/images/generations", body)
+        if req.refs:
+            files = [("image[]", (r.name, r.data, r.mime_type)) for r in req.refs]
+            if req.mask is not None:
+                files.append(("mask", (req.mask.name, req.mask.data, req.mask.mime_type)))
+            data = self._client.post_multipart("/images/edits", self.multipart_fields(body), files)
+        else:
+            data = self._client.post_json("/images/generations", body)
         images = []
         for item in data.get("data") or []:
             b64 = item.get("b64_json") if isinstance(item, dict) else None
@@ -115,5 +143,16 @@ class OpenAIProvider:
             cost_usd=cost,
             cost_basis=basis,
             usage=[usage] if usage else [],
-            request_body={k: v for k, v in body.items() if k != "prompt"},
+            request_body=_request_record(body, req),
         )
+
+
+def _request_record(body: dict[str, Any], req: ImageRequest) -> dict[str, Any]:
+    """What was sent, for the sidecar: no prompt, images only by name and size."""
+    record = {k: v for k, v in body.items() if k != "prompt"}
+    if req.refs:
+        record["endpoint"] = "images/edits"
+        record["image"] = [{"name": r.name, "bytes": len(r.data)} for r in req.refs]
+        if req.mask is not None:
+            record["mask"] = {"name": req.mask.name, "bytes": len(req.mask.data)}
+    return record
