@@ -152,6 +152,31 @@ meta:
   version: 1.0.6
 ---
 
+- imagegen-cli
+---
+name: imagegen-cli
+description: Generates illustrations, hero images and transparent icons for HTML slides and documents with this project's `imagegen` CLI (OpenAI Image API / Gemini), and covers how to look at generated or existing images without spending thousands of tokens per Read. Includes choosing size and provider, prompts that keep a deck in one style, multi-image decks with `imagegen batch`, cost limits, edits with reference images, and embedding in HTML. Use when asked to add images, illustrations or icons to slides, an HTML page or a document, to generate, regenerate or edit an image, or before reading a large image file or screenshot.
+
+# 前提条件: `imagegen` コマンドが PATH 上にインストール済み（`uv tool install --editable tools/llm/imagegen`）で、
+# 使うプロバイダのキー（OPENAI_API_KEY か GEMINI_API_KEY のどちらか一方でよい）が環境変数か
+# グローバル設定 ~/.config/imagegen/config.toml にあること。このスキルはインストール・キー設定を一切行わない。
+# `imagegen inspect` だけはキー無しで動く。
+# フラグの表はこのスキルに転記しない。正本は `imagegen --ai-help`（下で動的に埋め込む）
+# SKILL.md は薄いエントリ。読み方の規則の要点は必ずここに置き、詳細は reading-images.md、プロンプトは prompting.md
+# このスキルの設計意図は同階層の README.md 参照（人間のメンテナ向け）
+meta:
+  tag: []
+  requires_repo_tools: imagegen
+  requires_env: OPENAI_API_KEY, GEMINI_API_KEY
+  dependencies: httpx, Pillow, PyYAML
+  requires_install: uv tool install --editable tools/llm/imagegen
+  requires_hooks: none
+  requires_skills: none
+  status: experimental
+  description: no description
+  version: 1.0.0
+---
+
 - inspecting-python-libraries
 ---
 name: inspecting-python-libraries
