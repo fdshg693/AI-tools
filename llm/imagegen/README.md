@@ -307,3 +307,8 @@ uv run pytest tools/llm/imagegen
 ```
 
 HTTP は `httpx.MockTransport` でモックしている。実際の API は呼ばない。
+
+## 既知の課題
+
+- `batch` で `skipped` になった画像の `preview` はサイドカーから写すので、画像のフォルダを移すと古い場所の縮小版を指す。`path` から求め直すのがよい
+- `style` を画像ごとに外す指定（`style: false` など）が無い

@@ -13,7 +13,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "imagegen"
-version = "0.2.0"
+version = "0.2.1"
 description = "Image generation CLI (OpenAI / Gemini): write images with sidecar metadata, cost estimates and JSON output for AI agents"
 requires-python = ">=3.11"
 dependencies = [
