@@ -15,6 +15,7 @@
 - [aim](llm/aim/README.md)
 - [aim2](llm/aim2/README.md)
 - [my-agents](llm/my-agents/AGENTS.md) — YAML 定義の LangChain エージェント
+- [imagegen](llm/imagegen/README.md) — 画像生成（OpenAI / Gemini）。スライド・資料の挿絵と、Claude が読むときの推定トークン
 
 ### coding-agent/ — AI コーディングエージェントの運用
 
