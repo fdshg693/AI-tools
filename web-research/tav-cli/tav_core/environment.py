@@ -12,8 +12,9 @@ is a one-file edit. Resolution (highest precedence first; see README
    ``$XDG_CONFIG_HOME/tav``, else ``~/.config/tav``).
 4. Built-in defaults.
 
-``api_key`` is accepted only from the environment or the global config — a
-project file may be committed, so a key there is rejected with an error.
+``api_key`` and ``api_base_url`` are accepted only from the environment or the
+global config — a project file may be committed, so a key there would leak and a
+base URL there could redirect the key to another host; both are rejected.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from tavily import TavilyClient
 
 
 API_KEY_ENV = "TAVILY_API_KEY"
+API_BASE_URL_ENV = "TAVILY_API_BASE_URL"
 OUTPUT_DIR_ENV = "TAVILY_OUTPUT_DIR"
 WRITE_LOG_ENV = "TAVILY_WRITE_LOG"
 SHOW_LOG_PATH_ENV = "TAVILY_SHOW_LOG_PATH"
@@ -44,12 +46,13 @@ TAV_CLI_ROOT = Path(__file__).resolve().parent.parent
 # config-file key -> (env var, expected TOML type)
 SETTINGS: dict[str, tuple[str, type]] = {
     "api_key": (API_KEY_ENV, str),
+    "api_base_url": (API_BASE_URL_ENV, str),
     "output_dir": (OUTPUT_DIR_ENV, str),
     "log_dir": (LOG_DIR_ENV, str),
     "write_log": (WRITE_LOG_ENV, bool),
     "show_log_path": (SHOW_LOG_PATH_ENV, bool),
 }
-GLOBAL_ONLY_SETTINGS = frozenset({"api_key"})
+GLOBAL_ONLY_SETTINGS = frozenset({"api_key", "api_base_url"})
 
 
 class ConfigError(ValueError):
@@ -159,6 +162,18 @@ def get_normalized_api_key() -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+def get_api_base_url() -> str | None:
+    """Tavily API base URL override (``api_base_url`` / ``TAVILY_API_BASE_URL``).
+
+    Unset or blank -> ``None``, which lets ``tavily-python`` use its own default
+    (``https://api.tavily.com``). A trailing ``/`` is stripped because the SDK
+    appends paths like ``/search`` directly.
+    """
+    value = resolve_setting("api_base_url").value
+    raw = value.strip().rstrip("/") if isinstance(value, str) else ""
+    return raw or None
+
+
 def get_output_dir() -> Path:
     """Base directory for ``--topic`` output.
 
@@ -262,4 +277,4 @@ def create_tavily_client() -> tuple[TavilyClient, list[str]]:
     api_key = get_normalized_api_key()
     if not api_key:
         raise ValueError(get_missing_api_key_message())
-    return TavilyClient(api_key=api_key), config_files
+    return TavilyClient(api_key=api_key, api_base_url=get_api_base_url()), config_files

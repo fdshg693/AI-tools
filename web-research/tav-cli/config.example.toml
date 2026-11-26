@@ -7,6 +7,11 @@
 # Global config only (rejected in .tav.toml, which may be committed). Env: TAVILY_API_KEY
 api_key = "replace-with-your-tavily-api-key"
 
+# Tavily API base URL override (proxy / gateway / mock server). Default: the
+# tavily-python built-in (https://api.tavily.com). Global config only, like api_key
+# (a committed .tav.toml could otherwise redirect your key). Env: TAVILY_API_BASE_URL
+# api_base_url = "https://api.tavily.com"
+
 # Base directory for --topic output. Default "temp/web". Env: TAVILY_OUTPUT_DIR
 # A relative path's base depends on WHERE it is written:
 #   in a project .tav.toml -> that .tav.toml's directory

@@ -81,6 +81,8 @@ def show_config() -> int:
         setting = environment.resolve_setting(key)
         if key == "api_key":
             shown = "(set)" if environment.get_normalized_api_key() else "(missing)"
+        elif key == "api_base_url":
+            shown = environment.get_api_base_url() or "(default: tavily-python built-in)"
         elif key == "output_dir":
             shown = str(environment.get_output_dir())
         elif key == "log_dir":

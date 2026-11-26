@@ -69,8 +69,7 @@ Claudeが1件ずつReadすることになる。件数が多い・大きいペー
 
 ## 関連スキル
 
-- [tav-lit](../../../../../skills/plugins/web-lookup/skills/tav-lit/README.md): 1 URL・その場限りで読むだけの用途に絞った軽量版
-  (ライブラリの前提条件は共有するが、`tav-cli`本体には依存しない独立スクリプト)
+- [web-lookup](../../../../../skills/plugins/web-lookup/skills/web-lookup/README.md): `tools/` の CLI を入れずに動く同梱 CLI。既知の 1 URL を読むだけなら `page`(または `tav extract`)で足りる
 - [ms-learn](../ms-learn/README.md): Microsoft/Azure公式ドキュメントが対象ならこちらを優先
 - `zenn`(`skills/plugins/others/skills/zenn`): 記事執筆時の外部調査を`tav-cli`経由に
   固定する上位スキル

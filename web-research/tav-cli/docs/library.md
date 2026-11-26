@@ -18,6 +18,7 @@ Python コードから `tav_core` / 各操作モジュールを import して使
 - `tools/web-research/tav-cli` がグローバル環境にインストール済みであること（README の前提どおり `uv tool install --editable tools/web-research/tav-cli`）
 - Python 3.11 以上を使うこと
 - `TAVILY_API_KEY` が環境変数、またはグローバル設定 `~/.config/tav/config.toml` の `api_key` に設定済みであること。`create_tavily_client()` はプロジェクト設定 `.tav.toml` から `api_key` を読まない（詳細は `tools/web-research/tav-cli/README.md` の「設定とパス解決」）。設定ファイルが不正なときも `ValueError`（`ConfigError`）を投げる
+- Tavily の接続先を差し替えるときは、環境変数 `TAVILY_API_BASE_URL` かグローバル設定の `api_base_url` に置く。`create_tavily_client()` はそれを `TavilyClient(api_base_url=...)` に渡す（未設定なら `https://api.tavily.com`。`.tav.toml` には書けない）
 - 未インストール・API キー未設定なら [README](../README.md) のインストール・セットアップ手順に従う
 
 ## 基本パターン（同期・search）
