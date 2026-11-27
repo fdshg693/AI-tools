@@ -64,3 +64,33 @@ def test_sync_without_install_list_is_a_config_error(env, capsys) -> None:
     project, config = env
     assert _sync(project, config) == 2
     assert "hooks.install is empty" in capsys.readouterr().err
+
+
+def test_sync_update_reinstalls_kept_hooks(env, capsys) -> None:
+    project, config = env
+    source = project.parent / "source"
+    original = config.read_text(encoding="utf-8")
+    _with_install(config, "hooks:\n  install:\n    claude: [nested_rules]\n")
+    assert _sync(project, config) == 0
+    (source / "hooks/generated/claude/nested_rules.py").write_text("# v2\n", encoding="utf-8")
+    installed = project / ".claude" / "hooks" / "nested_rules.py"
+    capsys.readouterr()
+
+    assert _sync(project, config) == 0
+    assert "(no changes)" in capsys.readouterr().out
+    assert installed.read_text(encoding="utf-8") == "# fixture\n"
+
+    assert _sync(project, config, "--update", "--dry-run") == 0
+    assert "would update\tnested_rules\tclaude" in capsys.readouterr().out
+    assert installed.read_text(encoding="utf-8") == "# fixture\n"
+
+    config.write_text(
+        original + "sync:\n  update: true\nhooks:\n  install:\n    claude: [nested_rules]\n",
+        encoding="utf-8",
+    )
+    assert _sync(project, config, "--no-update") == 0
+    assert installed.read_text(encoding="utf-8") == "# fixture\n"
+    assert _sync(project, config) == 0
+    assert "update\tnested_rules\tclaude" in capsys.readouterr().out
+    assert installed.read_text(encoding="utf-8") == "# v2\n"
+    assert _managed(project) == {("nested_rules", "claude")}

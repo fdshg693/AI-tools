@@ -45,3 +45,16 @@
 - `projects forget <path>` / `projects forget --global` は 1 件だけ台帳から外します。`<path>` は CWD 基準の相対パスでもよく、存在しなくても構いません。台帳に無ければ終了コード `2` です。
 
 台帳・イベントのファイルが読めない・不正・新しい版の skill-tools が書いたものなら、`projects` サブコマンドは終了コード `2` で止まります。
+
+## 全スコープへの操作（`--all-projects`）
+
+`update-skills` / `sync-skills` / `hooks update` / `hooks sync` に `--all-projects` を付けると、台帳の全スコープへ同じコマンドを順に実行します。確認だけなら先に `status --all-projects`（[commands.md](commands.md#status)）を使います。
+
+- **対象と順序**: 台帳の全スコープを、プロジェクトのパスの辞書順、`--global` を最後に処理します（台帳の登録順ではありません。プロジェクトで止まった問題を先に見せるため）。各スコープの前に `== <ルート> ==`（global は `== ~ (global) ==`）を出し、その下に 1 スコープで実行したときと同じ出力が続きます。並列には実行しません。
+- **飛ばすスコープ**（`(skipped: <理由>)` と出し、失敗には数えません）: ディレクトリが無い（`missing`）・manifest が無い（`no-manifest`）スコープ（片付けは `projects prune`）、ホームやその祖先のプロジェクト、`sync-skills` で `install_skills` が無い・空のスコープ、`hooks sync` で `hooks.install` が空のスコープ、選択子を渡したときにそれを管理していないスコープ。
+- **設定と source**: 各スコープはそのルートの `skill-tools.yaml`（とグローバル設定）を読み直します。全体への上書き（`--config` / `--source` / `--repo` / `--github-*`）は暗黙の source 切り替えになるので終了コード `2` で拒否します。設定の source が manifest の記録と違う entry は、1 スコープのときと同じく「source changed」の警告で飛ばします。source とカタログは同じ識別子ごとに 1 回だけ作って使い回します（GitHub source の API 呼び出しを繰り返さない）。
+- **選択子**: `update-skills alpha --all-projects` / `hooks update <id> --all-projects` は、その選択子を管理しているスコープだけが対象で、各スコープには管理している選択子だけを渡します。どのスコープも管理していない選択子があれば、全スコープを処理した後に `error: no scope manages '<選択子>'` を出して終了コード `4` にします。
+- **オプション**: `--dry-run`・`--force`・（sync 系の）`--overwrite` は全スコープに同じ意味で効きます。`--force` を付けると `--dry-run` で確かめるよう stderr に注意を出します。`sync-skills --locked` は lockfile がプロジェクトごとのものなので併用できません（終了コード `2`）。`--project-dir` / `--global` とも同時に使えません（終了コード `2`）。
+- **リンクの entry**: ストアの entry は最初に処理したプロジェクトで 1 回だけ更新され、同じ entry にリンクしている後のプロジェクトでは `unchanged` と出て、manifest の版だけを書き足します（`store update` を全スコープのたびに呼びません）。
+- **失敗時の継続と終了コード**: 1 つのスコープが失敗（drift・source が読めない・ロック中など）しても残りを続け、`error: <ルート>: <理由>` を stderr に出します。最後に `summary: N succeeded, M failed, K skipped` を stderr に出し、失敗があれば失敗したスコープの終了コードのうち最大の値（`4` > `3` > `2` > `1`）、無ければ `0` で終わります。
+- 成功したスコープごとに、1 スコープのときと同じく台帳の最終確認時刻・イベント・（`lockfile: true` なら）`skill-tools.lock` を更新します。台帳が空なら `(no recorded projects; ...)` と出して `0` です。

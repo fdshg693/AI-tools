@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..catalog import discover_catalog, select_records
@@ -36,7 +37,7 @@ from ..install.store import (
     install_links,
     link_entry_files,
 )
-from ..models import ConfigError, InstallError, SkillBundle
+from ..models import ConfigError, EmptyInstallListError, InstallError, SkillBundle
 from ..source import display_skill_path
 from ..install.scope import (
     InstallScope,
@@ -44,15 +45,18 @@ from ..install.scope import (
     ensure_outside_store,
     ensure_project_root_allowed,
 )
+from ..projects.fleet import SourceCache
 from .lock_cmd import check_lock, ensure_project_scope
 from .recording import SkillChange, record_skill_changes
 from .arguments import (
     _manifest_source_label,
     _add_runtime_arguments,
     _add_scope_arguments,
+    _add_update_argument,
     _entry_matches_source,
     _load_runtime_config,
     _source_description,
+    resolve_sync_update,
 )
 
 SELF_SELECTOR = "self"
@@ -133,7 +137,7 @@ def _add_managed_commands(commands) -> None:
 
     update = commands.add_parser("update-skills", help="update skills managed in this project")
     _add_runtime_arguments(update)
-    _add_scope_arguments(update, global_option=True)
+    _add_scope_arguments(update, global_option=True, all_projects=True)
     update.add_argument("skills", nargs="*", help="canonical skill IDs or unique bundle names")
     update.add_argument(
         "--dry-run", action="store_true", help="show update targets without copying"
@@ -146,7 +150,7 @@ def _add_managed_commands(commands) -> None:
         "skills that are missing and remove managed skills that are no longer listed",
     )
     _add_runtime_arguments(sync)
-    _add_scope_arguments(sync, global_option=True)
+    _add_scope_arguments(sync, global_option=True, all_projects=True)
     sync.add_argument("--dry-run", action="store_true", help="show changes without applying")
     sync.add_argument(
         "--overwrite",
@@ -156,8 +160,10 @@ def _add_managed_commands(commands) -> None:
     sync.add_argument(
         "--force",
         action="store_true",
-        help="delete drifted managed directories of unlisted skills",
+        help="delete drifted managed directories of unlisted skills (with --update, also "
+        "replace drifted directories of the skills being updated)",
     )
+    _add_update_argument(sync, "skills")
     sync.add_argument(
         "--locked",
         action="store_true",
@@ -208,16 +214,27 @@ def _command_install(args: argparse.Namespace, cwd: Path, scope: InstallScope) -
     return 0
 
 
-def _select_bundles(source, config, tokens: Sequence[str]) -> tuple[SkillBundle, ...]:
+def _select_bundles(source, config, tokens: Sequence[str], records=None) -> tuple[SkillBundle, ...]:
     """Resolve selectors (``self`` expands to ``self_skill``) to catalog bundles."""
 
     selectors = [config.self_skill if token == SELF_SELECTOR else token for token in tokens]
+    if records is None:
+        records = discover_catalog(source)
     return tuple(
         record.bundle
         for record in select_records(
-            discover_catalog(source), selectors, source_descriptor=source.descriptor, source=source
+            records, selectors, source_descriptor=source.descriptor, source=source
         )
     )
+
+
+def _source_and_catalog(config, sources: SourceCache | None):
+    """The configured source and its skill catalog; ``sources`` shares them across scopes."""
+
+    if sources is None:
+        source = create_source(config)
+        return source, discover_catalog(source)
+    return sources.source(config), sources.catalog(config, "skills", discover_catalog)
 
 
 def _plan_install(
@@ -391,16 +408,27 @@ def _forget_referrers(store: Store, root: Path, install_paths: Sequence[str]) ->
         )
 
 
+def _selector_matches(entries: Sequence[dict], selector: str) -> list[dict]:
+    for key in ("canonicalId", "installPath", "bundleName"):
+        matches = [entry for entry in entries if entry[key] == selector]
+        if matches:
+            return matches
+    return []
+
+
+def managed_skill_selectors(scope: InstallScope, selectors: Sequence[str]) -> list[str]:
+    """The selectors that match a skill managed in ``scope`` (``--all-projects`` targeting)."""
+
+    entries = _managed_entries(scope)
+    return [selector for selector in selectors if _selector_matches(entries, selector)]
+
+
 def _select_managed_entries(entries: Sequence[dict], selectors: Sequence[str]) -> tuple[dict, ...]:
     if not selectors:
         return tuple(entries)
     selected: list[dict] = []
     for selector in selectors:
-        matches = [entry for entry in entries if entry["canonicalId"] == selector]
-        if not matches:
-            matches = [entry for entry in entries if entry["installPath"] == selector]
-        if not matches:
-            matches = [entry for entry in entries if entry["bundleName"] == selector]
+        matches = _selector_matches(entries, selector)
         if not matches:
             raise InstallError(f"no managed installation matches {selector!r}")
         if len({entry["canonicalId"] for entry in matches}) > 1:
@@ -504,47 +532,66 @@ def _apply_remove(
     )
 
 
-def _command_sync(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> int:
-    """Converge the managed skills on ``install_skills``; managed skills are kept as is.
+def _command_sync(
+    args: argparse.Namespace,
+    cwd: Path,
+    scope: InstallScope,
+    *,
+    sources: SourceCache | None = None,
+) -> int:
+    """Converge the managed skills on ``install_skills``.
 
-    Every check (drift of the skills to remove, conflicts of the skills to
-    install) runs before anything changes. Removals then run before installs.
+    Managed skills are kept as is unless the update stage is on (``--update`` or
+    ``sync.update``), which refreshes them like ``update-skills``. Every check
+    (drift of the skills to remove and update, conflicts of the skills to install)
+    runs before anything changes; the stages then run as remove, update, install.
     """
 
     ensure_project_root_allowed(scope, "sync-skills")
     if args.locked:
         ensure_project_scope(scope, "sync-skills --locked")
+        if args.update:
+            raise ConfigError(
+                "--update cannot be used with --locked: the lockfile pins the installed contents"
+            )
     with _project_install_lock(scope.root, state_dir=scope.state_dir):
         recover_transaction(scope.root, state_dir=scope.state_dir)
     config = _load_runtime_config(args, cwd, scope=scope)
     if not config.install_skills:
         where = config.config_path or "skill-tools.yaml"
-        raise ConfigError(
+        raise EmptyInstallListError(
             f"install_skills is empty in {where}; list the skills to install "
             "(canonical ID, unique name, or self)"
         )
     mode = _resolve_install_mode(None, config.install_mode, scope)
     ensure_outside_store(scope, config.store.path)
-    source = create_source(config)
-    wanted = _select_bundles(source, config, config.install_skills)
+    update = resolve_sync_update(args, config)
+    source, records = _source_and_catalog(config, sources)
+    wanted = _select_bundles(source, config, config.install_skills, records)
     wanted_ids = {bundle.canonical_id for bundle in wanted}
     managed = _managed_entries(scope)
     managed_ids = {entry["canonicalId"] for entry in managed}
     removals = [entry for entry in managed if entry["canonicalId"] not in wanted_ids]
     missing = [bundle for bundle in wanted if bundle.canonical_id not in managed_ids]
+    kept = [entry for entry in managed if entry["canonicalId"] in wanted_ids]
     if args.locked:
-        _check_locked(scope, source, wanted, [e for e in managed if e["canonicalId"] in wanted_ids])
-    if not removals and not missing:
-        print("(no changes)")
-        print(f"source: {_source_description(source)}", file=sys.stderr)
-        return 0
+        _check_locked(scope, source, wanted, kept)
+    # Every check (drift and conflicts of all stages) runs before anything changes.
     stores = _plan_remove(scope, removals, args.force, args.dry_run)
+    updates = _UpdatePlan()
+    if update:
+        matching = _entries_matching_source(kept, source, scope.root, explicit=False)
+        updates = _plan_update(scope, config, source, records, matching, args.force, args.dry_run)
     plan: tuple[InstallPlan, ...] = ()
     if missing:
         plan = _plan_install(scope, config, source, missing, mode, args.overwrite, args.dry_run)
+    if not removals and not missing and not updates.changes:
+        print("(no changes)")
     if not args.dry_run:
         if removals:
             _apply_remove(scope, removals, stores, args.force)
+        if update:
+            _apply_update(scope, config, source, updates, args.force)
         if plan:
             _apply_install(scope, config, source, plan, mode, args.overwrite)
     print(f"source: {_source_description(source)}", file=sys.stderr)
@@ -567,20 +614,34 @@ def _check_locked(scope: InstallScope, source, wanted, kept) -> None:
         )
 
 
-def _command_update(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> int:
-    ensure_project_root_allowed(scope, "update-skills")
-    root = scope.root
-    selected = _select_managed_entries(_managed_entries(scope), args.skills)
-    if not selected:
-        print("(no managed skills)")
-        return 0
-    config = _load_runtime_config(args, cwd, scope=scope)
-    ensure_outside_store(scope, config.store.path)
-    source = create_source(config)
+@dataclass
+class _UpdatePlan:
+    """What an update would change; built (and printed) before anything is written."""
+
+    plans: list[InstallPlan] = field(default_factory=list)
+    copied: list[dict] = field(default_factory=list)
+    link_bundles: dict[str, SkillBundle] = field(default_factory=dict)
+    link_referrers: list[Referrer] = field(default_factory=list)
+    shown_links: list[tuple[dict, Path, str | None]] = field(default_factory=list)
+    # Unchanged skills whose recorded version differs (recorded before versions
+    # existed): only the manifests are rewritten, never the files.
+    project_versions: dict[str, str | None] = field(default_factory=dict)
+    store_versions: dict[str, str | None] = field(default_factory=dict)
+
+    @property
+    def changes(self) -> bool:
+        return bool(self.plans or self.link_bundles)
+
+
+def _entries_matching_source(
+    selected: Sequence[dict], source, root: Path, *, explicit: bool
+) -> tuple[dict, ...]:
+    """Entries recorded from the configured source; the rest warn (or stop when named)."""
+
     matching = tuple(entry for entry in selected if _entry_matches_source(entry, source, root))
     for entry in selected:
         if entry not in matching:
-            if args.skills:
+            if explicit:
                 raise InstallError(
                     f"configured source does not match managed entry {entry['canonicalId']}; "
                     "refusing an implicit source switch"
@@ -589,26 +650,59 @@ def _command_update(args: argparse.Namespace, cwd: Path, scope: InstallScope) ->
                 f"warning: source changed for {entry['canonicalId']}; not updating it",
                 file=sys.stderr,
             )
+    return matching
+
+
+def _command_update(
+    args: argparse.Namespace,
+    cwd: Path,
+    scope: InstallScope,
+    *,
+    sources: SourceCache | None = None,
+) -> int:
+    ensure_project_root_allowed(scope, "update-skills")
+    selected = _select_managed_entries(_managed_entries(scope), args.skills)
+    if not selected:
+        print("(no managed skills)")
+        return 0
+    config = _load_runtime_config(args, cwd, scope=scope)
+    ensure_outside_store(scope, config.store.path)
+    source = create_source(config) if sources is None else sources.source(config)
+    matching = _entries_matching_source(selected, source, scope.root, explicit=bool(args.skills))
     if not matching:
         return 0
+    catalog = (
+        discover_catalog(source)
+        if sources is None
+        else sources.catalog(config, "skills", discover_catalog)
+    )
+    plan = _plan_update(scope, config, source, catalog, matching, args.force, args.dry_run)
+    if not args.dry_run:
+        _apply_update(scope, config, source, plan, args.force)
+    return 0
 
-    records = {record.canonical_id: record for record in discover_catalog(source)}
-    plans: list[InstallPlan] = []
-    copied: list[dict] = []
+
+def _plan_update(
+    scope: InstallScope,
+    config,
+    source,
+    catalog,
+    matching: Sequence[dict],
+    force: bool,
+    dry_run: bool,
+) -> _UpdatePlan:
+    """Check drift and print the updates of ``matching``; nothing is written."""
+
+    root = scope.root
+    records = {record.canonical_id: record for record in catalog}
+    plan = _UpdatePlan()
     store = Store.from_config(config)
-    link_bundles: dict[str, SkillBundle] = {}
-    link_referrers: list[Referrer] = []
-    shown_links: list[tuple[dict, Path, str | None]] = []
-    # Unchanged skills whose recorded version differs (recorded before versions
-    # existed): only the manifests are rewritten, never the files.
-    project_versions: dict[str, str | None] = {}
-    store_versions: dict[str, str | None] = {}
     store_entries = (
         {item.store_path.casefold(): item for item in store.list_entries()}
         if any(entry["mode"] == "link" for entry in matching)
         else {}
     )
-    action = "would update" if args.dry_run else "update"
+    action = "would update" if dry_run else "update"
     for entry in matching:
         record = records.get(entry["canonicalId"])
         if record is None:
@@ -618,7 +712,7 @@ def _command_update(args: argparse.Namespace, cwd: Path, scope: InstallScope) ->
             )
             continue
         if entry["mode"] == "link":
-            link = verify_link_entry(root, entry, store_root=store.root, force=args.force)
+            link = verify_link_entry(root, entry, store_root=store.root, force=force)
             expected = entry_relative_path(source.descriptor, record.bundle)
             if expected.casefold() != entry["store"].casefold():
                 raise InstallError(
@@ -636,89 +730,94 @@ def _command_update(args: argparse.Namespace, cwd: Path, scope: InstallScope) ->
                     f"{_version_column(version)}"
                 )
                 if store_entry.entry.get("version") != version:
-                    store_versions[store_entry.store_path] = version
+                    plan.store_versions[store_entry.store_path] = version
                 if entry.get("version") != version:
-                    project_versions[entry["installPath"]] = version
+                    plan.project_versions[entry["installPath"]] = version
                 continue
             # One refresh per store entry, however many links select it.
-            link_bundles.setdefault(entry["store"].casefold(), record.bundle)
-            link_referrers.append(
+            plan.link_bundles.setdefault(entry["store"].casefold(), record.bundle)
+            plan.link_referrers.append(
                 Referrer(root, entry["installPath"], entry["canonicalId"], entry["store"])
             )
-            shown_links.append((entry, link, record.version))
+            plan.shown_links.append((entry, link, record.version))
             continue
-        target = verify_entry(root, entry, force=args.force)
+        target = verify_entry(root, entry, force=force)
         if _unchanged(source, record.bundle, root, entry):
             print(
                 f"unchanged\t{entry['canonicalId']}\t{scope.display(target)}"
                 f"{_version_column(record.version)}"
             )
             if entry.get("version") != record.version:
-                project_versions[entry["installPath"]] = record.version
+                plan.project_versions[entry["installPath"]] = record.version
             continue
-        plan = InstallPlan(
-            bundle=record.bundle,
-            target=target,
-            target_name=entry["target"],
-            overwrite=True,
+        plan.plans.append(
+            InstallPlan(
+                bundle=record.bundle,
+                target=target,
+                target_name=entry["target"],
+                overwrite=True,
+            )
         )
-        plans.append(plan)
-        copied.append(entry)
-        suffix = " (force: modified managed files will be replaced)" if args.force else ""
+        plan.copied.append(entry)
+        suffix = " (force: modified managed files will be replaced)" if force else ""
         print(
             f"{action}\t{entry['canonicalId']}\t{scope.display(target)}"
             f"{_version_change(entry.get('version'), record.version)}{suffix}"
         )
         _print_unmanaged_notice(target, entry, "deleted with the old directory")
-    for entry, link, version in shown_links:
+    for entry, link, version in plan.shown_links:
         store_entry = store_entries.get(entry["store"].casefold())
         shared = len(store_entry.referrers) if store_entry is not None else 0
-        suffix = " (force: store entry contents may be replaced)" if args.force else ""
+        suffix = " (force: store entry contents may be replaced)" if force else ""
         print(
             f"{action}\t{entry['canonicalId']}\t{scope.display(link)}"
             f"{_version_change(entry.get('version'), version)}"
             f"\t(shared: store entry {entry['store']} has {shared} link(s)){suffix}"
         )
-    if plans and not args.dry_run:
+    return plan
+
+
+def _apply_update(scope: InstallScope, config, source, plan: _UpdatePlan, force: bool) -> None:
+    root = scope.root
+    store = Store.from_config(config)
+    if plan.plans:
         execute_install(
             source,
-            tuple(plans),
+            tuple(plan.plans),
             root,
             overwrite=True,
-            managed_entries=tuple(copied),
-            force_managed=args.force,
+            managed_entries=tuple(plan.copied),
+            force_managed=force,
             state_dir=scope.state_dir,
         )
-    if link_bundles and not args.dry_run:
+    if plan.link_bundles:
         # Refreshing the store entry updates every project that links to it; the
         # project links stay as they are. The referrers are re-recorded so a store
         # entry re-created under --force is not garbage collected.
         store.ensure(
             source,
-            tuple(link_bundles.values()),
-            referrers=link_referrers,
+            tuple(plan.link_bundles.values()),
+            referrers=plan.link_referrers,
             refresh=True,
-            force=args.force,
+            force=force,
         )
         # The links now point at the refreshed contents: record their version too.
-        project_versions.update(
-            {entry["installPath"]: version for entry, _, version in shown_links}
+        plan.project_versions.update(
+            {entry["installPath"]: version for entry, _, version in plan.shown_links}
         )
-    if not args.dry_run and store_versions:
-        record_entry_versions(store.root, store_versions, state_dir=store.state_dir)
-    if not args.dry_run and project_versions:
-        record_entry_versions(root, project_versions, state_dir=scope.state_dir)
-    if not args.dry_run:
-        # A changed link entry is this project's update too; the store refresh itself
-        # is not recorded as a store event (that would count the same change twice).
-        record_skill_changes(
-            scope,
-            (
-                SkillChange("update", entry["canonicalId"], entry["mode"], source.descriptor)
-                for entry in [*copied, *(entry for entry, _, _ in shown_links)]
-            ),
-        )
-    return 0
+    if plan.store_versions:
+        record_entry_versions(store.root, plan.store_versions, state_dir=store.state_dir)
+    if plan.project_versions:
+        record_entry_versions(root, plan.project_versions, state_dir=scope.state_dir)
+    # A changed link entry is this project's update too; the store refresh itself
+    # is not recorded as a store event (that would count the same change twice).
+    record_skill_changes(
+        scope,
+        (
+            SkillChange("update", entry["canonicalId"], entry["mode"], source.descriptor)
+            for entry in [*plan.copied, *(entry for entry, _, _ in plan.shown_links)]
+        ),
+    )
 
 
 def _unchanged(source, bundle: SkillBundle, root: Path, entry: dict) -> bool:

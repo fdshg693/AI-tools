@@ -66,6 +66,7 @@ skill-tools installed-skills
 skill-tools update-skills --dry-run
 skill-tools remove-skills alpha --dry-run
 skill-tools sync-skills --dry-run
+skill-tools sync-skills --update
 skill-tools lock
 skill-tools sync-skills --locked
 skill-tools install-skills --global alpha
@@ -77,6 +78,8 @@ skill-tools install-tools aim tav
 skill-tools build-index
 skill-tools search --query "ローカルでベクトル検索したい"
 skill-tools --fb alpha --fb-text "検索結果の並びが期待と違った"
+skill-tools status
+skill-tools update-skills --all-projects --dry-run
 skill-tools projects list
 skill-tools self-update
 ```
@@ -86,7 +89,7 @@ skill-tools self-update
 ## ドキュメント
 
 - [docs/configuration.md](docs/configuration.md) — 設定の層・source・index・targets・`--global` の配置先・`install_skills`・fb・`repo-tools.yaml` の `description` locator
-- [docs/commands.md](docs/commands.md) — コマンドごとの詳細な挙動（スキル・ストア・workflow・ツール・検索・状態・設定・`projects`・`--fb`）
+- [docs/commands.md](docs/commands.md) — コマンドごとの詳細な挙動（スキル・ストア・workflow・ツール・検索・状態（`status`）・設定・`projects`・`--fb`）
 - [docs/hooks.md](docs/hooks.md) — フックの配置先・登録ファイル・runner と `hooks` サブコマンド
 - [docs/link-mode-and-store.md](docs/link-mode-and-store.md) — `--mode link` とストア
 - [docs/bundle-policy.md](docs/bundle-policy.md) — バンドルコピーの除外/包含ポリシー

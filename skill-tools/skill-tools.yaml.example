@@ -23,7 +23,7 @@ self_skill: tools/_plugin/my-tools/skills/skill-tools-cli/SKILL.md
 
 # Skills that `skill-tools sync-skills` installs (canonical ID, unique name, or self).
 # Managed skills that are not listed are removed; managed skills already listed are
-# left as they are (`update-skills` refreshes them). A project skill-tools.yaml list
+# left as they are (`update-skills`, or `sync-skills --update`, refreshes them). A project skill-tools.yaml list
 # replaces the global one (lists are not concatenated).
 # install_skills:
 #   - self
@@ -33,6 +33,11 @@ self_skill: tools/_plugin/my-tools/skills/skill-tools-cli/SKILL.md
 # machine-specific paths) after every managed change. Default false; `skill-tools
 # lock` writes it once regardless. skill-tools 0.9.x and older stop on this key.
 # lockfile: true
+
+# sync-skills / hooks sync also update the managed entries they keep (default false;
+# --no-update overrides it once). Older skill-tools (0.10.x and earlier) reject this key.
+# sync:
+#   update: true
 
 # How install-skills places a skill when --mode is omitted: copy (default) or link.
 # link copies the skill once into the store below and puts a junction (Windows)

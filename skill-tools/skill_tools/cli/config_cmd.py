@@ -87,6 +87,7 @@ def _command_config_show(args: argparse.Namespace, cwd: Path, scope: InstallScop
     print(f"self_skill: {config.self_skill}")
     print(f"install_mode: {config.install_mode}")
     print(f"lockfile: {str(config.lockfile).lower()}")
+    print(f"sync.update: {str(config.sync_update).lower()}")
     print(f"store.path: {config.store.path}")
     recording, reason = projects_recording_enabled()
     print(f"projects.record: {'true' if recording else 'false'} ({reason})")

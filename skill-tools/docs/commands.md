@@ -34,6 +34,7 @@ skill-tools update-skills alpha --dry-run
 skill-tools remove-skills alpha --dry-run
 skill-tools sync-skills --dry-run
 skill-tools sync-skills
+skill-tools sync-skills --update --dry-run
 skill-tools install-skills --source github --dry-run alpha
 skill-tools list-tools
 skill-tools list-tools --json
@@ -51,6 +52,13 @@ skill-tools hooks installed --global
 skill-tools hooks update --dry-run
 skill-tools hooks remove nested_agents_md --agent codex
 skill-tools hooks sync --dry-run
+skill-tools hooks sync --update
+skill-tools status
+skill-tools status --offline
+skill-tools status --all-projects --exit-code
+skill-tools update-skills --all-projects --dry-run
+skill-tools sync-skills --all-projects
+skill-tools hooks update --all-projects
 skill-tools projects list
 skill-tools projects scan C:\src --dry-run
 skill-tools projects scan --from-store
@@ -83,12 +91,16 @@ skill-tools search --query "ローカルでベクトル検索したい" --top 5 
 - `install-skills --mode link` は、まずストアに entry が無ければコピーし（あればそのまま使い、更新はしません）、参照元を記録してから、プロジェクトの配置先にリンクを置いて manifest に記録します。ストアとプロジェクトは別のトランザクションで、ストアの後にプロジェクトを処理します。出力の各行の末尾に `(link -> <ストアの entry の絶対パス>)` が付きます（`--dry-run` も同じ）。既存の配置先は `--overwrite` なしでは変えず、`--overwrite` を付ければコピーとリンクを互いに置き換えられます。リンクをコピーで置き換えても、ストアの entry は消えず参照元の記録だけが消えます。
 - `installed-skills` はsource・catalog・networkを参照せず、manifest記録を一覧します。TSV の列は `canonical_id<TAB>target<TAB>install_path<TAB>source<TAB>mode<TAB>version` で、`mode` は `copy` か `link`、`version` は記録した版（無ければ `(none)`）です（既存の列位置は変えていません）。TSV の `source` 列は、manifest にプロジェクト相対で記録した local source のパスも絶対パスに解決して出します（`hooks installed` も同じ。manifest の保存形式は変えません）。`target` 列は `--target` なしで入れた entry では `(default)` です。`--json`でmanifest entryの配列を記録どおりに出力し、各 entry は `mode` を、リンクの entry は `store`（ストア相対の entry の位置）も、版のあるスキルは `version` も持ちます。リンクの entry の `version` は、リンクを置いた・更新したときのストアの entry の版です。他のプロジェクトの `update-skills` や `store update` でストアが新しくなると、このプロジェクトの記録は次にここで `update-skills` を実行するまで古い版のままです。
 - `update-skills` はリンクの entry について、プロジェクトではなくストアの entry を更新します。**同じスキルにリンクしている他のすべてのプロジェクトにも効きます**。出力の末尾に `(shared: store entry <path> has N link(s))` と参照元の数を出すので、`--dry-run` で影響範囲を確認してください。1 つのストアの entry を指すリンクが複数あっても更新は 1 回です。リンクが設定の `store.path` 以外のストアを指していると止まります（終了コード `4`）。`remove-skills` はリンクだけを消し、ストアの entry は残します（`(link only; the shared store entry is kept)`）。消えたリンクの entry は `store gc` で回収します。
-- `sync-skills [--dry-run] [--overwrite] [--force]` は設定の `install_skills` を「入れたいスキルの一覧」として、manifest 管理のスキルをそれに揃えます（`hooks sync` のスキル版）。一覧をカタログで canonical ID に解決し、未管理のものを `install-skills` と同じ手順で入れ、manifest にあって一覧から外れたものを `remove-skills` と同じ手順で消します。比較は canonical ID だけで行い、すでに管理下のスキルは target・方式・source に関わらず触らないので、中身の更新は `update-skills` で行います。手で置いた（manifest に無い）スキルは消しません。
+- `sync-skills [--dry-run] [--overwrite] [--force]` は設定の `install_skills` を「入れたいスキルの一覧」として、manifest 管理のスキルをそれに揃えます（`hooks sync` のスキル版）。一覧をカタログで canonical ID に解決し、未管理のものを `install-skills` と同じ手順で入れ、manifest にあって一覧から外れたものを `remove-skills` と同じ手順で消します。比較は canonical ID だけで行い、既定ではすでに管理下のスキルは target・方式・source に関わらず触りません（中身の更新は `update-skills`、または下記の `--update`）。手で置いた（manifest に無い）スキルは消しません。
   - 変更の前に、消すスキルの drift 検査と入れるスキルの配置先の検査をすべて済ませ、1 つでも引っかかれば何も変えずに止まります（終了コード `4`）。適用は削除→追加の順で、`install-skills` と `remove-skills` のトランザクションを続けて実行します（全体で 1 トランザクションではありません）。
   - 方式は設定の `install_mode` で、配置先は `--target` なしの `install-skills` と同じです（`--mode` / `--target` は付きません）。`--overwrite` は新しく入れるスキルの既存ディレクトリに、`--force` は消すスキルの drift に効きます。
   - `install_skills` が無い・空のときは終了コード `2` です（全部消すことはしません。全部消すなら `remove-skills`）。一覧の選択子がカタログに無いときも終了コード `2` で、何も変えません。何も変わらないときは `(no changes)` と出します。
   - `--global` / `--project-dir` も使えます。リポジトリでは一覧を gitignore した `skill-tools.yaml` に書き、コミットするのはサンプルだけにして、clone 後に `cp skill-tools.example.yaml skill-tools.yaml && skill-tools sync-skills` で揃える使い方を想定しています。
+  - `--update`（または設定 `sync.update: true`。[configuration.md](configuration.md#syncupdate)）を付けると、一覧に残っている管理下のスキルの中身の更新（`update-skills` を選択子なしで実行したのと同じ処理）まで行います。source が設定と違う entry は警告して飛ばし、カタログから消えたものは残します。drift 検査は削除・更新・追加のすべてについて先に済ませ、1 つでも引っかかれば何も変えません。適用の順は削除→更新→追加で、段ごとのトランザクションです。`--no-update` は設定の `sync.update: true` を 1 回だけ打ち消します。
+  - **`--update` を付けると `--force` の意味が広がります**: 消すスキルの drift に加えて、更新するスキルの drift（手で編集したファイル）も上書きします。先に `--dry-run` で確認してください。
+  - `--locked` は `--update` と併用できません（終了コード `2`。lockfile が中身を固定するため）。設定の `sync.update: true` は `--locked` のときは効きません。
   - `--locked` は、変更の前に `skill-tools.lock` と `install_skills`・source のバンドル・入っているスキルを比べ、違えば一覧を出して何も変えずに終了コード `4` で止まります（[lockfile.md](lockfile.md#sync-skills---locked)）。`--global` とは併用できません。
+- `update-skills` / `sync-skills` に `--all-projects` を付けると、[プロジェクト台帳](projects.md)の全スコープへ順に実行します（各プロジェクトの設定を読み直し、1 つの失敗で止まらず、最後に集計と最大の終了コード）。対象・順序・飛ばすスコープ・終了コードは [projects.md](projects.md#全スコープへの操作--all-projects)。
 - `lock [--project-dir DIR]` は manifest から `skill-tools.lock` を書き出します（中身が同じなら `unchanged`）。設定に `lockfile: true` があれば、manifest を書き換える操作の成功後に自動で書き直します（`--dry-run`・`--global` を除く）。`installed-skills --check-lock` は manifest と lockfile だけを比べ、ずれがあれば一覧を出して終了コード `4` です。詳細は [lockfile.md](lockfile.md)。
 - `update-skills [skill...]` はmanifest記録を起点に、同じsource identityのentryだけを更新します。GitHubは同じowner/repository/refを再解決します。選択したentryのsourceが設定と異なる場合は暗黙切替を拒否し、catalogから消えたskillは警告して配置を保持します。`remove-skills [skill...]` はsource・catalog・network不要で、manifest entryのみを対象にします。選択子はcanonical ID、bundle名またはproject-relative install pathです。
 - `update-skills` は、source のバンドル（[バンドルコピーの除外/包含ポリシー](bundle-policy.md)を通した後のファイル集合）の hash が manifest の記録（リンクの entry はストアの entry の記録）とすべて同じ entry を `unchanged` と出し、書き換えません（`--dry-run` も同じ。`hooks update` と同じ表示）。GitHub source で commit だけが進んで中身が同じときも書き換えないので、manifest の `commit` は前回の値のままです。`--force` で drift を戻すときは、中身が同じでも `update` になります。`unchanged` の entry でも、manifest に記録した版が source の版と違う（版を記録する前の skill-tools で入れた）ときは、ファイルに触らず manifest の版だけを書き足します（リンクの entry はストアの manifest にも。`--dry-run` では書きません）。版を埋めるためだけに `--force` は要りません。
@@ -127,6 +139,13 @@ skill-tools search --query "ローカルでベクトル検索したい" --top 5 
 
 ## 状態・設定
 
+- <a id="status"></a>`status [--project-dir P | --global | --all-projects] [--json] [--offline] [--exit-code]` は、管理下のスキル・フックが最新かを entry ごとに一覧します。**何も変更しません**（journal の復旧も lock の取得も台帳の更新もしない）。判定は `update-skills` / `hooks update` と同じ検査を、適用せずに行います。
+  - 状態は `up-to-date`／`outdated`（スキルは `1.0.0 -> 1.1.0`、版が同じなら `content changed`）／`drifted`（配置先のファイルが manifest と違う。リンクの entry はリンク先のストアの entry をストアの manifest の hash で見る。リンクが別の場所を指す・実体のディレクトリに置き換わっている・設定のストアと違うストアを指すときも。フックは登録ファイルのエントリが手で変えられた・消えたときも）／`missing`（配置先・リンク・フックのファイルがすべて無い。リンク先のストアの entry が無いときも）／`not-in-catalog`／`source-mismatch`（設定の source と記録の source が違う。`update-skills` はこの entry を飛ばす）。判定の順はこの逆（手元の `missing`・`drifted` が先）です。
+  - 中断した transaction の journal が残っているスコープは、entry を判定せず `interrupted` と出すだけです（次の管理操作で復旧されます）。リンク先のストアに journal が残っているときは、そのリンクの entry を `interrupted` にします。
+  - `--offline` は source を読まず、ファイルが manifest どおりか（`drifted`・`missing`）だけを確かめます。問題の無い entry は `intact` です。ネットワークも設定ファイルの source も要りません。
+  - 出力は TSV（`kind` `id` `path` `state` `detail`。フックの `id` は `<hook> (<agent>)`）で、stderr に source と状態ごとの件数（`summary:`）を出します。`--json` は `{"scopes": [...]}` で、各 entry に `state`・`modified`／`missing`（manifest 相対のファイル一覧）・`detail`、スキルには `installedVersion`／`availableVersion` を付けます。
+  - `--all-projects` は[プロジェクト台帳](projects.md)の全スコープ（プロジェクトのパス順、`--global` が最後）を順に見ます。各プロジェクトの設定はそのルートの `skill-tools.yaml`（とグローバル設定）で読み直し、全体への上書き（`--config` / `--source` / `--repo` / `--github-*`）は暗黙の source 切り替えになるので終了コード `2` で拒否します。source は同じ識別子ごとに 1 回だけ作ります（GitHub source の API 呼び出しを繰り返さない）。同じストアの entry を複数のプロジェクトが指していても、ストアの判定は 1 回です。TSV の先頭に `scope` 列が付き、ディレクトリが無い（`missing`）・manifest が無い（`no-manifest`）・読めない（`error`）スコープは `scope` 行で出して続けます。`--project-dir` / `--global` とは同時に使えません。
+  - 終了コード: 一覧を出せれば、更新できるもの・drift があっても `0`。`--exit-code` を付けたときだけ、`up-to-date`／`intact` 以外の entry か `interrupted` のスコープがあれば `5`。設定・source・manifest の異常は `2`／`3`／`4`（`--all-projects` では全スコープを出し終えてから、起きた異常のうち最大のコードで終わる）。
 - `projects list|scan|prune|forget` は、skill-tools が管理するプロジェクトと `--global` の台帳を表示・取り込み・掃除します。挙動・記録の範囲・無効化は [projects.md](projects.md)。
 - `config show` は採用した設定ファイル、グローバル設定ファイルのパス、`config.cwd`（CWD の `skill-tools.yaml`。`--project-dir` 指定時は `(not read: --project-dir)` を付ける）と `config.project`（実際に重ねるプロジェクトの `skill-tools.yaml` と `found` / `missing`）、source 種別、index path、fb path、解決済みの `self_skill` を出して終了します。`SKILL_TOOLS_FB_DIR` で上書きしているときはそのパスも出します。API key の値は出しません。
   - `source.*` は**スキルカタログの取得元**（local ならリポジトリのパス）で、この CLI 自身の場所ではありません。CLI 自身は `package.pyproject`（`pyproject.toml` の絶対パス）と `package.readme`（`[project].readme` が指すファイル）で出します。wheel など `pyproject.toml` が同梱されないインストールでは `package.pyproject: (not shipped with this install)` と `package.dir`（`skill_tools` パッケージの場所）を出し、`package.readme` は出さず終了コード `0` で終わります。

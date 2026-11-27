@@ -14,7 +14,7 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・使い方FBの判断基準
-  version: 1.2.17
+  version: 1.2.18
 ---
 
 # skill-tools の使い方
@@ -145,9 +145,11 @@ skill-tools installed-skills --global
 ```powershell
 skill-tools sync-skills --dry-run
 skill-tools sync-skills
+skill-tools sync-skills --update --dry-run
 ```
 
-- 入れたいスキルを設定のトップレベル`install_skills: [self, <canonical ID>, <name>, ...]`に書くと、`sync-skills`が未管理のものを入れ、manifestにあって一覧から外れたものを消す。既存の管理スキルは触らない（更新は`update-skills`）。手で置いたスキルは消さない
+- 入れたいスキルを設定のトップレベル`install_skills: [self, <canonical ID>, <name>, ...]`に書くと、`sync-skills`が未管理のものを入れ、manifestにあって一覧から外れたものを消す。既存の管理スキルは既定では触らない（更新は`update-skills`）。手で置いたスキルは消さない
+- **「設定どおりに全部揃えたい（中身も最新に）」なら`sync-skills --update`。** 追加・削除に加えて、一覧に残る管理スキルを`update-skills`と同じく更新する。drift検査は全段を先に済ませてから削除→更新→追加の順に適用する。`--update`のときの`--force`は更新するスキルの手編集も上書きするので、必ず先に`--dry-run`を見せる。毎回更新したいなら設定`sync: {update: true}`（`--no-update`で打ち消し。0.10.x以前のskill-toolsはこのキーで止まる）。`--locked`とは併用不可（終了コード`2`）
 - リポジトリが`skill-tools.example.yaml`のようなサンプルに一覧を持っているなら、clone後は`cp skill-tools.example.yaml skill-tools.yaml && skill-tools sync-skills`で揃える。個別に`install-skills`を打ち直さない
 - 消すスキルにdriftがある・入れる先に未管理のディレクトリがある・一覧にカタログ外の選択子がある場合は、何も変えずに止まる（`--force` / `--overwrite`は`remove-skills` / `install-skills`と同じ意味）。`install_skills`が無い・空なら終了コード`2`
 - プロジェクトの一覧はグローバルの一覧を丸ごと置き換える（連結しない）。方式は`install_mode`、配置先は`--target`なしの`install-skills`と同じ
@@ -183,6 +185,7 @@ skill-tools projects prune --dry-run
 - **「どのプロジェクトに入れたか分からない」「入れたはずのスキルが見つからない」ときは、プロジェクトを手で探し回らず`projects list`。** skill-toolsが管理したプロジェクトと`--global`ごとに、ルート・最終確認時刻・スキル数・フック数・状態（`ok` / `missing` / `no-manifest` / `unreadable`）が出る。中身の詳細はそのプロジェクトで`installed-skills --project-dir <root>`
 - 台帳（`projects.json`）は管理操作が成功するたびに自動で記録される。**台帳ができる前（0.9.0より前）から使っているプロジェクトは載らない**ので、`projects scan <dir>`で取り込む。走査先は必ず明示する（ドライブ全体を指定しない）。`--mode link`で入れたプロジェクトは`projects scan --from-store`でも拾える
 - `projects prune`はディレクトリやmanifestが消えたスコープを台帳から外すだけで、プロジェクトのファイルもイベント記録も触らない。外付けドライブのプロジェクトも外れ得るので先に`--dry-run`
+- **「全プロジェクトのスキル・フックを最新にしたい」ときは、まず`status --all-projects`で古い・drift・source違いを確認してから`update-skills --all-projects` / `hooks update --all-projects`（設定どおりに揃えるなら`sync-skills --all-projects --update`）。** 先に`--dry-run`を付けて結果をユーザーに見せる。各プロジェクトはそれぞれの`skill-tools.yaml`で動き、1つ失敗しても残りを続け、最後に最大の終了コードで終わる。`--all-projects`に`--source` / `--config`などの上書きは付けられない（終了コード`2`）。1プロジェクトだけなら`status`（`--project-dir`）。詳細は`tools/skill-tools/docs/projects.md`
 - 台帳は絶対パスを含むローカルファイルで、外へは送られない。記録を止めたいユーザーにはグローバル設定の`projects: {record: false}`か`SKILL_TOOLS_PROJECTS_DISABLE=1`を案内する（プロジェクトの`skill-tools.yaml`に書いても効かない）。詳細は`tools/skill-tools/docs/projects.md`
 
 ## `list-tools` / `install-tools` — repo-tools.yaml のCLIツール
@@ -226,6 +229,7 @@ skill-tools hooks installed
 skill-tools hooks update --dry-run
 skill-tools hooks remove nested_agents_md --agent codex
 skill-tools hooks sync --dry-run
+skill-tools hooks sync --update --dry-run
 skill-tools hooks install --global --agent claude,codex nested_agents_md --dry-run
 skill-tools hooks installed --global
 ```
@@ -233,7 +237,7 @@ skill-tools hooks installed --global
 - 対象はsourceの`repo-hooks.yaml`が指す`catalog.json`（agent-toolingのビルド生成物）。`repo-hooks.yaml`が無いsourceは「フック0件」でエラーにしない。`list`は`hook id<TAB>agents<TAB>summary`を出し副作用なし。`distributable: false`（このリポジトリ構造前提のフック）は`--all`を付けたときだけ出る
 - エージェントは`claude` / `codex` / `cursor` / `antigravity` / `kilo`。`--agent`省略時は設定の`hooks.default_agents`、それも無ければ終了コード`2`。配置先・Claudeの登録先（`settings_file: project|local`）は`skill-tools.yaml`の`hooks.agents.<agent>`で変える
 - `install`はファイル配置・seed設定（未存在時だけ）・登録ファイル（`.claude/settings.json` / `.codex/hooks.json` / `.cursor/hooks.json` / `.agents/hooks.json`。Kiloは無し）へのエントリ追加・manifest記録を1トランザクションで行う。**インストール＝有効化**で、無効化したいなら`remove`する
-- 入れるフックを設定ファイルで宣言するなら`hooks.install.<agent>: [hook-id, ...]`を書いて`hooks sync`。未管理の列挙フックを入れ、列挙から外れた管理フックを消す（既存の管理フックは触らないので、更新は`hooks update`）。`hooks.install`が空なら終了コード`2`
+- 入れるフックを設定ファイルで宣言するなら`hooks.install.<agent>: [hook-id, ...]`を書いて`hooks sync`。未管理の列挙フックを入れ、列挙から外れた管理フックを消す（既存の管理フックは既定では触らない。更新は`hooks update`、または`hooks sync --update`で揃えるついでに更新）。`hooks.install`が空なら終了コード`2`
 - **登録ファイルで書き換えるのはskill-toolsが追加したエントリだけ。** 利用者自身のエントリは保持する。同じフックファイルを実行する管理外エントリがあると二重発火の警告が出る（自動削除しない）ので、どちらを残すかユーザーに確認する
 - `update` / `remove`は配置ファイルの変更・登録エントリの手編集をdriftとして中止する。`--force`の前に`--dry-run`で対象を確認する。seed設定は利用者が編集する前提なので追跡せず、`remove`でも消さない
 - 配置後にフックが発火しない場合は、AIツールのセッション再起動を案内する

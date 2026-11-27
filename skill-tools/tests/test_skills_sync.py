@@ -148,3 +148,90 @@ def test_sync_reads_the_project_config(
     monkeypatch.delenv("SKILL_TOOLS_CONFIG", raising=False)
     assert main(["sync-skills"], cwd=project) == 0
     assert _managed(project) == {BETA}
+
+
+def _edit_source_alpha(project: Path) -> None:
+    source = project.parent / "source"
+    (source / ALPHA).write_text(
+        "---\nname: alpha\ndescription: Description for alpha\n---\n\n# alpha v2\n", "utf-8"
+    )
+
+
+def _installed_alpha(project: Path) -> str:
+    return (project / ".claude" / "skills" / "alpha" / "SKILL.md").read_text("utf-8")
+
+
+def test_sync_update_refreshes_kept_skills_with_removals_and_installs(env, capsys) -> None:
+    project, config, original = env
+    _set_list(config, original, "install_skills: [alpha, beta]\n")
+    assert _sync(project, config) == 0
+    _edit_source_alpha(project)
+    capsys.readouterr()
+
+    # Default sync keeps managed contents as they are.
+    assert _sync(project, config) == 0
+    assert "(no changes)" in capsys.readouterr().out
+    assert "alpha v2" not in _installed_alpha(project)
+
+    _set_list(config, original, "install_skills: [alpha]\n")
+    assert _sync(project, config, "--update", "--dry-run") == 0
+    out = capsys.readouterr().out
+    assert f"would remove\t{BETA}" in out
+    assert f"would update\t{ALPHA}" in out
+    assert "alpha v2" not in _installed_alpha(project)
+
+    assert _sync(project, config, "--update") == 0
+    assert _managed(project) == {ALPHA}
+    assert "alpha v2" in _installed_alpha(project)
+    capsys.readouterr()
+
+    assert _sync(project, config, "--update") == 0
+    out = capsys.readouterr().out
+    assert f"unchanged\t{ALPHA}" in out
+    assert "(no changes)" in out
+
+
+def test_sync_update_from_config_and_no_update_override(env, capsys) -> None:
+    project, config, original = env
+    _set_list(config, original, "install_skills: [alpha]\n")
+    assert _sync(project, config) == 0
+    _edit_source_alpha(project)
+
+    _set_list(config, original, "install_skills: [alpha]\nsync:\n  update: true\n")
+    assert _sync(project, config, "--no-update") == 0
+    assert "alpha v2" not in _installed_alpha(project)
+    assert _sync(project, config) == 0
+    assert "alpha v2" in _installed_alpha(project)
+
+
+def test_sync_update_checks_drift_before_removing_anything(env, capsys) -> None:
+    project, config, original = env
+    _set_list(config, original, "install_skills: [alpha, beta]\n")
+    assert _sync(project, config) == 0
+    _edit_source_alpha(project)
+    (project / ".claude" / "skills" / "alpha" / "SKILL.md").write_text("edited\n", "utf-8")
+
+    _set_list(config, original, "install_skills: [alpha]\n")
+    assert _sync(project, config, "--update") == 4
+    assert "drifted" in capsys.readouterr().err
+    assert _managed(project) == {ALPHA, BETA}
+    assert (project / ".claude" / "skills" / "beta").is_dir()
+
+    assert _sync(project, config, "--update", "--force") == 0
+    assert _managed(project) == {ALPHA}
+    assert "alpha v2" in _installed_alpha(project)
+
+
+def test_sync_update_cannot_be_combined_with_locked(env, capsys) -> None:
+    project, config, original = env
+    _set_list(config, original, "install_skills: [alpha]\n")
+    assert _sync(project, config, "--locked", "--update") == 2
+    assert "--update cannot be used with --locked" in capsys.readouterr().err
+    assert _managed(project) == set()
+
+
+@pytest.mark.parametrize("value", ["true", "{update: yes please}", "{update: true, other: 1}"])
+def test_sync_config_must_be_a_mapping_with_a_boolean_update(env, value) -> None:
+    project, config, original = env
+    _set_list(config, original, f"install_skills: [alpha]\nsync: {value}\n")
+    assert _sync(project, config) == 2

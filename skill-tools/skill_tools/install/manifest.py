@@ -493,6 +493,34 @@ def resolve_install_path(project_root: Path, entry: Mapping[str, Any]) -> Path:
     return resolved
 
 
+def copy_entry_drift(target: Path, entry: Mapping[str, Any]) -> tuple[list[str], list[str]]:
+    """``(modified, missing)``: recorded files of a copy entry whose content differs or is gone.
+
+    ``target`` is the resolved install directory. A symlink on any recorded
+    file's path raises ``InstallError`` (that is never a plain drift). Nothing
+    is written, and files outside the manifest are ignored.
+    """
+
+    modified: list[str] = []
+    missing: list[str] = []
+    for relative, expected_hash in sorted(entry["files"].items()):
+        current = _recorded_file_path(target, relative)
+        if not current.is_file():
+            missing.append(relative)
+        elif hashlib.sha256(current.read_bytes()).hexdigest() != expected_hash:
+            modified.append(relative)
+    return modified, missing
+
+
+def _recorded_file_path(target: Path, relative: str) -> Path:
+    current = target
+    for part in PurePosixPath(relative).parts:
+        current = current / part
+        if is_link_like(current):
+            raise InstallError(f"managed installation contains a symlink: {current}")
+    return current
+
+
 def verify_entry(project_root: Path, entry: Mapping[str, Any], *, force: bool = False) -> Path:
     """Reject drift in the files the manifest records; ignore everything else.
 
@@ -501,7 +529,8 @@ def verify_entry(project_root: Path, entry: Mapping[str, Any], *, force: bool = 
     ``force`` the file must exist as a regular file with the recorded hash.
     Unmanaged files such as ``.venv/`` or ``__pycache__/`` are neither scanned
     nor treated as drift; they disappear with the directory on update/remove
-    (see :func:`unmanaged_paths`).
+    (see :func:`unmanaged_paths`). ``copy_entry_drift`` returns the same
+    findings as lists instead of raising.
     """
 
     validated = _validate_entry(dict(entry))
@@ -510,20 +539,11 @@ def verify_entry(project_root: Path, entry: Mapping[str, Any], *, force: bool = 
     target = resolve_install_path(project_root, validated)
     if not target.is_dir():
         raise InstallError(f"managed installation is missing: {target}")
-    modified: list[str] = []
-    missing: list[str] = []
-    for relative, expected_hash in sorted(validated["files"].items()):
-        current = target
-        for part in PurePosixPath(relative).parts:
-            current = current / part
-            if is_link_like(current):
-                raise InstallError(f"managed installation contains a symlink: {current}")
-        if force:
-            continue
-        if not current.is_file():
-            missing.append(relative)
-        elif hashlib.sha256(current.read_bytes()).hexdigest() != expected_hash:
-            modified.append(relative)
+    if force:
+        for relative in sorted(validated["files"]):
+            _recorded_file_path(target, relative)
+        return target
+    modified, missing = copy_entry_drift(target, validated)
     drift = [
         (label, paths) for label, paths in (("modified", modified), ("missing", missing)) if paths
     ]

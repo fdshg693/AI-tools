@@ -23,6 +23,13 @@ class ConfigError(SkillToolsError):
     """The skill-tools configuration is invalid."""
 
 
+class EmptyInstallListError(ConfigError):
+    """``sync-skills`` / ``hooks sync`` found nothing listed to converge on.
+
+    ``--all-projects`` counts such a scope as skipped instead of failed.
+    """
+
+
 class IndexError(SkillToolsError):
     """A CLI index is missing, invalid, or belongs to another source."""
 

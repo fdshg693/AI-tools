@@ -98,6 +98,7 @@ projects:
 | ----------------- | -------- | -------------------------------------------------------------------------------------------------- |
 | `projects.record` | 0.9.0    | グローバル設定にあると旧版は全コマンドが終了コード `2`。旧版に戻すときはグローバル設定から消す     |
 | `lockfile`        | 0.10.0   | プロジェクトの設定にでも書けるキー（下記）。書いたプロジェクトでは旧版の全コマンドが終了コード `2` |
+| `sync.update`     | 0.11.0   | プロジェクトの設定にでも書けるキー（下記）。書いたプロジェクトでは旧版の全コマンドが終了コード `2` |
 
 ## lockfile
 
@@ -108,6 +109,17 @@ lockfile: true
 ```
 
 `projects.record` と違い、プロジェクトの `skill-tools.yaml` に書くためのキーです（グローバル設定に書けば全プロジェクトで有効になります）。そのため、コミットされたプロジェクトの設定に書くと、0.9.x 以前の skill-tools はそのプロジェクトで全コマンドが終了コード `2` で止まります。使う全員の skill-tools を 0.10.0 以降にしてから書いてください。`config show` が `lockfile:` に解決結果を出します。
+
+## sync.update
+
+`sync.update`（真偽値、既定 `false`）を `true` にすると、`sync-skills` / `hooks sync` が `--update` を付けたときと同じく、一覧に残っている管理下のスキル・フックの中身の更新まで行います（[commands.md](commands.md#スキル) の `sync-skills`、[hooks.md](hooks.md)）。`--no-update` で 1 回だけ打ち消せます。`sync-skills --locked` では更新しません。
+
+```yaml
+sync:
+  update: true
+```
+
+`lockfile` と同じく、プロジェクトの `skill-tools.yaml` にもグローバル設定にも書けます。コミットされたプロジェクトの設定に書くと、0.10.x 以前の skill-tools はそのプロジェクトで全コマンドが終了コード `2` で止まります。使う全員の skill-tools を 0.11.0 以降にしてから書いてください。`config show` が `sync.update:` に解決結果を出します。
 
 ## `repo-tools.yaml` の `description` locator
 

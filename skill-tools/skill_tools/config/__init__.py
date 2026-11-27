@@ -105,6 +105,8 @@ class SkillToolsConfig:
     """Skills that ``sync-skills`` converges the manifest on (``install_skills``)."""
     lockfile: bool = False
     """Rewrite the project's skill-tools.lock after every managed change (``lockfile``)."""
+    sync_update: bool = False
+    """``sync-skills`` / ``hooks sync`` also update kept entries by default (``sync.update``)."""
     config_path: Path | None = None
     global_config_path: Path | None = None
     cwd_config_path: Path | None = None
@@ -630,6 +632,22 @@ def _parse_lockfile(value: object) -> bool:
     return value
 
 
+def _parse_sync(data: object) -> bool:
+    """``sync.update``: whether a sync also updates the entries it keeps (default false)."""
+
+    if data is None:
+        return False
+    if not isinstance(data, dict):
+        raise ConfigError("sync must be a mapping")
+    unknown = set(data) - {"update"}
+    if unknown:
+        raise ConfigError(f"sync contains unknown keys: {', '.join(sorted(unknown))}")
+    update = data.get("update", False)
+    if not isinstance(update, bool):
+        raise ConfigError("sync.update must be true or false")
+    return update
+
+
 def _parse_projects(data: object) -> bool:
     """``projects.record``: whether managed operations update the projects ledger."""
 
@@ -695,6 +713,7 @@ def _parse_config(data: dict[str, Any], path: Path | None) -> SkillToolsConfig:
         "self_skill",
         "install_skills",
         "lockfile",
+        "sync",
         "projects",
     }
     unknown = set(data) - allowed
@@ -759,6 +778,7 @@ def _parse_config(data: dict[str, Any], path: Path | None) -> SkillToolsConfig:
         self_skill=_parse_self_skill(data.get("self_skill", DEFAULT_SELF_SKILL)),
         install_skills=_parse_install_skills(data.get("install_skills")),
         lockfile=_parse_lockfile(data.get("lockfile", False)),
+        sync_update=_parse_sync(data.get("sync")),
         config_path=path,
     )
 

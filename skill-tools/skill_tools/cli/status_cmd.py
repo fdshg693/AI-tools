@@ -1,0 +1,573 @@
+"""`status`: whether managed skills and hooks are current, without changing anything.
+
+For one scope (the CWD, ``--project-dir``, ``--global``) or every scope in the
+projects ledger (``--all-projects``), each managed entry gets one state:
+
+- ``missing``: the install directory, link, or every hook file is gone
+- ``drifted``: installed files differ from the manifest (store entries are
+  checked against the store's own manifest), a link points elsewhere, or a
+  hook registration was edited or removed
+- ``source-mismatch``: the configured source differs from the recorded one
+  (``update-skills`` / ``hooks update`` would skip the entry)
+- ``not-in-catalog``: the source no longer publishes it
+- ``outdated``: the source has different content (``a -> b``, or
+  ``content changed`` when the version is the same)
+- ``up-to-date``
+- ``intact`` (``--offline`` only): files match the manifest; the source was not read
+- ``interrupted``: a transaction journal is left in the scope (or in the store a
+  link points into); the entries are not judged
+
+Nothing is written: no journal recovery, no lock, no ledger touch. The
+decisions reuse the same tests as ``update-skills`` / ``hooks update``
+(``copy_entry_drift``, ``bundle_file_hashes``, ``_entry_matches_source``,
+``expected_hook_entry``) without applying them.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from ..catalog import discover_catalog
+from ..fs_links import is_link_like, link_target, same_path
+from ..hooks.catalog import load_hook_catalog
+from ..hooks.install import HookTarget, expected_hook_entry
+from ..hooks.registrars import RegistrationDocument
+from ..install.installer import _journal_path, load_project_manifest
+from ..install.manifest import (
+    MANIFEST_RELATIVE_PATH,
+    bundle_file_hashes,
+    copy_entry_drift,
+    hook_file_paths,
+    link_install_path,
+    link_store_root,
+    resolve_install_path,
+)
+from ..install.scope import InstallScope, resolve_scope
+from ..install.store import Store, entry_relative_path
+from ..models import (
+    InstallError,
+    SkillToolsError,
+)
+from ..projects.fleet import (
+    SCOPE_OK,
+    FleetScope,
+    SourceCache,
+    exit_code_for,
+    ledger_scopes,
+    refuse_global_overrides,
+)
+from .arguments import (
+    _add_runtime_arguments,
+    _add_scope_arguments,
+    _entry_matches_source,
+    _load_runtime_config,
+    _source_description,
+)
+
+UP_TO_DATE = "up-to-date"
+OUTDATED = "outdated"
+DRIFTED = "drifted"
+MISSING = "missing"
+NOT_IN_CATALOG = "not-in-catalog"
+SOURCE_MISMATCH = "source-mismatch"
+INTACT = "intact"
+INTERRUPTED = "interrupted"
+FINE_STATES = frozenset({UP_TO_DATE, INTACT})
+SCOPE_ERROR = "error"
+ATTENTION_EXIT_CODE = 5
+
+
+def _add_status_command(commands) -> None:
+    parser = commands.add_parser(
+        "status",
+        help="show whether managed skills and hooks are up to date, drifted, or gone "
+        "(changes nothing)",
+    )
+    _add_runtime_arguments(parser)
+    _add_scope_arguments(parser, global_option=True, all_projects=True)
+    parser.add_argument("--json", action="store_true", help="write the result as JSON")
+    parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="do not read the source: only check installed files against the manifest",
+    )
+    parser.add_argument(
+        "--exit-code",
+        action="store_true",
+        help=f"exit {ATTENTION_EXIT_CODE} when any entry is not up to date "
+        "(or a scope has an interrupted transaction)",
+    )
+
+
+@dataclass
+class EntryStatus:
+    kind: str  # "skill" | "hook"
+    id: str
+    path: str
+    state: str
+    detail: str = ""
+    agent: str | None = None
+    target: str | None = None
+    mode: str | None = None
+    installed_version: str | None = None
+    available_version: str | None = None
+    modified: list[str] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)
+
+    def to_json(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {"kind": self.kind, "id": self.id}
+        if self.kind == "hook":
+            payload["agent"] = self.agent
+            payload["installDir"] = self.path
+        else:
+            payload["target"] = self.target
+            payload["installPath"] = self.path
+            payload["mode"] = self.mode
+            payload["installedVersion"] = self.installed_version
+            payload["availableVersion"] = self.available_version
+        payload["state"] = self.state
+        payload["modified"] = self.modified
+        payload["missing"] = self.missing
+        payload["detail"] = self.detail or None
+        return payload
+
+
+@dataclass
+class ScopeReport:
+    label: str
+    kind: str
+    root: Path | None
+    status: str = SCOPE_OK
+    detail: str = ""
+    error_code: int = 0
+    source: str | None = None
+    entries: list[EntryStatus] = field(default_factory=list)
+
+    def needs_attention(self) -> bool:
+        return self.status == INTERRUPTED or any(
+            item.state not in FINE_STATES for item in self.entries
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "scope": self.kind,
+            "root": None if self.root is None else str(self.root),
+            "status": self.status,
+            "detail": self.detail or None,
+            "source": self.source,
+            "skills": [item.to_json() for item in self.entries if item.kind == "skill"],
+            "hooks": [item.to_json() for item in self.entries if item.kind == "hook"],
+        }
+
+
+def _drift_detail(modified: list[str], missing: list[str]) -> str:
+    parts = [
+        f"{label}: {', '.join(paths)}"
+        for label, paths in (("modified", modified), ("missing", missing))
+        if paths
+    ]
+    return "; ".join(parts)
+
+
+@dataclass
+class _StoreCheck:
+    """A store entry judged once, however many links (in however many projects) use it."""
+
+    state: str | None  # None: intact
+    detail: str = ""
+    entry: dict | None = None
+    modified: list[str] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)
+
+
+class _Checker:
+    """Judges entries; caches store checks and bundle hashes across scopes."""
+
+    def __init__(self, args: argparse.Namespace, cwd: Path) -> None:
+        self.args = args
+        self.cwd = cwd
+        self.sources = SourceCache()
+        self.stores: dict[tuple[str, str], _StoreCheck] = {}
+        self.store_manifests: dict[str, dict | Exception] = {}
+        self.hashes: dict[tuple[str, str], dict[str, str]] = {}
+
+    # -- scopes ---------------------------------------------------------------
+
+    def scope(self, scope: InstallScope, label: str) -> ScopeReport:
+        report = ScopeReport(label, scope.kind, None if scope.is_global else scope.root)
+        journal = _journal_path(scope.root, state_dir=scope.state_dir)
+        if os.path.lexists(journal):
+            report.status = INTERRUPTED
+            report.detail = (
+                f"an interrupted transaction is left in {journal}; the next managed command "
+                "there recovers it"
+            )
+            return report
+        manifest = load_project_manifest(scope.root, state_dir=scope.state_dir)
+        if not manifest["entries"] and not manifest["hooks"]:
+            return report
+        config = source = None
+        if not self.args.offline:
+            config = _load_runtime_config(self.args, self.cwd, scope=scope)
+            source = self.sources.source(config)
+        for entry in manifest["entries"]:
+            report.entries.append(self.skill(scope, entry, config, source))
+        documents: dict[str, RegistrationDocument | InstallError] = {}
+        for entry in manifest["hooks"]:
+            report.entries.append(self.hook(scope, entry, config, source, documents))
+        if source is not None:
+            report.source = _source_description(source)
+        return report
+
+    # -- skills ---------------------------------------------------------------
+
+    def skill(self, scope: InstallScope, entry: dict, config, source) -> EntryStatus:
+        mode = entry.get("mode", "copy")
+        status = EntryStatus(
+            "skill",
+            entry["canonicalId"],
+            _display(scope, entry["installPath"]),
+            INTACT,
+            target=entry["target"],
+            mode=mode,
+            installed_version=entry.get("version"),
+        )
+        store: _StoreCheck | None = None
+        if mode == "link":
+            store = self._link_disk(scope, entry, status)
+            if store is not None and store.entry is not None:
+                status.installed_version = store.entry.get("version", status.installed_version)
+        else:
+            self._copy_disk(scope, entry, status)
+        if status.state != INTACT or source is None:
+            return status
+        if not _entry_matches_source(entry, source, scope.root):
+            status.state = SOURCE_MISMATCH
+            status.detail = "the configured source differs from the recorded one"
+            return status
+        records = self.sources.catalog(
+            config, "skills", lambda src: {r.canonical_id: r for r in discover_catalog(src)}
+        )
+        record = records.get(entry["canonicalId"])
+        if record is None:
+            status.state = NOT_IN_CATALOG
+            status.detail = "the source no longer publishes this skill"
+            return status
+        status.available_version = record.version
+        if mode == "link":
+            assert store is not None and store.entry is not None
+            expected = entry_relative_path(source.descriptor, record.bundle)
+            if expected.casefold() != entry["store"].casefold():
+                status.state = SOURCE_MISMATCH
+                status.detail = (
+                    f"the configured source maps it to store entry {expected}, not "
+                    f"{entry['store']}; reinstall with `install-skills --overwrite`"
+                )
+                return status
+            configured = Store.from_config(config).root
+            base = link_store_root(link_install_path(scope.root, entry), entry)
+            if base is not None and not same_path(base, configured):
+                status.state = DRIFTED
+                status.detail = (
+                    f"the link points into {base}, not into the configured store {configured}"
+                )
+                return status
+            recorded = store.entry["files"]
+        else:
+            recorded = entry["files"]
+        key = (SourceCache.key(config), record.canonical_id)
+        if key not in self.hashes:
+            self.hashes[key] = bundle_file_hashes(source, record.bundle)
+        if self.hashes[key] == recorded:
+            status.state = UP_TO_DATE
+            return status
+        status.state = OUTDATED
+        old, new = status.installed_version, record.version
+        status.detail = (
+            "content changed" if old == new else f"{old or '(none)'} -> {new or '(none)'}"
+        )
+        return status
+
+    def _copy_disk(self, scope: InstallScope, entry: dict, status: EntryStatus) -> None:
+        try:
+            target = resolve_install_path(scope.root, entry)
+            if not target.is_dir():
+                status.state = MISSING
+                status.detail = "the install directory is gone"
+                return
+            modified, missing = copy_entry_drift(target, entry)
+        except InstallError as exc:
+            status.state = DRIFTED
+            status.detail = str(exc)
+            return
+        if modified or missing:
+            status.state = DRIFTED
+            status.modified, status.missing = modified, missing
+            status.detail = _drift_detail(modified, missing)
+
+    def _link_disk(
+        self, scope: InstallScope, entry: dict, status: EntryStatus
+    ) -> _StoreCheck | None:
+        try:
+            link = link_install_path(scope.root, entry)
+        except InstallError as exc:
+            status.state, status.detail = DRIFTED, str(exc)
+            return None
+        if not os.path.lexists(link):
+            status.state, status.detail = MISSING, "the link is gone"
+            return None
+        if not is_link_like(link):
+            status.state = DRIFTED
+            status.detail = "the link was replaced by a real directory or file"
+            return None
+        base = link_store_root(link, entry)
+        if base is None:
+            status.state = DRIFTED
+            status.detail = f"the link points at {link_target(link)}, not at {entry['store']}"
+            return None
+        check = self._store_entry(base, entry["store"])
+        if check.state is not None:
+            status.state, status.detail = check.state, check.detail
+            status.modified, status.missing = list(check.modified), list(check.missing)
+        return check
+
+    def _store_entry(self, base: Path, store_path: str) -> _StoreCheck:
+        key = (str(base).casefold(), store_path.casefold())
+        if key not in self.stores:
+            self.stores[key] = self._judge_store_entry(base, store_path)
+        return self.stores[key]
+
+    def _judge_store_entry(self, base: Path, store_path: str) -> _StoreCheck:
+        state_dir = base / MANIFEST_RELATIVE_PATH.parent
+        if os.path.lexists(_journal_path(base, state_dir=state_dir)):
+            return _StoreCheck(
+                INTERRUPTED, f"the skill store {base} has an interrupted transaction"
+            )
+        directory = base.joinpath(*PurePosixPath(store_path).parts)
+        if not directory.is_dir():
+            return _StoreCheck(MISSING, f"the store entry {store_path} is gone")
+        manifest = self.store_manifests.get(str(base).casefold())
+        if manifest is None:
+            try:
+                manifest = load_project_manifest(base, state_dir=state_dir)
+            except (InstallError, OSError) as exc:
+                manifest = exc
+            self.store_manifests[str(base).casefold()] = manifest
+        if isinstance(manifest, Exception):
+            return _StoreCheck(DRIFTED, f"the store manifest is unreadable: {manifest}")
+        record = next(
+            (
+                item
+                for item in manifest["entries"]
+                if item["installPath"].casefold() == store_path.casefold()
+            ),
+            None,
+        )
+        if record is None:
+            return _StoreCheck(DRIFTED, f"the store manifest has no entry {store_path}")
+        try:
+            modified, missing = copy_entry_drift(directory.resolve(), record)
+        except InstallError as exc:
+            return _StoreCheck(DRIFTED, str(exc), record)
+        if modified or missing:
+            detail = f"store entry {store_path}: {_drift_detail(modified, missing)}"
+            return _StoreCheck(DRIFTED, detail, record, modified, missing)
+        return _StoreCheck(None, entry=record)
+
+    # -- hooks ----------------------------------------------------------------
+
+    def hook(
+        self,
+        scope: InstallScope,
+        entry: dict,
+        config,
+        source,
+        documents: dict[str, RegistrationDocument | InstallError],
+    ) -> EntryStatus:
+        status = EntryStatus(
+            "hook",
+            entry["hookId"],
+            _display(scope, entry["installDir"]),
+            INTACT,
+            agent=entry["agent"],
+        )
+        modified: list[str] = []
+        missing: list[str] = []
+        paths = hook_file_paths(entry)
+        for path, digest in zip(paths, entry["files"].values(), strict=True):
+            target = scope.root / path
+            relative = path.removeprefix(f"{entry['installDir']}/")
+            try:
+                if is_link_like(target) or not target.is_file():
+                    missing.append(relative)
+                elif hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+                    modified.append(relative)
+            except OSError:
+                missing.append(relative)
+        if paths and len(missing) == len(paths):
+            status.state, status.detail = MISSING, "every hook file is gone"
+            status.missing = missing
+            return status
+        changed: list[str] = []
+        for registration in entry["registrations"]:
+            document = self._document(scope, entry["agent"], registration["file"], documents)
+            where = f"{registration['file']} {registration['event']}" + (
+                f" [{registration['matcher']}]" if registration["matcher"] else ""
+            )
+            if isinstance(document, InstallError) or not document.remove(
+                entry["hookId"],
+                registration["event"],
+                registration["matcher"],
+                registration["sha256"],
+            ):
+                changed.append(where)
+        if modified or missing or changed:
+            status.state = DRIFTED
+            status.modified, status.missing = modified, missing
+            parts = [_drift_detail(modified, missing)] if modified or missing else []
+            if changed:
+                parts.append(f"registration changed or missing: {', '.join(changed)}")
+            status.detail = "; ".join(parts)
+            return status
+        if source is None:
+            return status
+        if not _entry_matches_source(entry, source, scope.root):
+            status.state = SOURCE_MISMATCH
+            status.detail = "the configured source differs from the recorded one"
+            return status
+        catalog = self.sources.catalog(
+            config, "hooks", lambda src: {h.id: h for h in load_hook_catalog(src)}
+        )
+        hook = catalog.get(entry["hookId"])
+        spec = hook.agent(entry["agent"]) if hook is not None else None
+        if hook is None or spec is None:
+            status.state = NOT_IN_CATALOG
+            status.detail = "the source no longer publishes this hook for this agent"
+            return status
+        expected = expected_hook_entry(
+            source,
+            HookTarget(hook, spec, entry["installDir"]),
+            config.hooks,
+            global_scope=scope.is_global,
+            home=scope.root,
+        )
+        recorded = {key: value for key, value in entry.items() if key != "source"}
+        if recorded == expected:
+            status.state = UP_TO_DATE
+        else:
+            status.state = OUTDATED
+            status.detail = "content changed"
+        return status
+
+    @staticmethod
+    def _document(
+        scope: InstallScope,
+        agent: str,
+        relative: str,
+        documents: dict[str, RegistrationDocument | InstallError],
+    ) -> RegistrationDocument | InstallError:
+        key = relative.casefold()
+        if key not in documents:
+            path = scope.root / relative
+            try:
+                if is_link_like(path) or (path.exists() and not path.is_file()):
+                    raise InstallError(f"registration file is not a regular file: {path}")
+                raw = path.read_bytes() if path.is_file() else None
+                documents[key] = RegistrationDocument(agent, relative, raw)
+            except InstallError as exc:
+                documents[key] = exc
+            except OSError as exc:
+                documents[key] = InstallError(str(exc))
+        return documents[key]
+
+
+def _display(scope: InstallScope, relative: str) -> str:
+    return f"~/{relative}" if scope.is_global else relative
+
+
+# -- output -----------------------------------------------------------------
+
+
+def _print_text(reports: list[ScopeReport], *, fleet: bool) -> None:
+    rows: list[list[str]] = []
+    for report in reports:
+        prefix = [report.label] if fleet else []
+        if report.status != SCOPE_OK:
+            rows.append([*prefix, "scope", "-", "-", report.status, report.detail])
+            continue
+        for item in report.entries:
+            identifier = item.id if item.kind == "skill" else f"{item.id} ({item.agent})"
+            rows.append([*prefix, item.kind, identifier, item.path, item.state, item.detail])
+    if not rows:
+        print("(no managed skills or hooks)")
+        return
+    header = ["kind", "id", "path", "state", "detail"]
+    print("\t".join((["scope"] if fleet else []) + header))
+    for row in rows:
+        print("\t".join(row))
+
+
+def _summary(reports: list[ScopeReport]) -> str:
+    counts: dict[str, int] = {}
+    for report in reports:
+        for item in report.entries:
+            counts[item.state] = counts.get(item.state, 0) + 1
+    if not counts:
+        return "no managed entries"
+    return ", ".join(f"{count} {state}" for state, count in sorted(counts.items()))
+
+
+def _command_status(args: argparse.Namespace, cwd: Path) -> int:
+    checker = _Checker(args, cwd)
+    fleet = bool(getattr(args, "all_projects", False))
+    reports: list[ScopeReport] = []
+    error_code = 0
+    if fleet:
+        refuse_global_overrides(args)
+        for item in ledger_scopes():
+            reports.append(_fleet_report(checker, item))
+            error_code = max(error_code, reports[-1].error_code)
+    else:
+        scope = resolve_scope(args, cwd)
+        label = "~ (global)" if scope.is_global else str(scope.root)
+        reports.append(checker.scope(scope, label))
+    if args.json:
+        print(json.dumps({"scopes": [r.to_json() for r in reports]}, ensure_ascii=False, indent=2))
+    else:
+        if fleet and not reports:
+            print("(no recorded projects; run `skill-tools projects scan <dir>` to add them)")
+        else:
+            _print_text(reports, fleet=fleet)
+        for source in dict.fromkeys(r.source for r in reports if r.source):
+            print(f"source: {source}", file=sys.stderr)
+        print(f"summary: {_summary(reports)}", file=sys.stderr)
+    for report in reports:
+        if report.status == SCOPE_ERROR:
+            print(f"error: {report.label}: {report.detail}", file=sys.stderr)
+    if error_code:
+        return error_code
+    if args.exit_code and any(report.needs_attention() for report in reports):
+        return ATTENTION_EXIT_CODE
+    return 0
+
+
+def _fleet_report(checker: _Checker, item: FleetScope) -> ScopeReport:
+    """One ledger scope; its failures become an ``error`` row instead of stopping the walk."""
+
+    if item.scope is None or item.status != SCOPE_OK:
+        kind = "global" if item.entry.root is None else "project"
+        return ScopeReport(item.label, kind, item.entry.root, status=item.status)
+    try:
+        return checker.scope(item.scope, item.label)
+    except (SkillToolsError, OSError) as exc:
+        report = ScopeReport(item.label, item.scope.kind, item.entry.root, status=SCOPE_ERROR)
+        report.detail = str(exc)
+        report.error_code = exit_code_for(exc)
+        return report
