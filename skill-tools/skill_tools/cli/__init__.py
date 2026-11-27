@@ -57,12 +57,15 @@ from .skills import (
     _add_install_command,
     _add_list_command,
     _add_managed_commands,
+    _command_adopt,
     _command_install,
     _command_installed,
     _command_list,
     _command_remove,
     _command_sync,
     _command_update,
+    check_installed_options,
+    command_unmanaged_all_projects,
     managed_skill_selectors,
 )
 from .tools_cmd import (
@@ -102,6 +105,7 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "update-skills",
             "sync-skills",
             "remove-skills",
+            "adopt",
             "lock",
             "store",
             "workflow",
@@ -280,9 +284,14 @@ def run(
         "update-skills": _command_update,
         "remove-skills": _command_remove,
         "sync-skills": _command_sync,
+        "adopt": _command_adopt,
         "lock": _command_lock,
     }
     if args.command in scoped_skill_commands:
+        if args.command == "installed-skills":
+            check_installed_options(args)
+            if args.unmanaged and args.all_projects:
+                return command_unmanaged_all_projects(args, working_directory)
         if getattr(args, "all_projects", False):
             return _run_all_projects(args, working_directory, scoped_skill_commands[args.command])
         scope = resolve_scope(args, working_directory)

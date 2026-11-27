@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -30,6 +31,22 @@ from ..install.manifest import (
     verify_managed_entry,
 )
 from ..install.lockfile import check_sync_against_lock, load_lockfile, lockfile_path
+from ..install.policy import load_bundle_policy
+from ..install.unmanaged import (
+    DEFAULT_TARGET,
+    IDENTICAL,
+    STORE_LINK,
+    UNKNOWN,
+    AdoptPlan,
+    FoundDirectory,
+    UnmanagedSkill,
+    adopt_targets,
+    choose_target,
+    classify,
+    execute_adopt,
+    find_unmanaged,
+    has_unmanaged_skill,
+)
 from ..install.store import (
     Referrer,
     Store,
@@ -37,7 +54,13 @@ from ..install.store import (
     install_links,
     link_entry_files,
 )
-from ..models import ConfigError, EmptyInstallListError, InstallError, SkillBundle
+from ..models import (
+    ConfigError,
+    EmptyInstallListError,
+    InstallError,
+    SkillBundle,
+    SkillToolsError,
+)
 from ..source import display_skill_path
 from ..install.scope import (
     InstallScope,
@@ -45,7 +68,14 @@ from ..install.scope import (
     ensure_outside_store,
     ensure_project_root_allowed,
 )
-from ..projects.fleet import SourceCache
+from ..projects.fleet import (
+    SCOPE_OK,
+    FleetScope,
+    SourceCache,
+    exit_code_for,
+    ledger_scopes,
+    refuse_global_overrides,
+)
 from .lock_cmd import check_lock, ensure_project_scope
 from .recording import SkillChange, record_skill_changes
 from .arguments import (
@@ -127,12 +157,25 @@ def _add_managed_commands(commands) -> None:
     installed = commands.add_parser(
         "installed-skills", help="list skills recorded in this project's managed manifest"
     )
-    _add_scope_arguments(installed, global_option=True)
+    _add_runtime_arguments(installed, index_path=False)
+    _add_scope_arguments(installed, global_option=True, all_projects=True)
     installed.add_argument("--json", action="store_true", help="write managed entries as JSON")
     installed.add_argument(
         "--check-lock",
         action="store_true",
         help="compare the manifest with skill-tools.lock; list differences and exit 4 if any",
+    )
+    installed.add_argument(
+        "--unmanaged",
+        action="store_true",
+        help="list skill directories in the destinations that the manifest does not record, "
+        "and whether each is identical to, a modified copy of, or absent from the catalog "
+        "(reads the config and the source, so --config / --source ... apply)",
+    )
+    installed.add_argument(
+        "--offline",
+        action="store_true",
+        help="with --unmanaged: do not read the source; show only names and places",
     )
 
     update = commands.add_parser("update-skills", help="update skills managed in this project")
@@ -182,6 +225,29 @@ def _add_managed_commands(commands) -> None:
         action="store_true",
         help="delete drifted managed directories, including unrecorded files",
     )
+
+    adopt = commands.add_parser(
+        "adopt",
+        help="record unmanaged skill directories that are identical to a catalog skill in the "
+        "manifest, without moving files (see `installed-skills --unmanaged`)",
+    )
+    _add_runtime_arguments(adopt, index_path=False)
+    _add_scope_arguments(adopt, global_option=True)
+    adopt.add_argument(
+        "skills",
+        nargs="*",
+        help="directory path (root-relative, or a path from the current directory) or "
+        "skill name of an unmanaged skill",
+    )
+    adopt.add_argument(
+        "--all", action="store_true", help="adopt every identical unmanaged skill in the scope"
+    )
+    adopt.add_argument(
+        "--target",
+        help=f"target to record when several place the skill in the same directory "
+        f"(`{DEFAULT_TARGET}` = no target)",
+    )
+    adopt.add_argument("--dry-run", action="store_true", help="show what would be adopted")
 
 
 def _command_list(args: argparse.Namespace, cwd: Path) -> int:
@@ -362,13 +428,9 @@ def _warn_about_global_duplicates(config, plan: Sequence[InstallPlan]) -> None:
         relative = f"{config.global_destination_for(item.target_name)}/{item.bundle.name}"
         relative = Path(relative).as_posix()
         key = relative.casefold()
-        if key in managed or key in reported:
+        if key in reported:
             continue
-        try:
-            found = (scope.root / relative / "SKILL.md").is_file()
-        except OSError:
-            found = False
-        if found:
+        if has_unmanaged_skill(scope.root, relative, managed):
             reported.add(key)
             print(
                 f"warning: {item.bundle.name} also exists user-wide, not managed by "
@@ -443,7 +505,53 @@ def _managed_entries(scope: InstallScope) -> list[dict]:
         return load_project_manifest(scope.root, state_dir=scope.state_dir)["entries"]
 
 
-def _command_installed(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> int:
+_UNMANAGED_ONLY = (
+    ("offline", "--offline"),
+    ("all_projects", "--all-projects"),
+    ("config", "--config"),
+    ("source", "--source"),
+    ("repo", "--repo"),
+    ("github_owner", "--github-owner"),
+    ("github_repository", "--github-repo"),
+    ("github_ref", "--github-ref"),
+)
+
+
+def check_installed_options(args: argparse.Namespace) -> None:
+    """Without --unmanaged, `installed-skills` reads only the manifest; refuse its options."""
+
+    if getattr(args, "unmanaged", False):
+        if args.check_lock:
+            raise ConfigError("--unmanaged and --check-lock cannot be used together")
+        return
+    used = [
+        flag for name, flag in _UNMANAGED_ONLY if getattr(args, name, None) not in (None, False)
+    ]
+    if used:
+        raise ConfigError(f"{', '.join(used)} can only be used with --unmanaged")
+
+
+def command_unmanaged_all_projects(args: argparse.Namespace, cwd: Path) -> int:
+    """`installed-skills --unmanaged --all-projects`: every ledger scope, one table."""
+
+    refuse_global_overrides(args)
+    scanner = _UnmanagedScanner(args, cwd)
+    reports = [scanner.fleet_item(item) for item in ledger_scopes()]
+    if not reports and not args.json:
+        print("(no recorded projects; run `skill-tools projects scan <dir>` to add them)")
+        return 0
+    return _print_unmanaged(args, reports, fleet=True)
+
+
+def _command_installed(
+    args: argparse.Namespace, cwd: Path, scope: InstallScope, *, sources=None
+) -> int:
+    check_installed_options(args)
+    if args.unmanaged:
+        scanner = _UnmanagedScanner(args, cwd)
+        label = "~ (global)" if scope.is_global else str(scope.root)
+        report = scanner.scope(scope, label)
+        return _print_unmanaged(args, [report], fleet=False)
     if args.check_lock:
         return check_lock(scope)
     entries = _managed_entries(scope)
@@ -835,3 +943,261 @@ def _unchanged(source, bundle: SkillBundle, root: Path, entry: dict) -> bool:
     except InstallError:
         return False
     return True
+
+
+# -- installed-skills --unmanaged ---------------------------------------------
+
+
+@dataclass
+class _UnmanagedReport:
+    label: str
+    kind: str
+    root: Path | None
+    status: str = SCOPE_OK
+    detail: str = ""
+    error_code: int = 0
+    source: str | None = None
+    skills: list[UnmanagedSkill] = field(default_factory=list)
+
+    def to_json(self) -> dict:
+        return {
+            "scope": self.kind,
+            "root": None if self.root is None else str(self.root),
+            "status": self.status,
+            "detail": self.detail or None,
+            "source": self.source,
+            "skills": [item.to_json() for item in self.skills],
+        }
+
+
+class _UnmanagedScanner:
+    """Finds and matches unmanaged skills; sources, policies and hashes are shared."""
+
+    def __init__(self, args: argparse.Namespace, cwd: Path) -> None:
+        self.args = args
+        self.cwd = cwd
+        self.sources = SourceCache()
+        self.policies: dict[str, object] = {}
+        self.hashes: dict[tuple[str, str], dict[str, str]] = {}
+
+    def scope(self, scope: InstallScope, label: str) -> _UnmanagedReport:
+        report = _UnmanagedReport(label, scope.kind, None if scope.is_global else scope.root)
+        entries = _managed_entries(scope)
+        config = _load_runtime_config(self.args, self.cwd, scope=scope)
+        found = find_unmanaged(
+            scope.root,
+            config,
+            entries,
+            global_scope=scope.is_global,
+            store_root=config.store.path,
+        )
+        records = policy = hashes = None
+        needs_source = any(item.name is not None for item in found)
+        if needs_source and not self.args.offline:
+            source = self.sources.source(config)
+            records = self.sources.catalog(config, "skills", discover_catalog)
+            key = SourceCache.key(config)
+            if key not in self.policies:
+                self.policies[key] = load_bundle_policy(source)
+            policy = self.policies[key]
+
+            def hashes(record, key=key, source=source):
+                cache_key = (key, record.canonical_id)
+                if cache_key not in self.hashes:
+                    self.hashes[cache_key] = bundle_file_hashes(source, record.bundle)
+                return self.hashes[cache_key]
+
+            report.source = _source_description(source)
+        report.skills = [classify(item, records, policy, hashes) for item in found]
+        return report
+
+    def fleet_item(self, item: FleetScope) -> _UnmanagedReport:
+        """One ledger scope; a failure becomes an ``error`` row instead of stopping the walk."""
+
+        kind = "global" if item.entry.root is None else "project"
+        if item.scope is None:
+            return _UnmanagedReport(item.label, kind, item.entry.root, status=item.status)
+        try:
+            return self.scope(item.scope, item.label)
+        except (SkillToolsError, OSError) as exc:
+            report = _UnmanagedReport(item.label, kind, item.entry.root, status="error")
+            report.detail = str(exc)
+            report.error_code = exit_code_for(exc)
+            return report
+
+
+def _print_unmanaged(
+    args: argparse.Namespace, reports: Sequence[_UnmanagedReport], *, fleet: bool
+) -> int:
+    if args.json:
+        print(json.dumps({"scopes": [r.to_json() for r in reports]}, ensure_ascii=False, indent=2))
+    else:
+        rows: list[list[str]] = []
+        for report in reports:
+            prefix = [report.label] if fleet else []
+            if report.status != SCOPE_OK:
+                rows.append([*prefix, "-", "-", report.status, "-", report.detail])
+                continue
+            for item in report.skills:
+                shown = (
+                    f"~/{item.found.install_path}"
+                    if report.kind == "global"
+                    else item.found.install_path
+                )
+                rows.append(
+                    [
+                        *prefix,
+                        shown,
+                        item.found.name or "-",
+                        item.status,
+                        ",".join(item.candidates) or "-",
+                        item.detail,
+                    ]
+                )
+        if not rows:
+            print("(no unmanaged skills)")
+        else:
+            header = ["install_path", "name", "status", "canonical_id", "detail"]
+            print("\t".join((["scope"] if fleet else []) + header))
+            for row in rows:
+                print("\t".join(row))
+        for source in dict.fromkeys(r.source for r in reports if r.source):
+            print(f"source: {source}", file=sys.stderr)
+        counts: dict[str, int] = {}
+        for report in reports:
+            for item in report.skills:
+                counts[item.status] = counts.get(item.status, 0) + 1
+        summary = ", ".join(f"{n} {state}" for state, n in sorted(counts.items()))
+        print(f"summary: {summary or 'no unmanaged skills'}", file=sys.stderr)
+    for report in reports:
+        if report.status == "error":
+            print(f"error: {report.label}: {report.detail}", file=sys.stderr)
+    return max((report.error_code for report in reports), default=0)
+
+
+# -- adopt --------------------------------------------------------------------
+
+
+def _select_found(
+    found: Sequence[FoundDirectory], tokens: Sequence[str], cwd: Path, scope: InstallScope
+) -> list[FoundDirectory]:
+    """Found directories named by a path (root-relative or from the CWD) or a skill name."""
+
+    selected: list[FoundDirectory] = []
+    for token in tokens:
+        paths = {
+            os.path.normcase(str(base / Path(token).expanduser())) for base in (scope.root, cwd)
+        }
+        paths = {os.path.normcase(str(Path(p).resolve())) for p in paths}
+        matches = [item for item in found if os.path.normcase(str(item.path)) in paths]
+        if not matches:
+            matches = [item for item in found if token in (item.name, item.path.name)]
+        if not matches:
+            raise InstallError(
+                f"no unmanaged skill matches {token!r} "
+                "(see `installed-skills --unmanaged`; managed skills are not adopted again)"
+            )
+        selected.extend(item for item in matches if item not in selected)
+    return selected
+
+
+def _adopt_problem(item: UnmanagedSkill) -> tuple[int, str]:
+    """Exit code and message for a directory `adopt` will not record."""
+
+    where = item.found.install_path
+    if item.status == UNKNOWN:
+        reason = item.detail or "not in the catalog"
+        return 2, f"{where}: not a catalog skill ({reason})"
+    if item.status == STORE_LINK:
+        return 4, (
+            f"{where}: a link into the skill store, not a copy; record it with "
+            f"`skill-tools install-skills --mode link --overwrite <skill>`"
+        )
+    ids = " / ".join(item.candidates) or "<skill>"
+    detail = f" ({item.detail})" if item.detail else ""
+    return 4, (
+        f"{where}: a modified copy of {ids}{detail}; replace it with "
+        f"`skill-tools install-skills --overwrite {item.candidates[0] if len(item.candidates) == 1 else '<canonical ID>'}`"
+    )
+
+
+def _command_adopt(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> int:
+    if args.all == bool(args.skills):
+        raise ConfigError("adopt needs skill paths/names or --all (not both)")
+    ensure_project_root_allowed(scope, "adopt")
+    root, state_dir = scope.root, scope.state_dir
+    with _project_install_lock(root, state_dir=state_dir):
+        recover_transaction(root, state_dir=state_dir)
+    config = _load_runtime_config(args, cwd, scope=scope)
+    ensure_outside_store(scope, config.store.path)
+    entries = _managed_entries(scope)
+    found = find_unmanaged(
+        root, config, entries, global_scope=scope.is_global, store_root=config.store.path
+    )
+    selected = list(found) if args.all else _select_found(found, args.skills, cwd, scope)
+    if not selected:
+        print("(no unmanaged skills)")
+        return 0
+    source = create_source(config)
+    records = discover_catalog(source)
+    by_id = {record.canonical_id: record for record in records}
+    policy = load_bundle_policy(source)
+    hashes: dict[str, dict[str, str]] = {}
+
+    def catalog_hashes(record):
+        if record.canonical_id not in hashes:
+            hashes[record.canonical_id] = bundle_file_hashes(source, record.bundle)
+        return hashes[record.canonical_id]
+
+    plans: list[AdoptPlan] = []
+    problems: list[tuple[int, str]] = []
+    for item in (classify(entry, records, policy, catalog_hashes) for entry in selected):
+        if item.status != IDENTICAL:
+            problems.append(_adopt_problem(item))
+            continue
+        record = by_id[item.canonical_id]
+        candidates = adopt_targets(root, config, record, item.found, global_scope=scope.is_global)
+        try:
+            target_name = choose_target(item.found, candidates, args.target)
+        except ConfigError as exc:
+            problems.append((2, str(exc)))
+            continue
+        plans.append(AdoptPlan(item.found, record, target_name, catalog_hashes(record)))
+    for plan in plans:
+        action = "would adopt" if args.dry_run else "adopt"
+        shown = scope.display(plan.found.path)
+        target = f"\t{plan.target_name}" if plan.target_name is not None else ""
+        print(
+            f"{action}\t{plan.record.canonical_id}\t{shown}{target}"
+            f"{_version_column(plan.record.bundle.version)}"
+        )
+    if problems:
+        label = "skip" if args.all else "error"
+        for _, message in problems:
+            print(f"{label}: {message}", file=sys.stderr)
+        if not args.all:
+            print("nothing was adopted", file=sys.stderr)
+            return max(code for code, _ in problems)
+    if not plans:
+        if args.all:
+            print("(no identical unmanaged skills to adopt)")
+        return 0
+    print(f"source: {_source_description(source)}", file=sys.stderr)
+    if args.dry_run:
+        return 0
+    execute_adopt(
+        root,
+        plans,
+        source.descriptor,
+        policy,
+        state_dir=state_dir,
+        relativize_source=not scope.is_global,
+    )
+    record_skill_changes(
+        scope,
+        (
+            SkillChange("adopt", plan.record.canonical_id, "copy", source.descriptor)
+            for plan in plans
+        ),
+    )
+    return 0

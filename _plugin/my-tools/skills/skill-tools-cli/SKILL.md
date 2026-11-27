@@ -14,7 +14,7 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・使い方FBの判断基準
-  version: 1.2.18
+  version: 1.2.19
 ---
 
 # skill-tools の使い方
@@ -139,6 +139,21 @@ skill-tools installed-skills --global
 - `remove-skills`はmanifest entryだけを対象にし、source・catalog・networkを必要としない。未管理directoryは検索・削除しない
 - `update-skills` / `remove-skills`はmanifestに記録したファイルのhash drift・欠落・symlinkがあれば既定で中止する（`.venv/`などmanifest外のファイルはdriftにせず、ディレクトリごと消える旨を`note:`で出す）。エラーの`(modified: ...; missing: ...)`に該当ファイルがすべて出るので、ユーザーの編集を残すべきか確かめてから`--force`を選ぶ。`--force`は対象managed directory内の変更を置換・削除し得るため、先に`--dry-run`で対象を確認する。symlinkやproject外pathの拒否はforceでも無効化しない
 - install-skills/update-skills/remove-skillsはjournalで中断を記録する。process termination時は次回managed操作でrollbackを試みるが、複数pathの完全な原子性や電断・storage障害時の復旧は保証しない
+
+### `installed-skills --unmanaged` / `adopt` — 手で置いたスキルを管理下に入れる
+
+```powershell
+skill-tools installed-skills --unmanaged
+skill-tools adopt alpha --dry-run
+skill-tools adopt alpha
+skill-tools adopt --all
+skill-tools installed-skills --unmanaged --global
+```
+
+- **「手で置いた・旧版で入れたスキルを`update-skills`の対象にしたい」「入っているのに`installed-skills`に出ない」ときは、まず`installed-skills --unmanaged`。** 配置先にあってmanifestに無いスキルを、カタログの同じスキルと`identical`（同一）/ `modified`（変更したコピー）/ `unknown`（カタログに無い）で出す。`--offline`はsourceを読まず名前と場所だけ。`--all-projects`で台帳の全スコープを1つの表で見られる
+- `identical`は`adopt <名前かパス>`（スコープ内すべてなら`adopt --all`）で、ファイルを動かさずmanifestへ記録する。以後は`install-skills`で入れたものと同じく`update-skills` / `remove-skills`の対象になる。入れ直しではないので台帳の`install`回数にも数えない
+- `modified`は`adopt`できない（終了コード`4`）。ユーザーの編集を捨ててよいか確かめてから、案内どおり`install-skills --overwrite <canonical ID>`で入れ直す。`unknown`は終了コード`2`で、skill-toolsでは管理できない
+- target は配置先から逆引きする。複数のtargetが同じ場所を指すと終了コード`2`で止まるので`--target <name>`（target無しなら`--target default`）を付ける。ホームの`~/.claude/skills`のスキルは`adopt --global`で取り込む（ホームをプロジェクトとしては扱わない）
 
 ### `sync-skills` — 設定に書いた一覧に揃える（clone 後のセットアップ）
 

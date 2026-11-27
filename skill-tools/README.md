@@ -66,6 +66,8 @@ skill-tools installed-skills
 skill-tools update-skills --dry-run
 skill-tools remove-skills alpha --dry-run
 skill-tools sync-skills --dry-run
+skill-tools installed-skills --unmanaged
+skill-tools adopt --all --dry-run
 skill-tools sync-skills --update
 skill-tools lock
 skill-tools sync-skills --locked

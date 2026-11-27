@@ -83,6 +83,7 @@ MUTATING_COMMANDS = {
     ("update-skills", None),
     ("remove-skills", None),
     ("sync-skills", None),
+    ("adopt", None),
     ("hooks", "install"),
     ("hooks", "update"),
     ("hooks", "remove"),

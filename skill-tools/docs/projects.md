@@ -7,12 +7,13 @@
 どちらも状態ディレクトリにあります。`SKILL_TOOLS_HOME`、無ければ Windows は `%LOCALAPPDATA%\skill-tools`、それ以外は `$XDG_STATE_HOME/skill-tools`（既定 `~/.local/state/skill-tools`）です。`global/`・`store/` と同じく、キャッシュ領域には置きません（キャッシュを消しても記録は残ります）。
 
 - `projects.json` — skill-tools が管理するスコープの一覧です。プロジェクトはルートの絶対パス、`--global` は `global` として 1 件ずつ持ち、最初と最後に確認した時刻だけを記録します。**何が入っているかは記録しません**。`projects list` が毎回各スコープの manifest を読みます（manifest が正本）。
-- `events.jsonl` — スキル・フックの `install` / `reinstall` / `update` / `remove` を 1 行 1 件の JSON で追記します。時刻・種別（`skill` / `hook`）・スキルの canonical ID かフック ID・スコープ（`project` / `global` / `store`）・プロジェクトのルート・方式（`copy` / `link`）・フックのエージェント・source（local は `local` とだけ、GitHub は `owner/repository`）を持ちます。ファイルの中身や local source のパスは記録しません。行は追記するだけで、`projects prune` / `forget` でも消しません。
+- `events.jsonl` — スキル・フックの `install` / `reinstall` / `update` / `remove`（スキルは `adopt` も）を 1 行 1 件の JSON で追記します。時刻・種別（`skill` / `hook`）・スキルの canonical ID かフック ID・スコープ（`project` / `global` / `store`）・プロジェクトのルート・方式（`copy` / `link`）・フックのエージェント・source（local は `local` とだけ、GitHub は `owner/repository`）を持ちます。ファイルの中身や local source のパスは記録しません。行は追記するだけで、`projects prune` / `forget` でも消しません。
 
 ## 自動で記録するもの
 
-- manifest を書き換える管理操作が成功したとき: `install-skills` / `update-skills` / `remove-skills` / `sync-skills`、`hooks install|update|remove|sync`、`store update`。プロジェクトのスコープも `--global` も記録します。
+- manifest を書き換える管理操作が成功したとき: `install-skills` / `update-skills` / `remove-skills` / `sync-skills` / `adopt`、`hooks install|update|remove|sync`、`store update`。プロジェクトのスコープも `--global` も記録します。
 - 同じスコープへの入れ直し（`install-skills --overwrite` で管理中のスキルを入れ直す）は `reinstall` で、`install` の回数には数えません。`update-skills` で中身が変わらなかった（`unchanged`）スキルは記録しません。
+- `adopt`（配置先に手で置いた・旧版で入れた、カタログと同一のスキルを manifest に記録する）は `adopt` で、新しく入れた操作ではないので `install` の回数には数えません。
 - `store update` はストアの操作として 1 件（スコープ `store`）だけ記録し、リンクしている各プロジェクトの `update` にはしません。
 - `installed-skills` / `hooks installed` も、成功すれば台帳の最終確認時刻を更新します（イベントは記録しません）。
 - 記録しないもの: `--dry-run`、失敗したコマンド、スキルが実際に呼ばれたか（呼び出しのトラッキングはしません）。
