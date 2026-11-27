@@ -14,7 +14,7 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・使い方FBの判断基準
-  version: 1.2.20
+  version: 1.2.21
 ---
 
 # skill-tools の使い方
@@ -40,7 +40,7 @@ meta:
 skill-tools config show
 ```
 
-出力は採用した設定ファイル、グローバル設定とCWD設定のパス、`source.type`、index path、`fb.path`、`self_skill`、fingerprint / 解決済み commit、この CLI 自身の場所（`package.pyproject` / `package.readme`）。APIキーの値は出ない。`source.*` はスキルカタログの取得元で、CLI 自身の位置ではない。`list-skills`・`build-index`は解決済みsourceをstderrへ`source: ...`で出すので、標準出力をパイプしてもsourceの確認はできる。
+出力は採用した設定ファイル、グローバル設定とCWD設定のパス、`source.type`、index path、`fb.path`、`self_skill`、fingerprint / 解決済み commit、この CLI 自身の場所（`package.pyproject` / `package.readme`）。APIキーの値は出ない。`source.*` はスキルカタログの取得元で、CLI 自身の位置ではない。**スキルが思った場所に入らないときは`skill-tools config explain <skill>`**（`--target t`・`--global`も可）。各targetの配置先と、決め手のキー・層（組み込み既定 / グローバル設定 / プロジェクト設定 / `--config`）、記録済みentryの場所（`managed at`。設定を変えても既存entryは動かない）を出す。`list-skills`・`build-index`は解決済みsourceをstderrへ`source: ...`で出すので、標準出力をパイプしてもsourceの確認はできる。
 
 ### 設定の層と、どれを触るか
 
@@ -114,7 +114,7 @@ skill-tools install-skills --global alpha --dry-run
 - **配置先の切り替え（スコープ）:** 別のプロジェクトへ入れるなら`--project-dir <path>`（CWDではなくそのプロジェクトの`skill-tools.yaml`を重ねる）。**全プロジェクト共通で使いたいスキルは`--global`**（ホーム配下、既定は`~/.claude/skills/`。どこから実行してもプロジェクトの`skill-tools.yaml`は読まない）。2つは同時に付けられない。プロジェクトへ入れるスキルが`--global`にも入っていると`warning: <name> is also installed user-wide`が、skill-tools管理外の同名コピー（手置き・旧版）がユーザー全体の配置先にあると`warning: <name> also exists user-wide, not managed by skill-tools`が出る（どちらも続行する）。エージェントが両方読むので、どちらか一方でよいかユーザーに確認する。管理外のコピーは`remove-skills --global`では消せないので、消すならユーザーに手で消してもらう。`installed-skills` / `update-skills` / `remove-skills`にも入れたときと同じスコープを付ける（グローバルの manifest は`SKILL_TOOLS_HOME/global`か`%LOCALAPPDATA%\skill-tools\global`等の別領域にある）
 - `--global`の配置先は`targets.<name>.global_destination` → `targets.<name>.destination` → トップレベル`global_destination` → `.claude/skills`の順で決まる。Antigravity（`~/.gemini/config/skills`）のようにプロジェクトとユーザーで相対パスが違うtargetだけ`global_destination`を書く。`skills.<id>.destination(s)`はプロジェクト専用で`--global`では使わない
 - **ホーム（またはその親）をプロジェクトのルートにした`install-skills` / `update-skills`は終了コード`2`で止まる。** ユーザーには`--global`を案内する。以前ホームで入れたものは、ホームで`remove-skills`してから`--global`で入れ直す（`installed-skills` / `remove-skills`はホームでも動く）
-- `--target name[,name...]`を指定すると、同じbundleを複数targetへ配置する。`targets.<name>.destination`がtargetの既定配置先で、`skills.<canonical-id>.destinations.<target>`がskill単位の上書き。target指定時の優先順位はskill target override → target既定 → legacy `skills.<id>.destination` → `.claude/skills`。`--target`未指定時はこれまでのdestination設定・既定値を維持する
+- `--target name[,name...]`を指定すると、同じbundleを複数targetへ配置する。`targets.<name>.destination`がtargetの既定配置先で、`skills.<canonical-id>.destinations.<target>`がskill単位の上書き。target指定時の優先順位は`skills.<id>.destinations.<t>` → `targets.<t>.destination` → `skills.<id>.destination` → `.claude/skills`。`--target`省略時は`skills.<id>.destination` → `.claude/skills`。`skills.<id>.destination`は旧形式ではなく「`--target`を省いたときのスキル個別の配置先」（非推奨ではない）。`--dry-run`の行末に決め手のキーが`(from targets.agents.destination)`の形で付く
 - **既存のskillディレクトリは`--overwrite`なしでは変更しない。** 上書きになる場合はまず`--dry-run`で配置先を確認し、ユーザーに上書き可否を確認してから`--overwrite`を付ける
 - `--dry-run`はコピーせず、target指定時には`would install<TAB>source path<TAB>canonical ID<TAB>target名<TAB>最終相対path`をtargetごとに表示する。target未指定時の既存出力は変わらない
 - 全bundle×targetをstagingしてから置換し、途中で失敗したら完了済みの置換をrollbackする。project単位lockでinstallを直列化し、lock内でもdestinationを再検証する。中途半端な状態を手で片付ける前提で組まない

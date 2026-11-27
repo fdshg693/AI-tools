@@ -52,7 +52,10 @@ install_mode: copy
 store:
   path: ~/.local/state/skill-tools/store
 
-# Optional destination overrides used by install-skills.
+# Optional per-skill destinations (project installs only; --global ignores them).
+#   destination:        where the skill goes when `--target` is omitted.
+#   destinations.<t>:   where the skill goes with `--target <t>` (t must be in `targets:`).
+# `skill-tools config explain <skill>` shows which key decides each destination.
 skills:
   skills/plugins/coding/skills/example/SKILL.md:
     destination: .claude/skills
@@ -73,8 +76,9 @@ targets:
     destination: .agents/skills
     global_destination: .gemini/config/skills
 
-# Per-target skill overrides above take priority over the target's default destination.
-# The legacy `destination` is still used when `--target` is omitted.
+# Resolution with --target <t>: skills.<id>.destinations.<t>, targets.<t>.destination,
+# skills.<id>.destination, then .claude/skills. Without --target:
+# skills.<id>.destination, then .claude/skills.
 
 # Home-relative destination for `install-skills --global` without --target
 # (default .claude/skills). Per-skill `skills:` overrides are not used with --global.

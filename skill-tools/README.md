@@ -59,6 +59,7 @@ index:
 
 ```powershell
 skill-tools config show
+skill-tools config explain alpha
 skill-tools list-skills
 skill-tools install-skills alpha
 skill-tools install-skills self

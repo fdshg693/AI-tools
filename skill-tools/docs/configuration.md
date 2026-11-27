@@ -42,12 +42,58 @@ skills:
       agents: .agents/custom-skills
 ```
 
-`targets.<name>.destination` is the default for that named target. A skill-specific
-`skills.<canonical-id>.destinations.<target>` overrides it; when `--target` is
-omitted, the legacy `skills.<canonical-id>.destination` and default
-`.claude/skills` behavior are unchanged. With a target selected, precedence is
-target-specific skill destination, target default, legacy skill destination,
-then `.claude/skills`.
+## 配置先の解決
+
+スキルの配置先（`<配置先>/<スキル名>`）は、次の順で最初に見つかったキーで決まります。キーの名前は `config explain` と `install-skills --dry-run` の表示と同じです。
+
+| 場面                          | 解決順（左が優先）                                                                                                            |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| プロジェクト・`--target t`    | `skills.<id>.destinations.<t>` → `targets.<t>.destination` → `skills.<id>.destination` → 組み込み既定 `.claude/skills`        |
+| プロジェクト・`--target` 省略 | `skills.<id>.destination` → 組み込み既定 `.claude/skills`                                                                     |
+| `--global`・`--target t`      | `targets.<t>.global_destination` → `targets.<t>.destination` → `global_destination` → 組み込み既定 `.claude/skills`（下の節） |
+| `--global`・`--target` 省略   | `global_destination` → 組み込み既定 `.claude/skills`                                                                          |
+
+- `targets.<t>.destination` は名前付き target の配置先です。`install-skills --target claude,agents` のように 1 つのスキルを複数の場所へ入れるときに使います。
+- `skills.<id>.destinations.<t>` は、そのスキルだけ `--target <t>` の配置先を変えます。`<t>` は `targets:` にある名前でなければなりません（無ければ `ConfigError`）。
+- `skills.<id>.destination` は、**`--target` を省いたときの**そのスキルの配置先です。`--target` 省略時にスキル個別の配置先を書く手段はこのキーだけなので、`destinations.<t>` の旧形式ではなく、別の場面のためのキーです（非推奨ではありません）。`--target` 省略で入れた entry は manifest の `target` が `null` になり、名前付き target で入れた entry とは別物として管理されます。
+- `skills.<id>.destination(s)` はプロジェクト専用で、`--global` では読みません。
+- どの層（組み込み既定・グローバル設定・プロジェクトの `skill-tools.yaml`、または単一ファイルの `--config`）に書いたキーも同じ規則で解決します。層のマージは後の層が優先です。
+
+### 解決の経緯を確かめる（`config explain`）
+
+```powershell
+skill-tools config explain alpha                 # --target 省略と、設定にある全 target
+skill-tools config explain --target agents alpha # 指定した target だけ
+skill-tools config explain --global alpha        # --global の配置先
+skill-tools config explain                       # スキル個別の設定が無いスキルと、設定があるスキル
+```
+
+各スキル・各 target について、配置先と「どの層のどのキーで決まったか」を出します。
+
+```text
+scope: project C:\src\proj
+layers (later wins):
+  built-in default
+  global config: C:\Users\me\AppData\Roaming\skill-tools\skill-tools.yaml
+  project config: C:\src\proj\skill-tools.yaml
+skill: plugins/one/skills/alpha/SKILL.md (alpha)
+  (no --target)	moved/alpha	from skills.plugins/one/skills/alpha/SKILL.md.destination in project config C:\src\proj\skill-tools.yaml
+    managed at .claude/skills/alpha (recorded install path; update-skills keeps it, a new install uses the path above)
+  agents	.agents/skills/alpha	from targets.agents.destination in global config C:\Users\me\AppData\Roaming\skill-tools\skill-tools.yaml
+```
+
+- `--config` / `SKILL_TOOLS_CONFIG` のときは層をマージしないので、`config file: <path> (single file; ...)` の 1 層だけを出します。`--global` では `project config: not read (--global)` と出し、設定にあるスキル個別のキーを `ignored with --global: ...` として列挙します。
+- `managed at` は manifest に記録済みの entry の場所です。`update-skills` は記録の場所を使うので、設定を変えても既存の entry は動きません。設定の配置先と違うときは括弧書きで差を示します。新しい場所へ移すには `remove-skills` してから `install-skills` します。
+- `install-skills --dry-run`（`sync-skills --dry-run` の install 行も）は、各行の末尾に決め手のキーを `(from targets.agents.destination)` のように添えます（層まで見るときは `config explain`）。実際の install の出力は変わりません。
+
+### 効かない組み合わせの警告
+
+設定を読むときに、正しい形だが配置先を決めることがない書き方を `warning:` で知らせます（終了コードは変わりません）。
+
+- プロジェクトの `skill-tools.yaml` の `global_destination` / `targets.<t>.global_destination`。`--global` はプロジェクトの設定を読まないので効きません。グローバル設定に書きます（`--config` の単一ファイルは `--global` でも読むので警告しません）。
+- `destination` も `destinations` も無い `skills.<id>`。
+
+## `--global` の配置先
 
 `--global` でユーザー全体の場所（ホーム配下）へ入れるときの配置先は、ホーム相対の別の解決順で決まります。
 

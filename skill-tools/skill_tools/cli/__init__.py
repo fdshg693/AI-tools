@@ -23,7 +23,12 @@ from ..models import (
     SourceError,
 )
 from ..runlog import SessionLog, timestamp
-from .config_cmd import _add_config_command, _command_config_init, _command_config_show
+from .config_cmd import (
+    _add_config_command,
+    _command_config_explain,
+    _command_config_init,
+    _command_config_show,
+)
 from .fb_cmd import execute_fb, fb_requested
 from ..projects.fleet import (
     FleetScope,
@@ -340,6 +345,10 @@ def run(
         return _command_self_update(args, working_directory)
     if args.command == "config" and getattr(args, "config_command", None) == "show":
         return _command_config_show(args, working_directory, resolve_scope(args, working_directory))
+    if args.command == "config" and getattr(args, "config_command", None) == "explain":
+        return _command_config_explain(
+            args, working_directory, resolve_scope(args, working_directory)
+        )
     if args.command == "config" and getattr(args, "config_command", None) == "init":
         return _command_config_init(args)
     raise SkillToolsError(f"unknown command: {args.command}")

@@ -87,6 +87,71 @@ class HooksConfig:
 
 
 @dataclass(frozen=True)
+class ConfigLayer:
+    """One merged config layer, kept so a resolved value can name where it came from.
+
+    ``name`` is ``built-in``, ``global``, ``project``, or ``config`` (a single
+    ``--config`` / ``SKILL_TOOLS_CONFIG`` file, which is not merged with the others).
+    """
+
+    name: str
+    path: Path | None
+    data: dict[str, Any]
+
+
+LAYER_LABELS = {
+    "built-in": "built-in default",
+    "global": "global config",
+    "project": "project config",
+    "config": "config file",
+}
+
+
+@dataclass(frozen=True)
+class DestinationResolution:
+    """Where a skill goes and which key of which layer decided it.
+
+    Returned by ``SkillToolsConfig.resolve_destination``, the one implementation
+    behind ``destination_for`` and ``global_destination_for``.
+    """
+
+    destination: str
+    key: str
+    """The deciding key, e.g. ``targets.agents.destination``; ``default`` for ``.claude/skills``."""
+    layer: str | None = None
+    """``built-in`` / ``global`` / ``project`` / ``config``; None when not loaded from files."""
+    layer_path: Path | None = None
+    ignored: tuple[str, ...] = ()
+    """Keys set for this skill that this scope does not read (per-skill keys with ``--global``)."""
+
+    @property
+    def key_label(self) -> str:
+        """The deciding key alone, as `install-skills --dry-run` shows it."""
+
+        return "built-in default" if self.key == "default" else self.key
+
+    @property
+    def origin(self) -> str:
+        """e.g. ``targets.agents.destination in project config C:/p/skill-tools.yaml``."""
+
+        if self.key == "default":
+            return f"built-in default ({DEFAULT_DESTINATION})"
+        if self.layer is None:
+            return self.key
+        label = LAYER_LABELS.get(self.layer, self.layer)
+        where = f" {self.layer_path}" if self.layer_path is not None else ""
+        return f"{self.key} in {label}{where}"
+
+
+def _has_nested(data: object, keys: tuple[str, ...]) -> bool:
+    for key in keys:
+        if not isinstance(data, dict) or key not in data:
+            return False
+        data = data[key]
+    return True
+
+
+@dataclass(frozen=True)
 class SkillToolsConfig:
     source: SourceConfig
     index: IndexConfig
@@ -113,14 +178,11 @@ class SkillToolsConfig:
     global_config_exists: bool = False
     warnings: tuple[str, ...] = ()
     """Problems that did not stop loading (e.g. a global-only key in a project file)."""
+    layers: tuple[ConfigLayer, ...] = ()
+    """The merged layers, lowest priority first (empty when built in code)."""
 
     def destination_for(self, canonical_id: str, target: str | None = None) -> str:
-        if target is None:
-            return self.destinations.get(canonical_id, DEFAULT_DESTINATION)
-        return self.target_destinations.get(canonical_id, {}).get(
-            target,
-            self.targets.get(target, self.destinations.get(canonical_id, DEFAULT_DESTINATION)),
-        )
+        return self.resolve_destination(canonical_id, target).destination
 
     def global_destination_for(self, target: str | None = None) -> str:
         """Home-relative skill destination for ``--global``.
@@ -130,12 +192,84 @@ class SkillToolsConfig:
         target's ``destination``, then the top-level ``global_destination``.
         """
 
-        if target is not None:
-            if target in self.target_global_destinations:
-                return self.target_global_destinations[target]
-            if target in self.targets:
-                return self.targets[target]
-        return self.global_destination
+        return self.resolve_destination(None, target, global_scope=True).destination
+
+    def layer_of(self, *keys: str) -> ConfigLayer | None:
+        """The highest-priority layer that sets the nested key (merging is last-wins)."""
+
+        for layer in reversed(self.layers):
+            if _has_nested(layer.data, keys):
+                return layer
+        return None
+
+    def _resolved(self, destination: str, *keys: str, ignored=()) -> DestinationResolution:
+        layer = self.layer_of(*keys)
+        return DestinationResolution(
+            destination=destination,
+            key=".".join(keys),
+            layer=layer.name if layer else None,
+            layer_path=layer.path if layer else None,
+            ignored=tuple(ignored),
+        )
+
+    def resolve_destination(
+        self,
+        canonical_id: str | None,
+        target: str | None = None,
+        *,
+        global_scope: bool = False,
+    ) -> DestinationResolution:
+        """The destination for one skill and target, and the key that decided it.
+
+        Project scope, ``--target`` omitted: ``skills.<id>.destination`` then
+        ``.claude/skills``. With a target: ``skills.<id>.destinations.<t>``,
+        ``targets.<t>.destination``, ``skills.<id>.destination``, ``.claude/skills``.
+        ``--global``: ``targets.<t>.global_destination``, ``targets.<t>.destination``,
+        then ``global_destination``; per-skill keys are not read (listed in ``ignored``).
+        """
+
+        if global_scope:
+            ignored: list[str] = []
+            if canonical_id is not None:
+                if canonical_id in self.destinations:
+                    ignored.append(f"skills.{canonical_id}.destination")
+                if self.target_destinations.get(canonical_id):
+                    ignored.append(f"skills.{canonical_id}.destinations")
+            if target is not None:
+                if target in self.target_global_destinations:
+                    return self._resolved(
+                        self.target_global_destinations[target],
+                        "targets",
+                        target,
+                        "global_destination",
+                        ignored=ignored,
+                    )
+                if target in self.targets:
+                    return self._resolved(
+                        self.targets[target], "targets", target, "destination", ignored=ignored
+                    )
+            if self.layer_of("global_destination") is not None or (
+                not self.layers and self.global_destination != DEFAULT_DESTINATION
+            ):
+                return self._resolved(
+                    self.global_destination, "global_destination", ignored=ignored
+                )
+            return DestinationResolution(
+                self.global_destination, "default", "built-in", ignored=tuple(ignored)
+            )
+        if canonical_id is not None and target is not None:
+            per_target = self.target_destinations.get(canonical_id, {})
+            if target in per_target:
+                return self._resolved(
+                    per_target[target], "skills", canonical_id, "destinations", target
+                )
+        if target is not None and target in self.targets:
+            return self._resolved(self.targets[target], "targets", target, "destination")
+        if canonical_id is not None and canonical_id in self.destinations:
+            return self._resolved(
+                self.destinations[canonical_id], "skills", canonical_id, "destination"
+            )
+        return DestinationResolution(DEFAULT_DESTINATION, "default", "built-in")
 
 
 def _cache_home() -> Path:
@@ -807,17 +941,13 @@ def load_config(
         selected = Path(config_path).expanduser().resolve()
         if not selected.is_file():
             raise ConfigError(f"configuration file does not exist: {selected}")
-        layer, warnings = _strip_global_only(_load_yaml(selected), selected)
-        data = _merge_config_data(embedded, _normalize_paths(layer, selected.parent))
-        return replace(_parse_config(data, selected), warnings=tuple(warnings))
+        return _load_single_file(embedded, selected)
 
     if os.environ.get("SKILL_TOOLS_CONFIG"):
         selected = Path(os.environ["SKILL_TOOLS_CONFIG"]).expanduser().resolve()
         if not selected.is_file():
             raise ConfigError(f"configuration file does not exist: {selected}")
-        layer, warnings = _strip_global_only(_load_yaml(selected), selected)
-        data = _merge_config_data(embedded, _normalize_paths(layer, selected.parent))
-        return replace(_parse_config(data, selected), warnings=tuple(warnings))
+        return _load_single_file(embedded, selected)
 
     global_path = user_config_path()
     cwd_path = None if search_dir is None else Path(search_dir).resolve() / "skill-tools.yaml"
@@ -826,24 +956,89 @@ def load_config(
 
     data = embedded
     warnings: list[str] = []
+    layers = [ConfigLayer("built-in", None, embedded)]
     if global_exists:
-        data = _merge_config_data(
-            data, _normalize_paths(_load_yaml(global_path), global_path.parent)
-        )
+        global_layer = _load_yaml(global_path)
+        layers.append(ConfigLayer("global", global_path, global_layer))
+        data = _merge_config_data(data, _normalize_paths(global_layer, global_path.parent))
     if cwd_exists:
         assert cwd_path is not None
         layer, warnings = _strip_global_only(_load_yaml(cwd_path), cwd_path)
+        layers.append(ConfigLayer("project", cwd_path, layer))
         data = _merge_config_data(data, _normalize_paths(layer, cwd_path.parent))
 
     selected = cwd_path if cwd_exists else global_path if global_exists else None
     config = _parse_config(data, selected)
+    warnings.extend(_ineffective_destination_warnings(layers))
     return replace(
         config,
         global_config_path=global_path,
         cwd_config_path=cwd_path,
         global_config_exists=global_exists,
         warnings=tuple(warnings),
+        layers=tuple(layers),
     )
+
+
+def _load_single_file(embedded: dict[str, Any], selected: Path) -> SkillToolsConfig:
+    """``--config`` / ``SKILL_TOOLS_CONFIG``: one file on top of the built-in defaults.
+
+    It is an escape hatch for CI and migration and is never merged with the
+    global or project config. It is read with ``--global`` too, so the
+    ``global_destination`` keys in it take effect.
+    """
+
+    layer, warnings = _strip_global_only(_load_yaml(selected), selected)
+    data = _merge_config_data(embedded, _normalize_paths(layer, selected.parent))
+    layers = (ConfigLayer("built-in", None, embedded), ConfigLayer("config", selected, layer))
+    warnings.extend(_ineffective_destination_warnings(layers))
+    return replace(_parse_config(data, selected), warnings=tuple(warnings), layers=layers)
+
+
+def _ineffective_destination_warnings(layers) -> list[str]:
+    """Destination keys that are valid but can never decide a destination.
+
+    - ``global_destination`` / ``targets.<t>.global_destination`` in a project
+      skill-tools.yaml: only ``--global`` reads them, and ``--global`` never
+      reads a project file.
+    - ``skills.<id>`` with neither ``destination`` nor ``destinations``.
+    """
+
+    warnings: list[str] = []
+    for layer in layers:
+        if layer.name == "built-in":
+            continue
+        data = layer.data
+        if layer.name == "project":
+            if "global_destination" in data:
+                warnings.append(
+                    f"{layer.path}: `global_destination` is read only with --global, which does "
+                    "not read a project skill-tools.yaml; it has no effect here "
+                    f"(put it in the global config {user_config_path()})"
+                )
+            targets = data.get("targets")
+            if isinstance(targets, dict):
+                for name, setting in targets.items():
+                    if isinstance(setting, dict) and "global_destination" in setting:
+                        warnings.append(
+                            f"{layer.path}: `targets.{name}.global_destination` is read only "
+                            "with --global, which does not read a project skill-tools.yaml; "
+                            "it has no effect here "
+                            f"(put it in the global config {user_config_path()})"
+                        )
+        skills = data.get("skills")
+        if isinstance(skills, dict):
+            for canonical_id, setting in skills.items():
+                if (
+                    isinstance(setting, dict)
+                    and not setting.get("destinations")
+                    and ("destination" not in setting)
+                ):
+                    warnings.append(
+                        f"{layer.path}: `skills.{canonical_id}` sets neither `destination` nor "
+                        "`destinations`; it has no effect"
+                    )
+    return warnings
 
 
 def create_source(config: SkillToolsConfig):

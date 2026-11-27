@@ -348,6 +348,12 @@ def _plan_install(
             store_path = entry_relative_path(source.descriptor, item.bundle)
             suffix = f"\t(link -> {store.root.joinpath(*store_path.split('/'))})"
         version = _version_column(item.bundle.version)
+        if dry_run:
+            # The key that decided the destination (`config explain` shows the layer too).
+            resolution = config.resolve_destination(
+                item.bundle.canonical_id, item.target_name, global_scope=scope.is_global
+            )
+            suffix += f"	(from {resolution.key_label})"
         if item.target_name is None:
             shown = scope.display(item.target) if scope.is_global else item.target
             print(f"{action}\t{path}\t{shown}{version}{suffix}")
