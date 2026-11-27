@@ -66,6 +66,8 @@ skill-tools installed-skills
 skill-tools update-skills --dry-run
 skill-tools remove-skills alpha --dry-run
 skill-tools sync-skills --dry-run
+skill-tools lock
+skill-tools sync-skills --locked
 skill-tools install-skills --global alpha
 skill-tools install-skills --mode link alpha
 skill-tools hooks list
@@ -90,6 +92,7 @@ skill-tools self-update
 - [docs/bundle-policy.md](docs/bundle-policy.md) — バンドルコピーの除外/包含ポリシー
 - [docs/index-and-search.md](docs/index-and-search.md) — インデックスの鮮度ゲート・埋め込みの再利用・検索
 - [docs/safety.md](docs/safety.md) — transaction・journal・manifest schema・終了コード・Run logs
+- [docs/lockfile.md](docs/lockfile.md) — コミットできる lockfile `skill-tools.lock`・`sync-skills --locked`・`installed-skills --check-lock`
 - [docs/projects.md](docs/projects.md) — プロジェクト台帳（どのプロジェクトに入れたか）・操作の記録・`projects` サブコマンド
 
 ## Development

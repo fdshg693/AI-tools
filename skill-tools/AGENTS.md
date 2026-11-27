@@ -14,3 +14,4 @@ README は入口だけで、詳細は `docs/` にある。transaction・journal�
 - `--mode link` とストア → [docs/link-mode-and-store.md](docs/link-mode-and-store.md)
 - バンドルコピーの除外/包含ポリシー → [docs/bundle-policy.md](docs/bundle-policy.md)
 - インデックスと検索 → [docs/index-and-search.md](docs/index-and-search.md)
+- lockfile（`skill-tools.lock`・`--locked`・`--check-lock`） → [docs/lockfile.md](docs/lockfile.md)

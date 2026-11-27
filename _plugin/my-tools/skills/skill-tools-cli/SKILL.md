@@ -14,7 +14,7 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・使い方FBの判断基準
-  version: 1.2.16
+  version: 1.2.17
 ---
 
 # skill-tools の使い方
@@ -135,6 +135,7 @@ skill-tools installed-skills --global
 
 - `installed-skills`はmanifestだけを読み、sourceやnetworkを参照しない
 - `update-skills`はmanifestを起点に同じsource identityのentryだけを扱う。GitHubは記録されたrefを再解決し、別repo/refへの暗黙切替は拒否する。catalogから消えたskillは削除せず警告する。sourceの中身が記録と同じentryは`unchanged`と出して書き換えない（`--dry-run`も同じ）ので、`update` / `would update`の行だけが実際に変わるもの
+- SKILL.mdに`meta.version`があるスキルは、install/update の行末に版の列が付く（`1.0.0 -> 1.1.0`、版を上げずに中身が変わったら`(content changed, version not bumped)`）。`installed-skills`のTSVは末尾が`version`列（無ければ`(none)`）。版は表示と記録だけで、更新の要否はhashで決まる
 - `remove-skills`はmanifest entryだけを対象にし、source・catalog・networkを必要としない。未管理directoryは検索・削除しない
 - `update-skills` / `remove-skills`はmanifestに記録したファイルのhash drift・欠落・symlinkがあれば既定で中止する（`.venv/`などmanifest外のファイルはdriftにせず、ディレクトリごと消える旨を`note:`で出す）。エラーの`(modified: ...; missing: ...)`に該当ファイルがすべて出るので、ユーザーの編集を残すべきか確かめてから`--force`を選ぶ。`--force`は対象managed directory内の変更を置換・削除し得るため、先に`--dry-run`で対象を確認する。symlinkやproject外pathの拒否はforceでも無効化しない
 - install-skills/update-skills/remove-skillsはjournalで中断を記録する。process termination時は次回managed操作でrollbackを試みるが、複数pathの完全な原子性や電断・storage障害時の復旧は保証しない
@@ -150,6 +151,7 @@ skill-tools sync-skills
 - リポジトリが`skill-tools.example.yaml`のようなサンプルに一覧を持っているなら、clone後は`cp skill-tools.example.yaml skill-tools.yaml && skill-tools sync-skills`で揃える。個別に`install-skills`を打ち直さない
 - 消すスキルにdriftがある・入れる先に未管理のディレクトリがある・一覧にカタログ外の選択子がある場合は、何も変えずに止まる（`--force` / `--overwrite`は`remove-skills` / `install-skills`と同じ意味）。`install_skills`が無い・空なら終了コード`2`
 - プロジェクトの一覧はグローバルの一覧を丸ごと置き換える（連結しない）。方式は`install_mode`、配置先は`--target`なしの`install-skills`と同じ
+- チームや別の PC で同じスキル構成（同じ版・同じ中身）にしたいときは、`skill-tools lock`（または設定`lockfile: true`で操作のたびに自動）で`skill-tools.lock`を書いてコミットし、clone 先では`skill-tools sync-skills --locked`で入れる。source の中身・`install_skills`・入っているスキルが lockfile と違えば、何も変えずに終了コード`4`で止まる（source を lockfile の commit へ巻き戻すことはしない）。入っている状態の確認だけなら`skill-tools installed-skills --check-lock`。詳細は`tools/skill-tools/docs/lockfile.md`
 
 ### `--mode link` / `store` — 共有ストアへのリンクで配る
 

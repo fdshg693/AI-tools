@@ -43,6 +43,8 @@ class SkillBundle:
     name: str
     directory: PurePosixPath
     files: tuple[PurePosixPath, ...]
+    # SKILL.md ``meta.version`` (display and records only; never compared by order).
+    version: str | None = None
 
 
 @dataclass(frozen=True)
@@ -68,6 +70,10 @@ class SkillRecord:
     @property
     def files(self) -> tuple[PurePosixPath, ...]:
         return self.bundle.files
+
+    @property
+    def version(self) -> str | None:
+        return self.bundle.version
 
 
 @dataclass(frozen=True)

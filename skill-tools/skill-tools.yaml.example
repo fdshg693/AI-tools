@@ -29,6 +29,11 @@ self_skill: tools/_plugin/my-tools/skills/skill-tools-cli/SKILL.md
 #   - self
 #   - skills/plugins/coding/skills/review/SKILL.md
 
+# Rewrite <project>/skill-tools.lock (committable: skills, versions, hashes; no
+# machine-specific paths) after every managed change. Default false; `skill-tools
+# lock` writes it once regardless. skill-tools 0.9.x and older stop on this key.
+# lockfile: true
+
 # How install-skills places a skill when --mode is omitted: copy (default) or link.
 # link copies the skill once into the store below and puts a junction (Windows)
 # or directory symlink in the project; updating the store updates every linked

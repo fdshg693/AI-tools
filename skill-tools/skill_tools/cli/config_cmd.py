@@ -86,6 +86,7 @@ def _command_config_show(args: argparse.Namespace, cwd: Path, scope: InstallScop
         print(f"fb.path: {Path(override).expanduser().resolve()} ({FB_DIR_ENV})")
     print(f"self_skill: {config.self_skill}")
     print(f"install_mode: {config.install_mode}")
+    print(f"lockfile: {str(config.lockfile).lower()}")
     print(f"store.path: {config.store.path}")
     recording, reason = projects_recording_enabled()
     print(f"projects.record: {'true' if recording else 'false'} ({reason})")

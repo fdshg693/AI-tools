@@ -17,6 +17,7 @@ from ..install.installer import (
     execute_install,
     execute_remove,
     load_project_manifest,
+    record_entry_versions,
     recover_transaction,
 )
 from ..install.manifest import (
@@ -27,7 +28,14 @@ from ..install.manifest import (
     verify_link_entry,
     verify_managed_entry,
 )
-from ..install.store import Referrer, Store, entry_relative_path, install_links
+from ..install.lockfile import check_sync_against_lock, load_lockfile, lockfile_path
+from ..install.store import (
+    Referrer,
+    Store,
+    entry_relative_path,
+    install_links,
+    link_entry_files,
+)
 from ..models import ConfigError, InstallError, SkillBundle
 from ..source import display_skill_path
 from ..install.scope import (
@@ -36,6 +44,7 @@ from ..install.scope import (
     ensure_outside_store,
     ensure_project_root_allowed,
 )
+from .lock_cmd import check_lock, ensure_project_scope
 from .recording import SkillChange, record_skill_changes
 from .arguments import (
     _manifest_source_label,
@@ -47,6 +56,23 @@ from .arguments import (
 )
 
 SELF_SELECTOR = "self"
+NO_VERSION = "(none)"
+
+
+def _version_column(version: str | None) -> str:
+    """A trailing TSV column with the skill's version; nothing when it has none."""
+
+    return f"\t{version}" if version is not None else ""
+
+
+def _version_change(old: str | None, new: str | None) -> str:
+    """The version column of a changed skill: ``old -> new``, or "not bumped"."""
+
+    if old is None and new is None:
+        return ""
+    if old == new:
+        return f"\t{new} (content changed, version not bumped)"
+    return f"\t{old or NO_VERSION} -> {new or NO_VERSION}"
 
 
 def _add_list_command(commands) -> None:
@@ -99,6 +125,11 @@ def _add_managed_commands(commands) -> None:
     )
     _add_scope_arguments(installed, global_option=True)
     installed.add_argument("--json", action="store_true", help="write managed entries as JSON")
+    installed.add_argument(
+        "--check-lock",
+        action="store_true",
+        help="compare the manifest with skill-tools.lock; list differences and exit 4 if any",
+    )
 
     update = commands.add_parser("update-skills", help="update skills managed in this project")
     _add_runtime_arguments(update)
@@ -126,6 +157,12 @@ def _add_managed_commands(commands) -> None:
         "--force",
         action="store_true",
         help="delete drifted managed directories of unlisted skills",
+    )
+    sync.add_argument(
+        "--locked",
+        action="store_true",
+        help="stop without changes (exit 4) unless skill-tools.lock matches install_skills, "
+        "the source's bundles, and the skills already installed",
     )
 
     remove = commands.add_parser(
@@ -215,14 +252,15 @@ def _plan_install(
         if mode == "link":
             store_path = entry_relative_path(source.descriptor, item.bundle)
             suffix = f"\t(link -> {store.root.joinpath(*store_path.split('/'))})"
+        version = _version_column(item.bundle.version)
         if item.target_name is None:
             shown = scope.display(item.target) if scope.is_global else item.target
-            print(f"{action}\t{path}\t{shown}{suffix}")
+            print(f"{action}\t{path}\t{shown}{version}{suffix}")
         else:
             relative_target = scope.display(item.target)
             print(
                 f"{action}\t{path}\t{item.bundle.canonical_id}"
-                f"\t{item.target_name}\t{relative_target}{suffix}"
+                f"\t{item.target_name}\t{relative_target}{version}{suffix}"
             )
     if not scope.is_global:
         _warn_about_global_duplicates(config, plan)
@@ -378,19 +416,22 @@ def _managed_entries(scope: InstallScope) -> list[dict]:
 
 
 def _command_installed(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> int:
+    if args.check_lock:
+        return check_lock(scope)
     entries = _managed_entries(scope)
     if args.json:
         print(json.dumps(entries, ensure_ascii=False, indent=2))
     elif not entries:
         print("(no managed skills)")
     else:
-        print("canonical_id\ttarget\tinstall_path\tsource\tmode")
+        print("canonical_id\ttarget\tinstall_path\tsource\tmode\tversion")
         for entry in entries:
             source = entry["source"]
             source_label = _manifest_source_label(source, scope.root)
             print(
                 f"{entry['canonicalId']}\t{entry['target'] or '(default)'}\t"
-                f"{entry['installPath']}\t{source_label}\t{entry['mode']}"
+                f"{entry['installPath']}\t{source_label}\t{entry['mode']}\t"
+                f"{entry.get('version') or NO_VERSION}"
             )
     return 0
 
@@ -471,6 +512,8 @@ def _command_sync(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> i
     """
 
     ensure_project_root_allowed(scope, "sync-skills")
+    if args.locked:
+        ensure_project_scope(scope, "sync-skills --locked")
     with _project_install_lock(scope.root, state_dir=scope.state_dir):
         recover_transaction(scope.root, state_dir=scope.state_dir)
     config = _load_runtime_config(args, cwd, scope=scope)
@@ -489,6 +532,8 @@ def _command_sync(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> i
     managed_ids = {entry["canonicalId"] for entry in managed}
     removals = [entry for entry in managed if entry["canonicalId"] not in wanted_ids]
     missing = [bundle for bundle in wanted if bundle.canonical_id not in managed_ids]
+    if args.locked:
+        _check_locked(scope, source, wanted, [e for e in managed if e["canonicalId"] in wanted_ids])
     if not removals and not missing:
         print("(no changes)")
         print(f"source: {_source_description(source)}", file=sys.stderr)
@@ -504,6 +549,22 @@ def _command_sync(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> i
             _apply_install(scope, config, source, plan, mode, args.overwrite)
     print(f"source: {_source_description(source)}", file=sys.stderr)
     return 0
+
+
+def _check_locked(scope: InstallScope, source, wanted, kept) -> None:
+    """`sync-skills --locked`: stop before any change unless skill-tools.lock agrees."""
+
+    locked = load_lockfile(lockfile_path(scope.root))
+    problems = check_sync_against_lock(
+        locked, source, wanted, kept, lambda entry: link_entry_files(scope.root, entry)
+    )
+    if problems:
+        for line in problems:
+            print(line)
+        raise InstallError(
+            f"{lockfile_path(scope.root)} does not match; nothing was changed "
+            "(`skill-tools lock` rewrites it from what is installed)"
+        )
 
 
 def _command_update(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> int:
@@ -537,7 +598,11 @@ def _command_update(args: argparse.Namespace, cwd: Path, scope: InstallScope) ->
     store = Store.from_config(config)
     link_bundles: dict[str, SkillBundle] = {}
     link_referrers: list[Referrer] = []
-    shown_links: list[tuple[dict, Path]] = []
+    shown_links: list[tuple[dict, Path, str | None]] = []
+    # Unchanged skills whose recorded version differs (recorded before versions
+    # existed): only the manifests are rewritten, never the files.
+    project_versions: dict[str, str | None] = {}
+    store_versions: dict[str, str | None] = {}
     store_entries = (
         {item.store_path.casefold(): item for item in store.list_entries()}
         if any(entry["mode"] == "link" for entry in matching)
@@ -565,18 +630,31 @@ def _command_update(args: argparse.Namespace, cwd: Path, scope: InstallScope) ->
             if store_entry is not None and _unchanged(
                 source, record.bundle, store.root, store_entry.entry
             ):
-                print(f"unchanged	{entry['canonicalId']}	{scope.display(link)}")
+                version = record.version
+                print(
+                    f"unchanged\t{entry['canonicalId']}\t{scope.display(link)}"
+                    f"{_version_column(version)}"
+                )
+                if store_entry.entry.get("version") != version:
+                    store_versions[store_entry.store_path] = version
+                if entry.get("version") != version:
+                    project_versions[entry["installPath"]] = version
                 continue
             # One refresh per store entry, however many links select it.
             link_bundles.setdefault(entry["store"].casefold(), record.bundle)
             link_referrers.append(
                 Referrer(root, entry["installPath"], entry["canonicalId"], entry["store"])
             )
-            shown_links.append((entry, link))
+            shown_links.append((entry, link, record.version))
             continue
         target = verify_entry(root, entry, force=args.force)
         if _unchanged(source, record.bundle, root, entry):
-            print(f"unchanged	{entry['canonicalId']}	{scope.display(target)}")
+            print(
+                f"unchanged\t{entry['canonicalId']}\t{scope.display(target)}"
+                f"{_version_column(record.version)}"
+            )
+            if entry.get("version") != record.version:
+                project_versions[entry["installPath"]] = record.version
             continue
         plan = InstallPlan(
             bundle=record.bundle,
@@ -587,15 +665,19 @@ def _command_update(args: argparse.Namespace, cwd: Path, scope: InstallScope) ->
         plans.append(plan)
         copied.append(entry)
         suffix = " (force: modified managed files will be replaced)" if args.force else ""
-        print(f"{action}	{entry['canonicalId']}	{scope.display(target)}{suffix}")
+        print(
+            f"{action}\t{entry['canonicalId']}\t{scope.display(target)}"
+            f"{_version_change(entry.get('version'), record.version)}{suffix}"
+        )
         _print_unmanaged_notice(target, entry, "deleted with the old directory")
-    for entry, link in shown_links:
+    for entry, link, version in shown_links:
         store_entry = store_entries.get(entry["store"].casefold())
         shared = len(store_entry.referrers) if store_entry is not None else 0
         suffix = " (force: store entry contents may be replaced)" if args.force else ""
         print(
-            f"{action}	{entry['canonicalId']}	{scope.display(link)}"
-            f"	(shared: store entry {entry['store']} has {shared} link(s)){suffix}"
+            f"{action}\t{entry['canonicalId']}\t{scope.display(link)}"
+            f"{_version_change(entry.get('version'), version)}"
+            f"\t(shared: store entry {entry['store']} has {shared} link(s)){suffix}"
         )
     if plans and not args.dry_run:
         execute_install(
@@ -618,6 +700,14 @@ def _command_update(args: argparse.Namespace, cwd: Path, scope: InstallScope) ->
             refresh=True,
             force=args.force,
         )
+        # The links now point at the refreshed contents: record their version too.
+        project_versions.update(
+            {entry["installPath"]: version for entry, _, version in shown_links}
+        )
+    if not args.dry_run and store_versions:
+        record_entry_versions(store.root, store_versions, state_dir=store.state_dir)
+    if not args.dry_run and project_versions:
+        record_entry_versions(root, project_versions, state_dir=scope.state_dir)
     if not args.dry_run:
         # A changed link entry is this project's update too; the store refresh itself
         # is not recorded as a store event (that would count the same change twice).
@@ -625,7 +715,7 @@ def _command_update(args: argparse.Namespace, cwd: Path, scope: InstallScope) ->
             scope,
             (
                 SkillChange("update", entry["canonicalId"], entry["mode"], source.descriptor)
-                for entry in [*copied, *(entry for entry, _ in shown_links)]
+                for entry in [*copied, *(entry for entry, _, _ in shown_links)]
             ),
         )
     return 0

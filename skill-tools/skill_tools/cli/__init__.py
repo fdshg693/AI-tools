@@ -33,6 +33,7 @@ from .hooks import (
     _command_hooks_sync,
     _command_hooks_update,
 )
+from .lock_cmd import _add_lock_command, _command_lock, auto_write_lockfile
 from .recording import touch_scope
 from .index_cmd import (
     _add_build_index_command,
@@ -87,6 +88,7 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "update-skills",
             "sync-skills",
             "remove-skills",
+            "lock",
             "store",
             "workflow",
         ),
@@ -145,6 +147,7 @@ def build_parser(*, prog: str = "skill-tools") -> argparse.ArgumentParser:
     _add_list_command(commands)
     _add_install_command(commands)
     _add_managed_commands(commands)
+    _add_lock_command(commands)
     _add_list_tools_command(commands)
     _add_install_tools_command(commands)
     _add_workflow_command(commands)
@@ -156,6 +159,14 @@ def build_parser(*, prog: str = "skill-tools") -> argparse.ArgumentParser:
     _add_config_command(commands)
     _add_self_update_command(commands)
     return parser
+
+
+def _after_scoped_command(args: argparse.Namespace, cwd: Path, scope, code: int) -> None:
+    """Ledger touch and, with `lockfile: true`, the skill-tools.lock rewrite."""
+
+    if code == 0:
+        auto_write_lockfile(args, cwd, scope)
+    _touch_scope(args, scope, code)
 
 
 def _touch_scope(args: argparse.Namespace, scope, code: int) -> None:
@@ -184,11 +195,12 @@ def run(
         "update-skills": _command_update,
         "remove-skills": _command_remove,
         "sync-skills": _command_sync,
+        "lock": _command_lock,
     }
     if args.command in scoped_skill_commands:
         scope = resolve_scope(args, working_directory)
         code = scoped_skill_commands[args.command](args, working_directory, scope)
-        _touch_scope(args, scope, code)
+        _after_scoped_command(args, working_directory, scope, code)
         return code
     if args.command == "list-tools":
         return _command_list_tools(args, working_directory)
@@ -210,7 +222,7 @@ def run(
         if handler is not None:
             scope = resolve_scope(args, working_directory)
             code = handler(args, working_directory, scope)
-            _touch_scope(args, scope, code)
+            _after_scoped_command(args, working_directory, scope, code)
             return code
     if args.command == "store":
         return STORE_COMMANDS[args.store_command](args, working_directory)
