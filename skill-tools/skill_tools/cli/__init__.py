@@ -75,9 +75,54 @@ def maybe_print_version(argv: Sequence[str] | None, command_name: str) -> bool:
     return False
 
 
+COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "skills",
+        (
+            "list-skills",
+            "install-skills",
+            "installed-skills",
+            "update-skills",
+            "sync-skills",
+            "remove-skills",
+            "store",
+            "workflow",
+        ),
+    ),
+    ("hooks", ("hooks",)),
+    ("tools", ("list-tools", "install-tools")),
+    ("search", ("search", "build-index")),
+    ("status & config", ("config", "self-update")),
+)
+"""Display groups for `skill-tools --help`. A new subcommand goes into one of these;
+any subcommand left out is still listed, after the groups."""
+
+
+class _GroupedCommandsHelpFormatter(argparse.HelpFormatter):
+    """List the top-level subcommands under COMMAND_GROUPS headings (display only)."""
+
+    def _iter_indented_subactions(self, action: argparse.Action):
+        if not isinstance(action, argparse._SubParsersAction):
+            yield from super()._iter_indented_subactions(action)
+            return
+        remaining = {sub.dest: sub for sub in action._get_subactions()}
+        self._indent()
+        for title, names in COMMAND_GROUPS:
+            members = [remaining.pop(name) for name in names if name in remaining]
+            if not members:
+                continue
+            yield argparse.Action(option_strings=[], dest=title, metavar=f"{title}:")
+            self._indent()
+            yield from members
+            self._dedent()
+        yield from remaining.values()
+        self._dedent()
+
+
 def build_parser(*, prog: str = "skill-tools") -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=prog,
+        formatter_class=_GroupedCommandsHelpFormatter,
         description=(
             "List, install, update, and remove Agent Skills registered in ai-tools.yaml "
             "(list-skills / install-skills / ...; `install-skills self` installs the "
@@ -94,7 +139,7 @@ def build_parser(*, prog: str = "skill-tools") -> argparse.ArgumentParser:
             "list-skills."
         ),
     )
-    commands = parser.add_subparsers(dest="command", required=True)
+    commands = parser.add_subparsers(dest="command", required=True, metavar="<command>")
     _add_list_command(commands)
     _add_install_command(commands)
     _add_managed_commands(commands)

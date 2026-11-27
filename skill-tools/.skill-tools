@@ -1,7 +1,7 @@
 # skill-tools の install がスキルバンドルへコピーするときの include 上書き。
 # tools/skill-tools/.gitignore の除外パターンと組み込み既定除外を打ち消して、
 # ここに挙げたパターンだけをバンドルへ復帰させる。判定順序・適用範囲は
-# tools/skill-tools/README.md の「バンドルコピーの除外/包含ポリシー」を参照。
+# tools/skill-tools/docs/bundle-policy.md を参照。
 #
 # uv.lock: スキルに同梱した CLI を `uv run --project` で揃えるスキル
 # (skills/plugins/web-lookup/skills/web-lookup 等) が、依存を固定して

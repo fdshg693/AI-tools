@@ -48,7 +48,7 @@ Claudeが会話の中からすぐ使えるようにするためのコンパニ�
 ## 情報源と保守
 
 - CLI仕様（サブコマンド・オプション・出力形式・終了コード・設定形式）の一次情報は
-  `tools/skill-tools/README.md`と`tools/skill-tools/skill_tools/cli/`
+  `tools/skill-tools/docs/`（入口は`tools/skill-tools/README.md`）と`tools/skill-tools/skill_tools/cli/`
 - SKILL.mdはClaudeが実行時に外部ファイルへジャンプしなくて済むよう、要点を意図的に複製している。
   CLIのオプション名・出力形式・終了コードを変えたらSKILL.mdも合わせて更新し、
   `meta.version`をバンプする（[skill-md-commits](../../../../../maintenance/docs/skill-md-commits.md)）
@@ -64,7 +64,7 @@ Claudeが会話の中からすぐ使えるようにするためのコンパニ�
 FB導線はこのスキルだけが持つ。
 
 いつ残すか・自動改稿しないこと・種別が曖昧なときの`--fb-kind`はSKILL.mdの判断。
-フラグ・保存レイアウト・終了コードの正本は`tools/skill-tools/README.md`と
+フラグ・保存レイアウト・終了コードの正本は`tools/skill-tools/docs/commands.md`・`docs/safety.md`と
 [tool-companion-skills](../../../../../maintenance/docs/tool-companion-skills.md)。
 
 ## 関連スキル

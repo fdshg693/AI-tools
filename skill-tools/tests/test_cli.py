@@ -562,6 +562,27 @@ def test_help_mentions_fb(capsys: pytest.CaptureFixture[str]) -> None:
     assert "--fb" in capsys.readouterr().out
 
 
+def test_help_lists_subcommands_under_groups(capsys: pytest.CaptureFixture[str]) -> None:
+    from skill_tools.cli import COMMAND_GROUPS, build_parser
+
+    assert main(["--help"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    stripped = [line.strip() for line in lines]
+    titles = [f"{title}:" for title, _ in COMMAND_GROUPS]
+    positions = [stripped.index(title) for title in titles]
+    assert positions == sorted(positions)
+    for (title, names), start, end in zip(
+        COMMAND_GROUPS, positions, positions[1:] + [len(lines)], strict=True
+    ):
+        section = [line.split()[0] for line in stripped[start + 1 : end] if line]
+        for name in names:
+            assert name in section, (title, name)
+
+    commands = next(action for action in build_parser()._actions if action.dest == "command")
+    grouped = {name for _, names in COMMAND_GROUPS for name in names}
+    assert set(commands.choices) == grouped
+
+
 def test_config_show_prints_fb_path_and_env_override(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

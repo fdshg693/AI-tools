@@ -1,0 +1,90 @@
+# 設定
+
+[README](../README.md) に戻る。設定の層・source・index・targets・global 配置先。フックの設定は [hooks.md](hooks.md)、`--mode link` とストアは [link-mode-and-store.md](link-mode-and-store.md)。
+
+通常の設定は次の順でマージされます（後の層が優先されます）。
+
+1. 組み込み既定値（GitHub `fdshg693/ai@main` と OS のキャッシュ領域）
+2. グローバル設定（`%APPDATA%/skill-tools/skill-tools.yaml` または XDG 設定ディレクトリ）
+3. プロジェクトの `skill-tools.yaml`（プロジェクト固有の上書き）。`--project-dir` を指定したときはそのディレクトリの、指定しないときは実行 CWD の `skill-tools.yaml` を読みます。どちらも無ければ読みません。`--project-dir` 指定時に CWD の yaml へ戻ることはありません（指定先を開いたときの設定と、入れた内容がずれないようにするため）
+
+`--global` を指定したときは 1 と 2 だけを使い、プロジェクトの `skill-tools.yaml` は CWD のものも含めて読みません（どこから実行しても同じ結果にするため）。
+
+`--config` と `SKILL_TOOLS_CONFIG` は明示的な単一設定ファイルとして扱い、上記のグローバル/プロジェクトのマージを行いません。`--project-dir` と併用したときも指定先の `skill-tools.yaml` は読まず、`config show` が `config.project: ... (not read: explicit config file)` と出します。プロジェクトの設定が無い場合はグローバル設定を使います。グローバル設定が削除されていても、埋め込み既定値で動作しますが、`config show` が警告を表示します。
+
+CWD は「プロジェクトのルート（既定は CWD、`--project-dir` で変更）」の既定値としてだけ使い、カタログのリポジトリ位置の推測には使いません。source と index は設定に書いた値を解決します。
+
+```yaml
+source:
+  type: local
+  path: C:/src/ai
+
+index:
+  path: ~/.cache/skill-tools/skill-index.json
+
+# Feedback directory. Omit to use the checkout's fb/ or the OS cache.
+fb:
+  path: ~/.cache/skill-tools/fb
+
+# Canonical ID that `install-skills self` expands to (the default is shown).
+self_skill: tools/_plugin/my-tools/skills/skill-tools-cli/SKILL.md
+
+# Optional named install targets. Select one or more with `install-skills --target`.
+targets:
+  claude:
+    destination: .claude/skills
+  agents:
+    destination: .agents/skills
+skills:
+  skills/plugins/coding/skills/testing/SKILL.md:
+    destination: .agents/skills
+    destinations:
+      agents: .agents/custom-skills
+```
+
+`targets.<name>.destination` is the default for that named target. A skill-specific
+`skills.<canonical-id>.destinations.<target>` overrides it; when `--target` is
+omitted, the legacy `skills.<canonical-id>.destination` and default
+`.claude/skills` behavior are unchanged. With a target selected, precedence is
+target-specific skill destination, target default, legacy skill destination,
+then `.claude/skills`.
+
+`--global` でユーザー全体の場所（ホーム配下）へ入れるときの配置先は、ホーム相対の別の解決順で決まります。
+
+```yaml
+# --target を省略した --global の配置先（既定 .claude/skills）
+global_destination: .claude/skills
+targets:
+  claude:
+    destination: .claude/skills # global_destination が無ければ --global でもこの値
+  antigravity:
+    destination: .agents/skills
+    global_destination: .gemini/config/skills # プロジェクトとユーザーで相対パスが違う target だけ書く
+```
+
+解決順は `targets.<name>.global_destination` → `targets.<name>.destination` → トップレベル `global_destination` → `.claude/skills` です（`--target` 省略時はトップレベル `global_destination` → `.claude/skills`）。`skills.<canonical-id>.destination(s)` はプロジェクト専用の上書きで、`--global` では使いません。値は `destination` と同じく安全な相対パスだけを受け付けます。`CLAUDE_CONFIG_DIR` などエージェント側の環境変数は見ないので、場所を変えている場合は `global_destination` を書きます。
+
+`--global` の manifest・journal はホームの `.skill-tools/` ではなく、`SKILL_TOOLS_HOME/global`、無ければ Windows は `%LOCALAPPDATA%\skill-tools\global`、それ以外は `$XDG_STATE_HOME/skill-tools/global`（既定 `~/.local/state/skill-tools/global`）に置きます。index と違いキャッシュ領域ではないので、キャッシュを消してもグローバルに入れたスキルの管理情報は残ります。`config show --global` が `scope.state_dir` に場所を出します。
+
+`self_skill` は `install-skills self` の展開先で、空でないリポジトリ相対パスです（絶対パスと `..` は不可）。`skills:` の中には置きません（`skills:` のキーは配置先上書き用の canonical ID だからです）。設定ロード時にファイルの存在は確認せず、実在は install 時にカタログから探します。見つからなければ `skill not found` で終了コード `2` になります。`config show` は解決済みの値を `self_skill:` に出し、`config init` が書くファイルにも既定値を明記します。
+
+`sync-skills` が揃える「入れたいスキル」の一覧はトップレベルの `install_skills:` に書きます。要素は `install-skills` と同じ選択子（canonical ID・一意なスキル名・`self`）です。`skills:` の下に置かないのは、`skills:` のキーが配置先上書き用の canonical ID だからです。グローバルとプロジェクトの両方に書いたときは、`hooks.install.<agent>`（[hooks.md](hooks.md)）と同じくプロジェクトの一覧がグローバルの一覧を丸ごと置き換えます（連結しません）。
+
+```yaml
+install_skills:
+  - self
+  - skills/plugins/coding/skills/review/SKILL.md
+  - gh-pr
+```
+
+`source.type` は `local` または `github` だけです。`config init` が作成するグローバル設定では、source と index の既定値も省略せずに記載します。インデックスの既定保存先は Windows では `%LOCALAPPDATA%\skill-tools\skill-index.json`、XDG では `$XDG_CACHE_HOME/skill-tools/skill-index.json`、それ以外は `~/.cache/skill-tools/skill-index.json` です。`SKILL_TOOLS_HOME` または `index.path` で上書きできます。
+
+使い方のフィードバック（`--fb`）の保存先は `fb.path` です。checkout または editable install（隣に `pyproject.toml` がある）では `<skill-tools プロジェクト>/fb`、wheel などで `pyproject.toml` が同梱されないときは OS キャッシュ領域の `skill-tools/fb`（`SKILL_TOOLS_HOME` を含む）が既定です。優先順は環境変数 `SKILL_TOOLS_FB_DIR`、設定の `fb.path`、既定値です。設定ファイル内の相対パスは、その設定ファイルのあるディレクトリ基準で解決します（`index.path` と同じ）。実行ログの `logs/` とは別のディレクトリです。
+
+`source.type: local` のファイル一覧は `git ls-files --cached --others --exclude-standard` で取得します。チェックアウト済みのサブモジュールは、その中でも同じ `git ls-files` を実行し、サブモジュールのパスの下のファイルとして数えます（未初期化のサブモジュールの中身は見えません。アンブレラでは `just sub-init` を先に実行します）。対象が git 管理下でない（`.git` が無い、git が使えない等）場合はディレクトリ走査へフォールバックし、その際は `.git` / `.venv` / `venv` / `node_modules` / `__pycache__` / `.mypy_cache` / `.pytest_cache` / `.ruff_cache` / `.tox` / `.codegraph` / `.pnpm-store` / `.turbo` / `.next` / `.astro` を除外します。フォールバックは gitignore を解釈しないため、fingerprint 計算（`build-index` など）が git 管理下より遅くなります。`config show` は fingerprint を再計算しません。
+
+## `repo-tools.yaml` の `description` locator
+
+source の `repo-tools.yaml` の各エントリは、`description` にそのツールの概要の取得元を `<repo相対path>[#<dotted key>]` の1文字列で書けます（例: `tools/llm/aim/pyproject.toml#project.description`）。path は `repo-tools.yaml` からの相対で、`install` と同じ基準です。形式は拡張子で決まり、`.toml` / `.json` / `.yaml` / `.yml` は `#key` が必須でその値を、それ以外はプレーンテキストとして最初の見出し行（先頭の YAML frontmatter は読み飛ばす）を概要にします。`#key` はドット区切りでテーブルや配列を辿れます。locator 未指定のエントリは概要を空で表示し、ファイル・key・型が壊れているときは `list-tools` がエラーで止まります。
+
+設定例は [skill-tools.yaml.example](../skill-tools.yaml.example) を参照してください。

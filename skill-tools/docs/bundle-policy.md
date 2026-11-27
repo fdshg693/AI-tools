@@ -1,0 +1,19 @@
+# バンドルコピーの除外/包含ポリシー
+
+[README](../README.md) に戻る。
+
+`install-skills` が skill をコピーするときは、[configuration.md](configuration.md) のファイル一覧（`git ls-files` / git 無し時のディレクトリ走査）に加えて、次の順で**一方向に**判定します。適用範囲は全スキル共通で、プラグインやスキル単位の設定はありません。
+
+1. **組み込みの既定除外** — `.git/` / `.venv/` / `venv/` / `node_modules/` / `__pycache__/` / `.mypy_cache/` / `.pytest_cache/` / `.ruff_cache/` / `.tox/` / `.codegraph/` / `.pnpm-store/` / `.turbo/` / `.next/` / `.astro/` と `.env`（大文字小文字を問わない）
+2. **source の `tools/skill-tools/.gitignore`** — gitignore 構文（`**`・`!` 否定・末尾 `/` のディレクトリ指定）をそのまま評価
+3. **source の `tools/skill-tools/.skill-tools` の `include:`** — 上書きの最終段。既定除外や `.gitignore` で外れたファイルを復帰させる
+
+GitHub source にも 1〜3 の判定を適用しますが、include による**追加取得**（後述）はローカルだけです。
+
+`.skill-tools` の出荷時の `include:` は `uv.lock` のみです。スキルに同梱した CLI を `uv run --project` で揃えるスキル（`skills/plugins/web-lookup/skills/web-lookup` 等）が、依存を固定するために commit している lockfile を残すためで、`tools/skill-tools/.gitignore` の `uv.lock` 除外を打ち消します。
+
+**`.env` は既定で除外したまま**です。スキルの `.env` をコピーさせたい場合だけ、利用者が `.skill-tools` の `include:` に明示的に追加します（登録例は同ファイルにコメントで記載）。指定すると秘密情報がコピーされる点を理解した上で使ってください。
+
+`include:` に指定したファイルが git 管理外（`.env` など）の場合、ローカル source ではディスクを直接走査して救済します。この走査は既定除外ディレクトリ（`.venv/` 等）を枝刈りするため、その中までは復帰できません。GitHub source は commit 済みファイルしか取得できないため、include はツリー上のファイルにだけ効きます。
+
+ポリシーファイルは source の `tools/skill-tools/` 直下から読みます。別リポジトリなどでこの2ファイルが無い場合は既定除外だけで動作します。一方、ファイルが存在するのに読めない（ネットワーク・レート制限）・YAML が壊れている・未知のキーがある場合はエラーで停止します（不在と取得失敗を区別するため）。

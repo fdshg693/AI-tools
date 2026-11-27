@@ -1,0 +1,138 @@
+# コマンド
+
+[README](../README.md) に戻る。コマンドごとの詳細な挙動。`skill-tools --help` と同じ「スキル」「フック」「ツール」「検索」「状態・設定」のまとまりで並べている。
+
+## 例
+
+```powershell
+skill-tools config init
+skill-tools config show --config C:\src\ai\tools\skill-tools\skill-tools.yaml.example
+skill-tools --fb alpha --fb-text "検索結果の並びが期待と違った"
+skill-tools --fb tools/llm/aim --fb-kind tool --fb-text "install の説明が足りない"
+Get-Content feedback.txt | skill-tools --fb sample-flow --fb-kind workflow
+skill-tools list-skills --source local --repo C:\src\ai
+skill-tools workflow list
+skill-tools workflow show microsoft-official-research
+skill-tools install-skills --source local --repo C:\src\ai alpha
+skill-tools install-skills --target claude,agents alpha
+skill-tools install-skills self
+skill-tools installed-skills --json
+skill-tools install-skills --project-dir C:\src\other-project alpha
+skill-tools installed-skills --project-dir C:\src\other-project
+skill-tools install-skills --global --dry-run alpha
+skill-tools install-skills --global alpha
+skill-tools installed-skills --global
+skill-tools update-skills --global
+skill-tools remove-skills --global alpha
+skill-tools config show --global
+skill-tools install-skills --mode link --dry-run alpha
+skill-tools install-skills --mode link alpha
+skill-tools store list
+skill-tools store update --dry-run
+skill-tools store gc --dry-run
+skill-tools update-skills alpha --dry-run
+skill-tools remove-skills alpha --dry-run
+skill-tools sync-skills --dry-run
+skill-tools sync-skills
+skill-tools install-skills --source github --dry-run alpha
+skill-tools list-tools
+skill-tools list-tools --json
+skill-tools install-tools --dry-run
+skill-tools install-tools aim tav
+skill-tools hooks list
+skill-tools hooks list --agent codex --json
+skill-tools hooks list --all
+skill-tools hooks install --agent claude,codex nested_agents_md agent_sessions --dry-run
+skill-tools hooks install --agent claude nested_agents_md
+skill-tools hooks installed
+skill-tools hooks install --project-dir ..\other-project --agent claude nested_agents_md
+skill-tools hooks install --global --agent claude,codex nested_agents_md --dry-run
+skill-tools hooks installed --global
+skill-tools hooks update --dry-run
+skill-tools hooks remove nested_agents_md --agent codex
+skill-tools hooks sync --dry-run
+skill-tools self-update --dry-run
+skill-tools self-update
+skill-tools build-index --source local --repo C:\src\ai
+skill-tools build-index --force
+skill-tools search --query "ローカルでベクトル検索したい"
+skill-tools search --query "ローカルでベクトル検索したい" --top 5 --json
+```
+
+通常利用では `--source` を毎回付けず、`skill-tools.yaml` に source を書いてください。`--source` / `--repo` / `--github-*` / `--index-path` は CI と移行用の override です。
+
+## 共通オプション
+
+- `--project-dir <path>` は `install-skills` / `installed-skills` / `update-skills` / `remove-skills` / `sync-skills`、`hooks install|installed|update|remove`、`config show` に付けられ、配置・管理するプロジェクトのルートを CWD から変えます。manifest・journal もそのルートの `.skill-tools/` を使い、設定はそのルートの `skill-tools.yaml` を重ねます（[configuration.md](configuration.md)）。相対パスは実際の CWD 基準で解決し、Junction・シンボリックリンクは実体へ解決します。存在するディレクトリだけを受け付け（作りません）、無ければ終了コード `2` です。`--repo` / `--index-path` / `--config` の相対パスも、これまでどおり実際の CWD 基準です。`list-skills` などの配置先を持たないコマンドには付きません。
+- `--global` は `install-skills` / `installed-skills` / `update-skills` / `remove-skills` / `sync-skills`、`hooks install|installed|update|remove` と `config show` に付けられ、ユーザー全体の場所（ホーム配下。スキルの既定は `~/.claude/skills/<name>`、フックは [hooks.md](hooks.md) の表）へ配置・管理します。`--project-dir` とは同時に指定できません（終了コード `2`）。配置先と manifest の場所は [configuration.md](configuration.md) を参照してください。`--dry-run` や update/remove の表示は `~/.claude/skills/alpha` のようにホームからのパスで出します。manifest の local source は常に絶対パスで記録します。
+
+## スキル
+
+- `list-skills` は `source path<TAB>skill name<TAB>file count` を標準出力へ出し、解決済み source を stderr に出します。source path は local なら SKILL.md の絶対パス、GitHub なら `https://github.com/<owner>/<repo>/blob/<commit>/<path>` です。
+- `install-skills` は config の source から bundle を全件 staging してから配置します。選択子は source path・リポジトリ相対の canonical ID・一意な skill 名のいずれかです。既存 skill は `--overwrite` なしでは変更しません。`--dry-run` はコピーしません。コピー対象は[バンドルコピーの除外/包含ポリシー](bundle-policy.md)で絞り込まれ、`.venv` などの生成物や `.env` は既定で同梱されません。
+  - 選択子がカタログに無く、それが source 内に実在する `SKILL.md` のパス（canonical ID、または local source の絶対パス）なら、`skill not found: <選択子> (<canonical ID> exists in the source but is not registered in ai-tools.yaml, ...)` と出します（終了コード `2`）。名前での指定は未登録の領域を探しません（source 全体の走査と同名の誤検出を避けるため）。
+  - プロジェクトへ入れるとき（`--global` でないとき）、同じスキル名がグローバルの manifest にあれば `warning: <name> is also installed user-wide (~/...); agents may load both copies` を stderr に出して続行します（`--dry-run` も同じ）。manifest に無くても、各 target のユーザー全体の配置先（`--global` と同じ解決順。既定 `~/.claude/skills/`）に同名で `SKILL.md` を含むディレクトリがあれば、`warning: <name> also exists user-wide, not managed by skill-tools (~/...); agents may load both copies` を出します（手置き・旧版のコピー。`remove-skills --global` では消せません）。中身は比べず、manifest で報告したパスは重ねて報告しません。プラグイン経由の重複は確かめません。
+- `install-skills --target name[,name...]` は選択bundleを指定された全targetへ配置します。target名は `skill-tools.yaml` の `targets` に定義し、destinationはproject相対の安全なパスにします。すべてのtargetを事前検査し、installはproject単位lock内でpathを再検証してからstage・replaceします。`--dry-run` はsource、canonical ID、target名、最終相対pathをtargetごとに表示します。`--target`省略時は従来の単一destination動作です。
+- `install-skills` 成功時は、管理情報をプロジェクトのルートの`.skill-tools/manifest.json`へ記録します。manifestはschema version、canonical ID、bundle名、target/destination、project-relative install path、source descriptor、配置ファイルごとのSHA-256を持ちます。絶対install pathは保存せず、manifestや`.gitignore`の共有・管理方法も強制しません。
+- `install-skills self` は、予約語 `self` を設定の `self_skill`（skill-tools を使うコンパニオンスキルの canonical ID）へ展開して通常の install と同じ経路で配置します。既定値は `tools/_plugin/my-tools/skills/skill-tools-cli/SKILL.md` で、`--dry-run` / `--overwrite` / `--target` もそのまま使えます。`self` はカタログ上の同名スキルより優先されるため、同名のスキルを入れたいときは canonical ID を渡します。`install-skills self other-name` は両方を入れ、引数なしの `install-skills` は全件インストールにならずエラーです。
+- `install-skills --mode link` は、まずストアに entry が無ければコピーし（あればそのまま使い、更新はしません）、参照元を記録してから、プロジェクトの配置先にリンクを置いて manifest に記録します。ストアとプロジェクトは別のトランザクションで、ストアの後にプロジェクトを処理します。出力の各行の末尾に `(link -> <ストアの entry の絶対パス>)` が付きます（`--dry-run` も同じ）。既存の配置先は `--overwrite` なしでは変えず、`--overwrite` を付ければコピーとリンクを互いに置き換えられます。リンクをコピーで置き換えても、ストアの entry は消えず参照元の記録だけが消えます。
+- `installed-skills` はsource・catalog・networkを参照せず、manifest記録を一覧します。TSV の列は `canonical_id<TAB>target<TAB>install_path<TAB>source<TAB>mode` で、`mode` は `copy` か `link` です（既存の列位置は変えていません）。TSV の `source` 列は、manifest にプロジェクト相対で記録した local source のパスも絶対パスに解決して出します（`hooks installed` も同じ。manifest の保存形式は変えません）。`target` 列は `--target` なしで入れた entry では `(default)` です。`--json`でmanifest entryの配列を記録どおりに出力し、各 entry は `mode` を、リンクの entry は `store`（ストア相対の entry の位置）も持ちます。
+- `update-skills` はリンクの entry について、プロジェクトではなくストアの entry を更新します。**同じスキルにリンクしている他のすべてのプロジェクトにも効きます**。出力の末尾に `(shared: store entry <path> has N link(s))` と参照元の数を出すので、`--dry-run` で影響範囲を確認してください。1 つのストアの entry を指すリンクが複数あっても更新は 1 回です。リンクが設定の `store.path` 以外のストアを指していると止まります（終了コード `4`）。`remove-skills` はリンクだけを消し、ストアの entry は残します（`(link only; the shared store entry is kept)`）。消えたリンクの entry は `store gc` で回収します。
+- `sync-skills [--dry-run] [--overwrite] [--force]` は設定の `install_skills` を「入れたいスキルの一覧」として、manifest 管理のスキルをそれに揃えます（`hooks sync` のスキル版）。一覧をカタログで canonical ID に解決し、未管理のものを `install-skills` と同じ手順で入れ、manifest にあって一覧から外れたものを `remove-skills` と同じ手順で消します。比較は canonical ID だけで行い、すでに管理下のスキルは target・方式・source に関わらず触らないので、中身の更新は `update-skills` で行います。手で置いた（manifest に無い）スキルは消しません。
+  - 変更の前に、消すスキルの drift 検査と入れるスキルの配置先の検査をすべて済ませ、1 つでも引っかかれば何も変えずに止まります（終了コード `4`）。適用は削除→追加の順で、`install-skills` と `remove-skills` のトランザクションを続けて実行します（全体で 1 トランザクションではありません）。
+  - 方式は設定の `install_mode` で、配置先は `--target` なしの `install-skills` と同じです（`--mode` / `--target` は付きません）。`--overwrite` は新しく入れるスキルの既存ディレクトリに、`--force` は消すスキルの drift に効きます。
+  - `install_skills` が無い・空のときは終了コード `2` です（全部消すことはしません。全部消すなら `remove-skills`）。一覧の選択子がカタログに無いときも終了コード `2` で、何も変えません。何も変わらないときは `(no changes)` と出します。
+  - `--global` / `--project-dir` も使えます。リポジトリでは一覧を gitignore した `skill-tools.yaml` に書き、コミットするのはサンプルだけにして、clone 後に `cp skill-tools.example.yaml skill-tools.yaml && skill-tools sync-skills` で揃える使い方を想定しています。
+- `update-skills [skill...]` はmanifest記録を起点に、同じsource identityのentryだけを更新します。GitHubは同じowner/repository/refを再解決します。選択したentryのsourceが設定と異なる場合は暗黙切替を拒否し、catalogから消えたskillは警告して配置を保持します。`remove-skills [skill...]` はsource・catalog・network不要で、manifest entryのみを対象にします。選択子はcanonical ID、bundle名またはproject-relative install pathです。
+- `update-skills` は、source のバンドル（[バンドルコピーの除外/包含ポリシー](bundle-policy.md)を通した後のファイル集合）の hash が manifest の記録（リンクの entry はストアの entry の記録）とすべて同じ entry を `unchanged` と出し、書き換えません（`--dry-run` も同じ。`hooks update` と同じ表示）。GitHub source で commit だけが進んで中身が同じときも書き換えないので、manifest の `commit` は前回の値のままです。`--force` で drift を戻すときは、中身が同じでも `update` になります。
+- `update-skills` / `remove-skills` は既定で manifest に記録したファイルの hash・欠落と、その経路上の symlink を検証し、driftがあれば変更を中止します。エラーは `managed installation has drifted: <path> (modified: SKILL.md; missing: ...)` のように、変更・欠落のファイルを配置先相対ですべて列挙します。manifest に無いファイル（`.venv/`・`__pycache__/` など）は drift として扱わず、ディレクトリと一緒に消える旨を `note: unmanaged files will be deleted ...` で表示します。`--force`は記録したファイルの変更を置換または削除し得る破壊的操作です。実行前に`--dry-run`で対象を確認してください。manifest外のdirectoryは`--force`でも探索・削除しません。
+
+## ストア
+
+リンク方式の考え方と注意点は [link-mode-and-store.md](link-mode-and-store.md)。
+
+- `store list [--json]` はストアの entry を `store_path<TAB>canonical_id<TAB>links<TAB>source` で一覧します（`links` は記録されている参照元の数で、リンクが実在するかはここでは確かめません）。`--json` は `{storePath, path, canonicalId, bundleName, source, referrers: [{projectRoot, installPath}]}` の配列です。ストアの場所は stderr に出します。
+- `store update [skill...] [--dry-run] [--force]` は、プロジェクトを経由せずにストアの entry を設定中の source から更新します（そこを指す全プロジェクトに効きます）。選択子は canonical ID・スキル名・ストア相対のパスで、省略すると全 entry が対象です。source が設定と異なる entry は、選択したなら終了コード `4`、省略時は警告して飛ばします。ストアの entry を手で編集していれば drift として止まり、`--force` で置き換えます。
+- `store gc [--dry-run]` は、参照元の記録を確かめ直し、プロジェクトのそのパスがもうその entry へのリンクでない記録を消してから、記録が 1 件も残らない entry を削除します。リンクが作られる前の記録を消さないよう、作られてから 1 時間以内でパスがまだ存在しない記録は残します。ストアの entry が drift していれば削除せずに止まります。`store` サブコマンドは `--config` / `--source` などで設定を選び、`--project-dir` / `--global` は付きません（ストアはプロジェクトに属さないため）。実行ログにはパスとスキル ID だけが残ります。
+
+## workflow
+
+- `workflow list` / `workflow show <id>` は local source の `repo-workflows.yaml` を読み、目的・順序付きstep・optional/choice分岐・handoffと、canonical skill ID / `repo-tools.yaml` keyから解決したskill prerequisite・tool・environment要件を表示します。GitHub sourceでは非対応です。list/showは外部API、installer、tool shell commandを実行しません。
+- workflowが参照するskill closureについて、`requires_skills`は同じsource catalogで一意に見つかるskillだけ再帰解決します。catalog外のskill依存はsource外前提として解決対象に含めず、無関係なskillのcycleはworkflow表示に影響しません。
+
+## フック
+
+`hooks list|install|installed|update|remove|sync` の挙動は [hooks.md](hooks.md#hooks-サブコマンド)。
+
+## ツール
+
+- `list-tools` は source の `repo-tools.yaml` に登録されたツールを `tool name<TAB>path<TAB>install command<TAB>summary` の4列で標準出力へ出し、解決済み source を stderr に出します。`path` は local なら絶対パス、GitHub ならツールフォルダの blob URL です。`summary` は各エントリの `description` locator を解決した1行概要で、locator 未指定なら空文字です。locator が壊れている（ファイル無し・key 無し・型不一致）ときはツール名と locator を示して終了コード `2` で止まります。`release` の値で絞り込まず、全エントリを出します。`--json` を付けると `{name, path, install, description}` の配列を `json.dumps(..., indent=2)` で出します（stderr の `source: ...` は TSV と同じく出ます）。
+- `install-tools` は選択したツールの `install` コマンドを source のルートで実行します。選択子は登録名またはリポジトリ相対の `path` で、1つも指定しなければ全ツールが対象です。`--dry-run` はコマンドを表示するだけで実行しません。実行は**local source が必要**で、GitHub source ではエラーになります（コマンドがリポジトリ相対のため）。あるツールのコマンドが非ゼロ終了した時点で停止し、そのツール名と終了コードを報告します。
+
+## 検索
+
+鮮度ゲート・埋め込みの再利用・検索の仕組みは [index-and-search.md](index-and-search.md)。
+
+- `build-index` は CLI 専用の global index だけを書き、`skills-site` 側の index は読み書きしません。既定では7日間の鮮度ゲートがあり、登録スキルの検索本文hashと埋め込みmetadata hashが変わっていない場合に再生成をスキップします（[index-and-search.md](index-and-search.md)）。
+- `search` は保存済み snapshot だけを検索します。GitHub source でも branch を再取得しません。index 未作成・API key 未設定・別 source の index は非ゼロ終了です。fingerprint 不一致とインデックスの古さは stderr の警告にとどめ、検索自体は成功します。
+  - local source では、結果の canonical ID が今の source のカタログ（`ai-tools.yaml` に登録されたスキル）に無ければ、`warning: N of M result(s) are not in the source's current catalog (...): <canonical ID>, ...; run skill-tools build-index` を stderr に出します。該当する canonical ID は先頭 5 件まで列挙し、残りは `and N more` とまとめます（table 出力の列は変えません）。`--json` では各結果の `inSourceCatalog` が `true`／`false` になります（確かめなかったときは `null`）。古さの警告とは別で、作って間もない index でもスキルの移動・登録解除の後なら出ます。結果からは落とさず index の値をそのまま出します（そのまま `install-skills` に渡すと `skill not found` になります）。GitHub source はネットワークを使わない約束なので確かめません。
+- `build-index` でAPIキーが必要な場合は、環境変数を設定するか、ソース checkout の `tools/skill-tools/.env.example` を `tools/skill-tools/.env` にコピーして設定します。
+
+## 状態・設定
+
+- `config show` は採用した設定ファイル、グローバル設定ファイルのパス、`config.cwd`（CWD の `skill-tools.yaml`。`--project-dir` 指定時は `(not read: --project-dir)` を付ける）と `config.project`（実際に重ねるプロジェクトの `skill-tools.yaml` と `found` / `missing`）、source 種別、index path、fb path、解決済みの `self_skill` を出して終了します。`SKILL_TOOLS_FB_DIR` で上書きしているときはそのパスも出します。API key の値は出しません。
+  - `source.*` は**スキルカタログの取得元**（local ならリポジトリのパス）で、この CLI 自身の場所ではありません。CLI 自身は `package.pyproject`（`pyproject.toml` の絶対パス）と `package.readme`（`[project].readme` が指すファイル）で出します。wheel など `pyproject.toml` が同梱されないインストールでは `package.pyproject: (not shipped with this install)` と `package.dir`（`skill_tools` パッケージの場所）を出し、`package.readme` は出さず終了コード `0` で終わります。
+  - `source.fingerprint` / `resolved.commit` は、設定中の source と一致する index があるときだけ、index に保存済みの値を出します。source のファイルを読み直して再計算しないため、巨大な local source でも即座に終わります。index が無い・source が一致しないときは fingerprint 行を出しません（`index: missing` / `index.source: mismatch`）。
+- <a id="self-update"></a>`self-update [--dry-run]` は skill-tools **自身**を更新します（スキル更新の `update-skills` とは別物）。インストール元は配布メタデータの `direct_url.json`（PEP 610）で判定します。
+  - **editable install**（`dir_info.editable`）は何もせず、ローカル clone で `git pull` するよう案内して終了コード `0` で終わります。
+  - それ以外は `uv tool install --force "git+<URL>#subdirectory=<dir>"` を実行します。以前 git からインストールしていれば、その URL・`@<branch/tag>`・subdirectory を引き継ぎ、そうでなければ既定の GitHub `fdshg693/AI-tools`（subdirectory `skill-tools`）を使います（branch 未指定なら既定ブランチの最新）。`tools/` がサブモジュール `AI-tools` になる前にアンブレラ `fdshg693/ai` の `tools/skill-tools` から入れた環境は、既定の `AI-tools` へ切り替えます。
+  - `uv tool install` で入れた環境（`uv-receipt.toml` がある）でなければ、終了コード `4` で中止します。`uv` が PATH に無い場合も同様です。
+  - Windows では実行中の `skill-tools.exe` を自分自身で置換できないため、更新は本コマンド終了後に別プロセスで始まり、進捗は一時ディレクトリの `skill-tools-update.log` に出ます。完了後に `skill-tools --version` で確認してください。
+  - `--dry-run` は実行予定のコマンドを表示するだけです。
+
+## フィードバック（`--fb`）
+
+- `--fb <name>` はサブコマンドと併用しない、書き込み専用の入口です。`<name>` はスキル名または canonical ID、`repo-tools.yaml` の登録キーまたはリポジトリ相対 path、`repo-workflows.yaml` の id です。`--fb-kind skill|tool|workflow` を省略すると3種すべてから探し、2件以上一致したら保存せず終了コード `2` で候補を `kind: id`（skill は canonical ID）として出します。0件も終了コード `2` で、`list-skills` / `list-tools` / `workflow list` を案内します。`--fb-text` を省略すると本文は標準入力です。本文が空なら終了コード `1` で保存しません。成功時は保存したファイルの絶対パスだけを標準出力に出します。`--config` / `--source` / `--repo` / `--github-*` は `list-skills` と同じようにカタログを選びます。`OPENROUTER_API_KEY` は不要です。`workflow` コマンドは local source 限定ですが、`--fb` の workflow 名は `repo-workflows.yaml` の id だけを読むので GitHub source でも解決できます。
+  - 保存先は `<fbルート>/skills|tools|workflows/<対象名>/<YYYYMMDD-HHMMSS>-fb.md` です。対象名はスキル名、ツールの登録キー、workflow id です。時刻は UTC で、同一秒の衝突は `-2`, `-3` を id 側に付けます（`20260913-123456-2-fb.md`）。本文はそのまま書き、frontmatter は足しません。作成は排他的で、既存ファイルは上書きしません。
+  - パスに使う対象名はカタログで解決できた値だけです。`[A-Za-z0-9._-]` 以外や `..` を含む名前は保存せず終了コード `2` です。
+  - 種別を省略したとき、1種別のカタログが壊れていても他種別の一致は保存できます。`--fb-kind` で指定した種別が壊れているときはそのエラーで止まります。
