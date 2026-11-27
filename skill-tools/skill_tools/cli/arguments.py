@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -73,6 +74,8 @@ def _load_runtime_config(args: argparse.Namespace, cwd: Path, *, scope: InstallS
 
     config_dir = cwd if scope is None else scope.config_dir
     config = load_config(config_path=getattr(args, "config", None), cwd=cwd, config_dir=config_dir)
+    for warning in config.warnings:
+        print(f"warning: {warning}", file=sys.stderr)
     return apply_cli_overrides(
         config,
         source_type=getattr(args, "source", None),

@@ -51,6 +51,10 @@ skill-tools hooks installed --global
 skill-tools hooks update --dry-run
 skill-tools hooks remove nested_agents_md --agent codex
 skill-tools hooks sync --dry-run
+skill-tools projects list
+skill-tools projects scan C:\src --dry-run
+skill-tools projects scan --from-store
+skill-tools projects prune --dry-run
 skill-tools self-update --dry-run
 skill-tools self-update
 skill-tools build-index --source local --repo C:\src\ai
@@ -120,6 +124,7 @@ skill-tools search --query "ローカルでベクトル検索したい" --top 5 
 
 ## 状態・設定
 
+- `projects list|scan|prune|forget` は、skill-tools が管理するプロジェクトと `--global` の台帳を表示・取り込み・掃除します。挙動・記録の範囲・無効化は [projects.md](projects.md)。
 - `config show` は採用した設定ファイル、グローバル設定ファイルのパス、`config.cwd`（CWD の `skill-tools.yaml`。`--project-dir` 指定時は `(not read: --project-dir)` を付ける）と `config.project`（実際に重ねるプロジェクトの `skill-tools.yaml` と `found` / `missing`）、source 種別、index path、fb path、解決済みの `self_skill` を出して終了します。`SKILL_TOOLS_FB_DIR` で上書きしているときはそのパスも出します。API key の値は出しません。
   - `source.*` は**スキルカタログの取得元**（local ならリポジトリのパス）で、この CLI 自身の場所ではありません。CLI 自身は `package.pyproject`（`pyproject.toml` の絶対パス）と `package.readme`（`[project].readme` が指すファイル）で出します。wheel など `pyproject.toml` が同梱されないインストールでは `package.pyproject: (not shipped with this install)` と `package.dir`（`skill_tools` パッケージの場所）を出し、`package.readme` は出さず終了コード `0` で終わります。
   - `source.fingerprint` / `resolved.commit` は、設定中の source と一致する index があるときだけ、index に保存済みの値を出します。source のファイルを読み直して再計算しないため、巨大な local source でも即座に終わります。index が無い・source が一致しないときは fingerprint 行を出しません（`index: missing` / `index.source: mismatch`）。

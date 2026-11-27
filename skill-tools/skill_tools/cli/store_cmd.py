@@ -18,6 +18,7 @@ from ..install.store import Store, entry_relative_path
 from ..models import InstallError
 from ..source import display_skill_path
 from .arguments import _add_runtime_arguments, _entry_matches_source, _load_runtime_config
+from .recording import record_store_updates
 from .skills import _select_managed_entries
 
 
@@ -145,7 +146,17 @@ def _command_store_update(args: argparse.Namespace, cwd: Path) -> int:
         path = display_skill_path(entry["canonicalId"], source.descriptor)
         print(f"{action}\t{entry['installPath']}\t{path}\t({shared} link(s)){suffix}")
     if bundles and not args.dry_run:
-        store.ensure(source, tuple(bundles), refresh=True, force=args.force)
+        before = {entry["canonicalId"]: entry.get("files") for entry in matching}
+        refreshed = store.ensure(source, tuple(bundles), refresh=True, force=args.force)
+        # Every selected entry is re-copied; only those whose files changed are updates.
+        record_store_updates(
+            [
+                item.canonical_id
+                for item in refreshed
+                if item.entry.get("files") != before.get(item.canonical_id)
+            ],
+            source.descriptor,
+        )
     return 0
 
 

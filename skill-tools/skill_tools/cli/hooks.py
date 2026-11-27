@@ -26,6 +26,7 @@ from ..install.installer import (
 )
 from ..models import ConfigError, InstallError
 from ..install.scope import InstallScope, ensure_outside_store, ensure_project_root_allowed
+from .recording import record_hook_changes
 from .arguments import (
     _manifest_source_label,
     _add_runtime_arguments,
@@ -163,6 +164,25 @@ def _print_hook_changes(result: HookChangeSet, dry_run: bool, scope: InstallScop
         print("\t".join([f"would {verb}" if dry_run and not passive else verb, *fields]))
 
 
+def _record(
+    scope: InstallScope,
+    result: HookChangeSet,
+    dry_run: bool,
+    *,
+    source=None,
+    install: list[HookTarget] | tuple[HookTarget, ...] = (),
+    remove: list[dict] | tuple[dict, ...] = (),
+) -> None:
+    """Record what a hooks command changed (nothing for --dry-run)."""
+
+    if dry_run:
+        return
+    sources = {(entry["hookId"], entry["agent"]): entry["source"] for entry in remove}
+    descriptor = None if source is None else source.descriptor
+    sources.update({target.key: descriptor for target in install})
+    record_hook_changes(scope, result.actions, sources)
+
+
 def _command_hooks_install(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> int:
     ensure_project_root_allowed(scope, "hooks install")
     with _project_install_lock(scope.root, state_dir=scope.state_dir):
@@ -196,6 +216,7 @@ def _command_hooks_install(args: argparse.Namespace, cwd: Path, scope: InstallSc
     )
     result.warnings[:0] = warnings_
     _print_hook_changes(result, args.dry_run, scope)
+    _record(scope, result, args.dry_run, source=source, install=targets)
     print(f"source: {_source_description(source)}", file=sys.stderr)
     return 0
 
@@ -285,6 +306,7 @@ def _command_hooks_update(args: argparse.Namespace, cwd: Path, scope: InstallSco
         )
     result.warnings[:0] = warnings_
     _print_hook_changes(result, args.dry_run, scope)
+    _record(scope, result, args.dry_run, source=source, install=targets, remove=removals)
     return 0
 
 
@@ -340,6 +362,7 @@ def _command_hooks_sync(args: argparse.Namespace, cwd: Path, scope: InstallScope
         )
     result.warnings[:0] = warnings_
     _print_hook_changes(result, args.dry_run, scope)
+    _record(scope, result, args.dry_run, source=source, install=targets, remove=removals)
     print(f"source: {_source_description(source)}", file=sys.stderr)
     return 0
 
@@ -359,4 +382,5 @@ def _command_hooks_remove(args: argparse.Namespace, cwd: Path, scope: InstallSco
         global_scope=scope.is_global,
     )
     _print_hook_changes(result, args.dry_run, scope)
+    _record(scope, result, args.dry_run, remove=selected)
     return 0

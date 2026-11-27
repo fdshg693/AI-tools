@@ -21,7 +21,7 @@
 
 ## 終了コード
 
-終了コードは `0`（成功）、`2`（catalog / configuration / index、および `--fb` の名前不一致・曖昧・使用法エラー）、`3`（source）、`4`（install: skill・フックの配置と drift・tool install コマンド）、`1`（API key、`--fb` の空本文、FB ファイルの書き込み失敗などその他）です。
+終了コードは `0`（成功）、`2`（catalog / configuration / index、プロジェクト台帳・イベント記録が読めない・不正、`projects forget` の対象が台帳に無い、および `--fb` の名前不一致・曖昧・使用法エラー）、`3`（source）、`4`（install: skill・フックの配置と drift・tool install コマンド）、`1`（API key、`--fb` の空本文、FB ファイルの書き込み失敗などその他）です。
 
 ## Run logs
 
@@ -39,3 +39,5 @@ logs/
 - `--fb` も実行ログの対象です。`--fb-text` の値は input ログでは `[fb text redacted]` に置き換えます。標準入力で渡した本文は引数に出ません。保存パス（stdout）は通常どおり残します。本文の正本は FB ファイルです。
 - ローテーションはサイズのみで判定し、アイテム（1 回の実行）の途中では切りません。閾値を超える大きなアイテムは 1 件だけそのまま書き切ります。
 - ログの書き込みに失敗してもコマンドの結果や終了コードには影響しません。
+
+プロジェクト台帳 `projects.json` とイベント記録 `events.jsonl` も、書き込みに失敗したときは警告だけでコマンドの結果や終了コードを変えません（[projects.md](projects.md)）。

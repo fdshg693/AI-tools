@@ -8,7 +8,12 @@ import os
 import sys
 from pathlib import Path
 
-from ..config import FB_DIR_ENV, initialize_user_config, source_identity
+from ..config import (
+    FB_DIR_ENV,
+    initialize_user_config,
+    projects_recording_enabled,
+    source_identity,
+)
 from ..index.build import read_index
 from ..install.scope import InstallScope
 from ..locations import package_dir, pyproject_path, readme_path
@@ -82,6 +87,8 @@ def _command_config_show(args: argparse.Namespace, cwd: Path, scope: InstallScop
     print(f"self_skill: {config.self_skill}")
     print(f"install_mode: {config.install_mode}")
     print(f"store.path: {config.store.path}")
+    recording, reason = projects_recording_enabled()
+    print(f"projects.record: {'true' if recording else 'false'} ({reason})")
     # Never recompute the fingerprint here: for a local source it hashes every
     # visible file. Only echo the value an index matching this source stored.
     fingerprint = None

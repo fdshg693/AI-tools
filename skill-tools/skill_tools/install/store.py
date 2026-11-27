@@ -410,6 +410,22 @@ class Store:
             for entry in sorted(entries.values(), key=lambda item: item["installPath"])
         )
 
+    def referrer_project_roots(self) -> tuple[Path, ...]:
+        """Distinct project roots recorded in ``referrers.json`` (records are not re-checked).
+
+        Read under the store lock without journal recovery, so listing them never
+        changes the store.
+        """
+
+        if not self.referrers_path.exists():
+            return ()
+        with self._lock():
+            referrers = self._load_referrers()
+        roots: dict[str, Path] = {}
+        for item in referrers:
+            roots.setdefault(item.key()[0], item.project_root)
+        return tuple(roots.values())
+
     def referrer_count(self, store_path: str) -> int:
         return sum(
             1

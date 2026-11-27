@@ -75,6 +75,7 @@ skill-tools install-tools aim tav
 skill-tools build-index
 skill-tools search --query "ローカルでベクトル検索したい"
 skill-tools --fb alpha --fb-text "検索結果の並びが期待と違った"
+skill-tools projects list
 skill-tools self-update
 ```
 
@@ -83,12 +84,13 @@ skill-tools self-update
 ## ドキュメント
 
 - [docs/configuration.md](docs/configuration.md) — 設定の層・source・index・targets・`--global` の配置先・`install_skills`・fb・`repo-tools.yaml` の `description` locator
-- [docs/commands.md](docs/commands.md) — コマンドごとの詳細な挙動（スキル・ストア・workflow・ツール・検索・状態・設定・`--fb`）
+- [docs/commands.md](docs/commands.md) — コマンドごとの詳細な挙動（スキル・ストア・workflow・ツール・検索・状態・設定・`projects`・`--fb`）
 - [docs/hooks.md](docs/hooks.md) — フックの配置先・登録ファイル・runner と `hooks` サブコマンド
 - [docs/link-mode-and-store.md](docs/link-mode-and-store.md) — `--mode link` とストア
 - [docs/bundle-policy.md](docs/bundle-policy.md) — バンドルコピーの除外/包含ポリシー
 - [docs/index-and-search.md](docs/index-and-search.md) — インデックスの鮮度ゲート・埋め込みの再利用・検索
 - [docs/safety.md](docs/safety.md) — transaction・journal・manifest schema・終了コード・Run logs
+- [docs/projects.md](docs/projects.md) — プロジェクト台帳（どのプロジェクトに入れたか）・操作の記録・`projects` サブコマンド
 
 ## Development
 

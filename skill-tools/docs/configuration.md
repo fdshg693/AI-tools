@@ -83,6 +83,21 @@ install_skills:
 
 `source.type: local` のファイル一覧は `git ls-files --cached --others --exclude-standard` で取得します。チェックアウト済みのサブモジュールは、その中でも同じ `git ls-files` を実行し、サブモジュールのパスの下のファイルとして数えます（未初期化のサブモジュールの中身は見えません。アンブレラでは `just sub-init` を先に実行します）。対象が git 管理下でない（`.git` が無い、git が使えない等）場合はディレクトリ走査へフォールバックし、その際は `.git` / `.venv` / `venv` / `node_modules` / `__pycache__` / `.mypy_cache` / `.pytest_cache` / `.ruff_cache` / `.tox` / `.codegraph` / `.pnpm-store` / `.turbo` / `.next` / `.astro` を除外します。フォールバックは gitignore を解釈しないため、fingerprint 計算（`build-index` など）が git 管理下より遅くなります。`config show` は fingerprint を再計算しません。
 
+## グローバル設定だけで読むキー
+
+`projects.record`（真偽値、既定 `true`）は、管理操作のたびにプロジェクト台帳 `projects.json` とイベント記録 `events.jsonl`（どちらも `SKILL_TOOLS_HOME`、無ければ `%LOCALAPPDATA%\skill-tools` / `$XDG_STATE_HOME/skill-tools`）へ書くかどうかです。台帳とイベントの中身・`projects` コマンドは [projects.md](projects.md)。`false` で記録しません。環境変数 `SKILL_TOOLS_PROJECTS_DISABLE=1` は設定より優先して記録を止めます。`config show` が `projects.record: true (default)` のように値と根拠（`default` / `global config` / `SKILL_TOOLS_PROJECTS_DISABLE`）を出し、`config init` が書くファイルにも既定値を明記します。
+
+```yaml
+projects:
+  record: false
+```
+
+このキーは**グローバル設定でだけ**読みます。プロジェクトの `skill-tools.yaml`・`--config`・`SKILL_TOOLS_CONFIG` に書いた `projects:` は警告を出して無視します。設定のトップレベルの未知のキーは `ConfigError`（終了コード `2`）になるので、この版で足したキーをコミットされ得るプロジェクトの設定に書くと、旧版の skill-tools がそのプロジェクトで全コマンドを止めてしまうためです。
+
+| キー              | 足した版 | 旧版での扱い                                                                                   |
+| ----------------- | -------- | ---------------------------------------------------------------------------------------------- |
+| `projects.record` | 0.9.0    | グローバル設定にあると旧版は全コマンドが終了コード `2`。旧版に戻すときはグローバル設定から消す |
+
 ## `repo-tools.yaml` の `description` locator
 
 source の `repo-tools.yaml` の各エントリは、`description` にそのツールの概要の取得元を `<repo相対path>[#<dotted key>]` の1文字列で書けます（例: `tools/llm/aim/pyproject.toml#project.description`）。path は `repo-tools.yaml` からの相対で、`install` と同じ基準です。形式は拡張子で決まり、`.toml` / `.json` / `.yaml` / `.yml` は `#key` が必須でその値を、それ以外はプレーンテキストとして最初の見出し行（先頭の YAML frontmatter は読み飛ばす）を概要にします。`#key` はドット区切りでテーブルや配列を辿れます。locator 未指定のエントリは概要を空で表示し、ファイル・key・型が壊れているときは `list-tools` がエラーで止まります。

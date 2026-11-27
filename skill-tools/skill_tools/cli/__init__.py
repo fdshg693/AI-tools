@@ -33,6 +33,7 @@ from .hooks import (
     _command_hooks_sync,
     _command_hooks_update,
 )
+from .recording import touch_scope
 from .index_cmd import (
     _add_build_index_command,
     _add_search_command,
@@ -56,6 +57,7 @@ from .tools_cmd import (
     _command_install_tools,
     _command_list_tools,
 )
+from .projects_cmd import PROJECTS_COMMANDS, _add_projects_command
 from .store_cmd import STORE_COMMANDS, _add_store_command
 from .self_update_cmd import _add_self_update_command, _command_self_update
 from .workflow import _add_workflow_command, _command_workflow
@@ -92,7 +94,7 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("hooks", ("hooks",)),
     ("tools", ("list-tools", "install-tools")),
     ("search", ("search", "build-index")),
-    ("status & config", ("config", "self-update")),
+    ("status & config", ("projects", "config", "self-update")),
 )
 """Display groups for `skill-tools --help`. A new subcommand goes into one of these;
 any subcommand left out is still listed, after the groups."""
@@ -150,9 +152,21 @@ def build_parser(*, prog: str = "skill-tools") -> argparse.ArgumentParser:
     _add_search_command(commands)
     _add_build_index_command(commands)
     _add_store_command(commands)
+    _add_projects_command(commands)
     _add_config_command(commands)
     _add_self_update_command(commands)
     return parser
+
+
+def _touch_scope(args: argparse.Namespace, scope, code: int) -> None:
+    """After a managed command succeeds, mark its scope as seen in the projects ledger.
+
+    Read-only commands (``installed-skills``, ``hooks installed``) count too; a
+    ``--dry-run`` does not.
+    """
+
+    if code == 0 and not getattr(args, "dry_run", False):
+        touch_scope(scope)
 
 
 def run(
@@ -173,7 +187,9 @@ def run(
     }
     if args.command in scoped_skill_commands:
         scope = resolve_scope(args, working_directory)
-        return scoped_skill_commands[args.command](args, working_directory, scope)
+        code = scoped_skill_commands[args.command](args, working_directory, scope)
+        _touch_scope(args, scope, code)
+        return code
     if args.command == "list-tools":
         return _command_list_tools(args, working_directory)
     if args.command == "install-tools":
@@ -192,9 +208,14 @@ def run(
             "sync": _command_hooks_sync,
         }.get(hooks_command)
         if handler is not None:
-            return handler(args, working_directory, resolve_scope(args, working_directory))
+            scope = resolve_scope(args, working_directory)
+            code = handler(args, working_directory, scope)
+            _touch_scope(args, scope, code)
+            return code
     if args.command == "store":
         return STORE_COMMANDS[args.store_command](args, working_directory)
+    if args.command == "projects":
+        return PROJECTS_COMMANDS[args.projects_command](args, working_directory)
     if args.command == "search":
         return _command_search(args, working_directory, embedder)
     if args.command == "build-index":

@@ -36,6 +36,7 @@ from ..install.scope import (
     ensure_outside_store,
     ensure_project_root_allowed,
 )
+from .recording import SkillChange, record_skill_changes
 from .arguments import (
     _manifest_source_label,
     _add_runtime_arguments,
@@ -241,11 +242,29 @@ def _apply_install(
 ) -> None:
     root, state_dir = scope.root, scope.state_dir
     store = Store.from_config(config)
-    previous = {entry["installPath"].casefold(): entry for entry in _managed_entries(scope)}
+    managed = _managed_entries(scope)
+    previous = {entry["installPath"].casefold(): entry for entry in managed}
     if mode == "link":
         install_links(store, source, plan, root, overwrite=overwrite, state_dir=state_dir)
+    else:
+        execute_install(source, plan, root, overwrite=overwrite, state_dir=state_dir)
+    # A skill this scope already manages (another target, --overwrite, copy <-> link)
+    # is a reinstall, so the install count is not inflated by placing it again.
+    managed_ids = {entry["canonicalId"] for entry in managed}
+    record_skill_changes(
+        scope,
+        (
+            SkillChange(
+                "reinstall" if item.bundle.canonical_id in managed_ids else "install",
+                item.bundle.canonical_id,
+                mode,
+                source.descriptor,
+            )
+            for item in plan
+        ),
+    )
+    if mode == "link":
         return
-    execute_install(source, plan, root, overwrite=overwrite, state_dir=state_dir)
     # Copies replaced links: their store entries lose these referrers.
     unlinked = [
         entry["installPath"]
@@ -435,6 +454,13 @@ def _apply_remove(
     execute_remove(scope.root, tuple(selected), force=force, state_dir=scope.state_dir)
     for store_root, paths in stores.items():
         _forget_referrers(Store(store_root), scope.root, paths)
+    record_skill_changes(
+        scope,
+        (
+            SkillChange("remove", entry["canonicalId"], entry["mode"], entry["source"])
+            for entry in selected
+        ),
+    )
 
 
 def _command_sync(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> int:
@@ -591,6 +617,16 @@ def _command_update(args: argparse.Namespace, cwd: Path, scope: InstallScope) ->
             referrers=link_referrers,
             refresh=True,
             force=args.force,
+        )
+    if not args.dry_run:
+        # A changed link entry is this project's update too; the store refresh itself
+        # is not recorded as a store event (that would count the same change twice).
+        record_skill_changes(
+            scope,
+            (
+                SkillChange("update", entry["canonicalId"], entry["mode"], source.descriptor)
+                for entry in [*copied, *(entry for entry, _ in shown_links)]
+            ),
         )
     return 0
 

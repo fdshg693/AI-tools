@@ -23,6 +23,14 @@ DEFAULT_DESTINATION = ".claude/skills"
 DEFAULT_SELF_SKILL = "tools/_plugin/my-tools/skills/skill-tools-cli/SKILL.md"
 INSTALL_MODES = ("copy", "link")
 DEFAULT_INSTALL_MODE = "copy"
+PROJECTS_DISABLE_ENV = "SKILL_TOOLS_PROJECTS_DISABLE"
+GLOBAL_ONLY_KEYS = ("projects",)
+"""Top-level keys read only from the global config file.
+
+Older skill-tools reject unknown top-level keys, so keys added later must not be
+written into a project's skill-tools.yaml (which may be committed and read by
+an older version on another machine). Elsewhere they are warned about and ignored.
+"""
 
 
 @dataclass(frozen=True)
@@ -99,6 +107,8 @@ class SkillToolsConfig:
     global_config_path: Path | None = None
     cwd_config_path: Path | None = None
     global_config_exists: bool = False
+    warnings: tuple[str, ...] = ()
+    """Problems that did not stop loading (e.g. a global-only key in a project file)."""
 
     def destination_for(self, canonical_id: str, target: str | None = None) -> str:
         if target is None:
@@ -175,6 +185,21 @@ def store_dir() -> Path:
     return _state_home() / "store"
 
 
+def projects_ledger_path() -> Path:
+    """The per-machine ledger of managed scopes (project roots and ``global``).
+
+    State, not cache: clearing a cache must keep the record of where skills went.
+    """
+
+    return _state_home() / "projects.json"
+
+
+def events_path() -> Path:
+    """Append-only JSON Lines record of skill and hook install/update/remove events."""
+
+    return _state_home() / "events.jsonl"
+
+
 def default_index_path() -> Path:
     return _cache_home() / "skill-index.json"
 
@@ -213,6 +238,7 @@ def _embedded_default_data() -> dict[str, Any]:
         "store": {"path": str(store_dir())},
         "self_skill": DEFAULT_SELF_SKILL,
         "skills": {},
+        "projects": {"record": True},
     }
 
 
@@ -594,6 +620,57 @@ def _parse_install_mode(value: object) -> str:
     return str(value)
 
 
+def _parse_projects(data: object) -> bool:
+    """``projects.record``: whether managed operations update the projects ledger."""
+
+    if data is None:
+        return True
+    if not isinstance(data, dict):
+        raise ConfigError("projects must be a mapping")
+    unknown = set(data) - {"record"}
+    if unknown:
+        raise ConfigError(f"projects contains unknown keys: {', '.join(sorted(unknown))}")
+    record = data.get("record", True)
+    if not isinstance(record, bool):
+        raise ConfigError("projects.record must be true or false")
+    return record
+
+
+def _strip_global_only(data: dict[str, Any], path: Path) -> tuple[dict[str, Any], list[str]]:
+    """Drop keys that only the global config may set; one warning per dropped key."""
+
+    dropped = [key for key in GLOBAL_ONLY_KEYS if key in data]
+    if not dropped:
+        return data, []
+    kept = {key: value for key, value in data.items() if key not in dropped}
+    warnings = [
+        f"{path}: `{key}` is read only from the global config ({user_config_path()}); ignored"
+        for key in dropped
+    ]
+    return kept, warnings
+
+
+def projects_recording_enabled() -> tuple[bool, str]:
+    """Whether to record managed scopes and events, and why.
+
+    ``SKILL_TOOLS_PROJECTS_DISABLE=1`` wins; otherwise ``projects.record`` from
+    the global config file only (never ``--config`` / ``SKILL_TOOLS_CONFIG`` or a
+    project skill-tools.yaml). An unreadable or invalid global config leaves
+    recording on: commands that load the config report that problem themselves.
+    """
+
+    if os.environ.get(PROJECTS_DISABLE_ENV, "").strip() not in ("", "0"):
+        return False, PROJECTS_DISABLE_ENV
+    path = user_config_path()
+    try:
+        if not path.is_file():
+            return True, "default"
+        record = _parse_projects(_load_yaml(path).get("projects"))
+    except (ConfigError, OSError):
+        return True, "default"
+    return record, "global config"
+
+
 def _parse_config(data: dict[str, Any], path: Path | None) -> SkillToolsConfig:
     allowed = {
         "source",
@@ -607,10 +684,12 @@ def _parse_config(data: dict[str, Any], path: Path | None) -> SkillToolsConfig:
         "hooks",
         "self_skill",
         "install_skills",
+        "projects",
     }
     unknown = set(data) - allowed
     if unknown:
         raise ConfigError(f"configuration contains unknown keys: {', '.join(sorted(unknown))}")
+    _parse_projects(data.get("projects"))
     source = _parse_source(
         data.get(
             "source",
@@ -696,15 +775,17 @@ def load_config(
         selected = Path(config_path).expanduser().resolve()
         if not selected.is_file():
             raise ConfigError(f"configuration file does not exist: {selected}")
-        data = _merge_config_data(embedded, _normalize_paths(_load_yaml(selected), selected.parent))
-        return _parse_config(data, selected)
+        layer, warnings = _strip_global_only(_load_yaml(selected), selected)
+        data = _merge_config_data(embedded, _normalize_paths(layer, selected.parent))
+        return replace(_parse_config(data, selected), warnings=tuple(warnings))
 
     if os.environ.get("SKILL_TOOLS_CONFIG"):
         selected = Path(os.environ["SKILL_TOOLS_CONFIG"]).expanduser().resolve()
         if not selected.is_file():
             raise ConfigError(f"configuration file does not exist: {selected}")
-        data = _merge_config_data(embedded, _normalize_paths(_load_yaml(selected), selected.parent))
-        return _parse_config(data, selected)
+        layer, warnings = _strip_global_only(_load_yaml(selected), selected)
+        data = _merge_config_data(embedded, _normalize_paths(layer, selected.parent))
+        return replace(_parse_config(data, selected), warnings=tuple(warnings))
 
     global_path = user_config_path()
     cwd_path = None if search_dir is None else Path(search_dir).resolve() / "skill-tools.yaml"
@@ -712,13 +793,15 @@ def load_config(
     cwd_exists = cwd_path is not None and cwd_path.is_file()
 
     data = embedded
+    warnings: list[str] = []
     if global_exists:
         data = _merge_config_data(
             data, _normalize_paths(_load_yaml(global_path), global_path.parent)
         )
     if cwd_exists:
         assert cwd_path is not None
-        data = _merge_config_data(data, _normalize_paths(_load_yaml(cwd_path), cwd_path.parent))
+        layer, warnings = _strip_global_only(_load_yaml(cwd_path), cwd_path)
+        data = _merge_config_data(data, _normalize_paths(layer, cwd_path.parent))
 
     selected = cwd_path if cwd_exists else global_path if global_exists else None
     config = _parse_config(data, selected)
@@ -727,6 +810,7 @@ def load_config(
         global_config_path=global_path,
         cwd_config_path=cwd_path,
         global_config_exists=global_exists,
+        warnings=tuple(warnings),
     )
 
 

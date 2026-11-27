@@ -14,7 +14,7 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・使い方FBの判断基準
-  version: 1.2.15
+  version: 1.2.16
 ---
 
 # skill-tools の使い方
@@ -168,6 +168,20 @@ skill-tools store gc --dry-run
 - `remove-skills`はリンクだけを消し、ストアのentryは残る。参照されなくなったentryは`store gc`で消す（先に`--dry-run`）
 - リンクにした配置先は`.gitignore`に入れるようユーザーに勧める（Git for WindowsはJunctionの中身を通常ファイルとしてコミットしてしまう）
 - スキルがエージェントの一覧に出ない（Antigravityなどはリンクを読まない報告がある）ときは`--mode copy --overwrite`に戻す。Windowsでストアの更新が終了コード`4`で止まり「file in the store open」と出たら、スキルを開いているエディタやエージェントを閉じて再実行する
+
+### `projects` — どのプロジェクトに入れたかを探す
+
+```powershell
+skill-tools projects list
+skill-tools projects scan C:\src --dry-run
+skill-tools projects scan --from-store
+skill-tools projects prune --dry-run
+```
+
+- **「どのプロジェクトに入れたか分からない」「入れたはずのスキルが見つからない」ときは、プロジェクトを手で探し回らず`projects list`。** skill-toolsが管理したプロジェクトと`--global`ごとに、ルート・最終確認時刻・スキル数・フック数・状態（`ok` / `missing` / `no-manifest` / `unreadable`）が出る。中身の詳細はそのプロジェクトで`installed-skills --project-dir <root>`
+- 台帳（`projects.json`）は管理操作が成功するたびに自動で記録される。**台帳ができる前（0.9.0より前）から使っているプロジェクトは載らない**ので、`projects scan <dir>`で取り込む。走査先は必ず明示する（ドライブ全体を指定しない）。`--mode link`で入れたプロジェクトは`projects scan --from-store`でも拾える
+- `projects prune`はディレクトリやmanifestが消えたスコープを台帳から外すだけで、プロジェクトのファイルもイベント記録も触らない。外付けドライブのプロジェクトも外れ得るので先に`--dry-run`
+- 台帳は絶対パスを含むローカルファイルで、外へは送られない。記録を止めたいユーザーにはグローバル設定の`projects: {record: false}`か`SKILL_TOOLS_PROJECTS_DISABLE=1`を案内する（プロジェクトの`skill-tools.yaml`に書いても効かない）。詳細は`tools/skill-tools/docs/projects.md`
 
 ## `list-tools` / `install-tools` — repo-tools.yaml のCLIツール
 
