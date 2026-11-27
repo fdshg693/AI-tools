@@ -47,6 +47,22 @@
 
 台帳・イベントのファイルが読めない・不正・新しい版の skill-tools が書いたものなら、`projects` サブコマンドは終了コード `2` で止まります。
 
+## インストール数の集計（`report`）
+
+`skill-tools report` は、台帳・各スコープの manifest・`events.jsonl` から、スキル（`--kind hook` ならフック）ごとの数を出します。どのスキルがよく入れられているか・入れられていないかのラフな指標で、**スキルが実際に呼ばれた回数ではありません**（呼び出しは記録しません）。範囲は**この PC だけ**です。
+
+- `current`（`project` / `global`）— 今そのスキルを管理しているスコープの数。毎回 manifest から数え、イベントから逆算しません（イベントは台帳ができる前の導入や手作業の削除を含まないため）。同じスコープで複数の target（フックなら複数のエージェント）に入れていても 1 と数えます。
+- `unmanaged` — そのスキルの管理外のコピーを持つスコープの数。`installed-skills --unmanaged` の判定で `identical`、または同名のカタログスキルが 1 つだけの `modified` になったものです（同名が複数ある `modified` はどのスキルか決まらないので数えません）。1 スコープ 1 と数えます。manifest を持たないディレクトリは台帳に無いので数えません。スキルだけで、`--offline` では数えません。
+- `installs` / `removes` / `updates` — スコープ `project` / `global` の `install` / `remove` / `update` イベントの件数。`reinstall`・`adopt`・スコープ `store`（`store update`）は数えません。フックはエージェントごとに 1 件です。`--since YYYY-MM-DD` はその日のローカル時刻 0 時以降のイベントだけを数えます（`current` は常に今の値）。
+- 未導入 — カタログにあって上の数がすべて 0 のスキルも行として出します（`catalog` 列 `yes`）。逆に、manifest やイベントにあってカタログに無い ID は `catalog` 列 `no` です。`--offline` ではカタログを読まないので、未導入の行は出ず `catalog` 列は `-` です。フックは `distributable: false` のものをカタログに含めません。
+- 単位は canonical ID（フックはフック ID）です。canonical ID が変わったスキル（スキルの移動・再編）は、旧 ID と新 ID を別のスキルとして数えます。
+
+台帳のスコープのうち、ディレクトリが無い（`missing`）・manifest が無い（`no-manifest`）・manifest が読めない（`unreadable`）ものは数えず、外した件数を stderr に `warning:` で出します。`events.jsonl` の壊れた行も飛ばして件数を stderr に出し、集計は止めません。管理外のコピーの照合に失敗したスコープ（source が読めないなど）も、件数と理由を stderr に出して続けます。台帳や `events.jsonl` 自体が読めないときは終了コード `2`、カタログの source が読めないときは `3` です。
+
+`--json` は ID ごとの数だけでパスを含まないので、複数の PC の出力を手で足し合わせられます。skill-tools が集計を外へ送ることはありません。
+
+`list-skills --with-counts` は、一覧の末尾に `current` の合計を足します（`search` の並び順は変えません）。
+
 ## 全スコープへの操作（`--all-projects`）
 
 `update-skills` / `sync-skills` / `hooks update` / `hooks sync` に `--all-projects` を付けると、台帳の全スコープへ同じコマンドを順に実行します。確認だけなら先に `status --all-projects`（[commands.md](commands.md#status)）を使います。

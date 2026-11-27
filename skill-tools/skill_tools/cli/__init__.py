@@ -77,6 +77,7 @@ from .tools_cmd import (
 from .projects_cmd import PROJECTS_COMMANDS, _add_projects_command
 from .store_cmd import STORE_COMMANDS, _add_store_command
 from .status_cmd import _add_status_command, _command_status
+from .report_cmd import _add_report_command, _command_report
 from .self_update_cmd import _add_self_update_command, _command_self_update
 from .workflow import _add_workflow_command, _command_workflow
 
@@ -114,7 +115,7 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("hooks", ("hooks",)),
     ("tools", ("list-tools", "install-tools")),
     ("search", ("search", "build-index")),
-    ("status & config", ("status", "projects", "config", "self-update")),
+    ("status & config", ("status", "report", "projects", "config", "self-update")),
 )
 """Display groups for `skill-tools --help`. A new subcommand goes into one of these;
 any subcommand left out is still listed, after the groups."""
@@ -174,6 +175,7 @@ def build_parser(*, prog: str = "skill-tools") -> argparse.ArgumentParser:
     _add_build_index_command(commands)
     _add_store_command(commands)
     _add_status_command(commands)
+    _add_report_command(commands)
     _add_projects_command(commands)
     _add_config_command(commands)
     _add_self_update_command(commands)
@@ -324,6 +326,8 @@ def run(
             return code
     if args.command == "store":
         return STORE_COMMANDS[args.store_command](args, working_directory)
+    if args.command == "report":
+        return _command_report(args, working_directory)
     if args.command == "status":
         return _command_status(args, working_directory)
     if args.command == "projects":

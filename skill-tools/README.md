@@ -83,6 +83,7 @@ skill-tools --fb alpha --fb-text "検索結果の並びが期待と違った"
 skill-tools status
 skill-tools update-skills --all-projects --dry-run
 skill-tools projects list
+skill-tools report
 skill-tools self-update
 ```
 
@@ -98,7 +99,7 @@ skill-tools self-update
 - [docs/index-and-search.md](docs/index-and-search.md) — インデックスの鮮度ゲート・埋め込みの再利用・検索
 - [docs/safety.md](docs/safety.md) — transaction・journal・manifest schema・終了コード・Run logs
 - [docs/lockfile.md](docs/lockfile.md) — コミットできる lockfile `skill-tools.lock`・`sync-skills --locked`・`installed-skills --check-lock`
-- [docs/projects.md](docs/projects.md) — プロジェクト台帳（どのプロジェクトに入れたか）・操作の記録・`projects` サブコマンド
+- [docs/projects.md](docs/projects.md) — プロジェクト台帳（どのプロジェクトに入れたか）・操作の記録・`projects` サブコマンド・インストール数の集計（`report`）
 
 ## Development
 

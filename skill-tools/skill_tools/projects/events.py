@@ -205,6 +205,34 @@ def read_events(*, path: Path | None = None) -> tuple[Event, ...]:
     return tuple(events)
 
 
+def read_events_lenient(*, path: Path | None = None) -> tuple[tuple[Event, ...], int]:
+    """``(events, skipped)``: like ``read_events`` but an unusable line is counted, not raised.
+
+    For aggregation (``skill-tools report``), where one broken line must not
+    stop the whole count. An unreadable file still raises ``EventsError``.
+    """
+
+    path = _resolve_path(path)
+    if is_link_like(path):
+        raise EventsError(f"event record must not be a symlink: {path}")
+    try:
+        text = path.read_bytes().decode("utf-8", errors="replace")
+    except FileNotFoundError:
+        return (), 0
+    except OSError as exc:
+        raise EventsError(f"event record is unreadable: {path}: {exc}") from exc
+    events: list[Event] = []
+    skipped = 0
+    for line in text.split("\n")[:-1]:
+        if not line.strip():
+            continue
+        try:
+            events.append(_event_from_json(json.loads(line)))
+        except (json.JSONDecodeError, EventsError, TypeError, ValueError):
+            skipped += 1
+    return tuple(events), skipped
+
+
 def record_event(event: Event, *, path: Path | None = None) -> str | None:
     """``append_event`` for side-effect recording: returns a warning instead of raising."""
 

@@ -76,6 +76,7 @@ from ..projects.fleet import (
     ledger_scopes,
     refuse_global_overrides,
 )
+from ..projects.report import count_current
 from .lock_cmd import check_lock, ensure_project_scope
 from .recording import SkillChange, record_skill_changes
 from .arguments import (
@@ -114,6 +115,12 @@ def _add_list_command(commands) -> None:
         "list-skills", help="list deployable skills as source path, name, and file count"
     )
     _add_runtime_arguments(parser)
+    parser.add_argument(
+        "--with-counts",
+        action="store_true",
+        help="add a column with the number of ledger scopes that manage each skill now "
+        "(see `skill-tools report`)",
+    )
 
 
 def _add_install_command(commands) -> None:
@@ -254,10 +261,15 @@ def _command_list(args: argparse.Namespace, cwd: Path) -> int:
     config = _load_runtime_config(args, cwd)
     source = create_source(config)
     records = discover_catalog(source)
+    counts = count_current("skill") if args.with_counts else None
     for record in records:
         path = display_skill_path(record.canonical_id, source.descriptor)
-        print(f"{path}\t{record.bundle.name}\t{len(record.files)}")
+        column = "" if counts is None else f"\t{counts.total(record.canonical_id)}"
+        print(f"{path}\t{record.bundle.name}\t{len(record.files)}{column}")
     print(f"source: {_source_description(source)}", file=sys.stderr)
+    message = None if counts is None else counts.skipped_message()
+    if message:
+        print(message, file=sys.stderr)
     return 0
 
 

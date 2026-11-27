@@ -68,6 +68,9 @@ skill-tools projects list
 skill-tools projects scan C:\src --dry-run
 skill-tools projects scan --from-store
 skill-tools projects prune --dry-run
+skill-tools report
+skill-tools report --kind hook --since 2026-01-01 --json
+skill-tools list-skills --with-counts
 skill-tools self-update --dry-run
 skill-tools self-update
 skill-tools build-index --source local --repo C:\src\ai
@@ -86,6 +89,7 @@ skill-tools search --query "ローカルでベクトル検索したい" --top 5 
 ## スキル
 
 - `list-skills` は `source path<TAB>skill name<TAB>file count` を標準出力へ出し、解決済み source を stderr に出します。source path は local なら SKILL.md の絶対パス、GitHub なら `https://github.com/<owner>/<repo>/blob/<commit>/<path>` です。
+  - `--with-counts` は末尾に、そのスキルを今管理している台帳のスコープ数（プロジェクト + `--global`。`report` の `current`）の列を足します。数え方は [projects.md の「インストール数の集計」](projects.md#インストール数の集計report)。
 - `install-skills` は config の source から bundle を全件 staging してから配置します。選択子は source path・リポジトリ相対の canonical ID・一意な skill 名のいずれかです。既存 skill は `--overwrite` なしでは変更しません。`--dry-run` はコピーしません。コピー対象は[バンドルコピーの除外/包含ポリシー](bundle-policy.md)で絞り込まれ、`.venv` などの生成物や `.env` は既定で同梱されません。
   - 選択子がカタログに無く、それが source 内に実在する `SKILL.md` のパス（canonical ID、または local source の絶対パス）なら、`skill not found: <選択子> (<canonical ID> exists in the source but is not registered in ai-tools.yaml, ...)` と出します（終了コード `2`）。名前での指定は未登録の領域を探しません（source 全体の走査と同名の誤検出を避けるため）。
   - プロジェクトへ入れるとき（`--global` でないとき）、同じスキル名がグローバルの manifest にあれば `warning: <name> is also installed user-wide (~/...); agents may load both copies` を stderr に出して続行します（`--dry-run` も同じ）。manifest に無くても、各 target のユーザー全体の配置先（`--global` と同じ解決順。既定 `~/.claude/skills/`）に同名で `SKILL.md` を含むディレクトリがあれば、`warning: <name> also exists user-wide, not managed by skill-tools (~/...); agents may load both copies` を出します（手置き・旧版のコピー。`remove-skills --global` では消せません）。中身は比べず、manifest で報告したパスは重ねて報告しません。プラグイン経由の重複は確かめません。
@@ -165,6 +169,12 @@ skill-tools search --query "ローカルでベクトル検索したい" --top 5 
   - 出力は TSV（`kind` `id` `path` `state` `detail`。フックの `id` は `<hook> (<agent>)`）で、stderr に source と状態ごとの件数（`summary:`）を出します。`--json` は `{"scopes": [...]}` で、各 entry に `state`・`modified`／`missing`（manifest 相対のファイル一覧）・`detail`、スキルには `installedVersion`／`availableVersion` を付けます。
   - `--all-projects` は[プロジェクト台帳](projects.md)の全スコープ（プロジェクトのパス順、`--global` が最後）を順に見ます。各プロジェクトの設定はそのルートの `skill-tools.yaml`（とグローバル設定）で読み直し、全体への上書き（`--config` / `--source` / `--repo` / `--github-*`）は暗黙の source 切り替えになるので終了コード `2` で拒否します。source は同じ識別子ごとに 1 回だけ作ります（GitHub source の API 呼び出しを繰り返さない）。同じストアの entry を複数のプロジェクトが指していても、ストアの判定は 1 回です。TSV の先頭に `scope` 列が付き、ディレクトリが無い（`missing`）・manifest が無い（`no-manifest`）・読めない（`error`）スコープは `scope` 行で出して続けます。`--project-dir` / `--global` とは同時に使えません。
   - 終了コード: 一覧を出せれば、更新できるもの・drift があっても `0`。`--exit-code` を付けたときだけ、`up-to-date`／`intact` 以外の entry か `interrupted` のスコープがあれば `5`。設定・source・manifest の異常は `2`／`3`／`4`（`--all-projects` では全スコープを出し終えてから、起きた異常のうち最大のコードで終わる）。
+- <a id="report"></a>`report [--json] [--kind skill|hook] [--since YYYY-MM-DD] [--sort current|total|name] [--offline]` は、スキル（`--kind hook` ならフック）ごとのインストール数を、この PC の台帳・manifest・イベント記録から集計します。**呼び出し回数ではなくインストール数**のラフな指標です。何も変更しません。
+  - 出力は TSV（`id` `current` `project` `global` `unmanaged` `installs` `removes` `updates` `catalog`）。`--json` は `{"kind", "since", "offline", "skippedScopes", "skippedEvents", "items": [{"id", "current": {"project", "global", "total"}, "unmanaged", "installs", "removes", "updates", "inCatalog"}]}` で、パスを含みません。
+  - `--sort` の既定は `current`（今の導入数の多い順）、`total` はインストール回数の多い順、`name` は ID 順です。
+  - `--offline` は source を読まず、カタログ（未導入のスキル・`catalog` 列）と管理外のコピー（`unmanaged` 列）を出しません（`-` / `null`）。
+  - `--config` / `--source` / `--repo` / `--github-*` は、未導入のスキルを出すためのカタログだけを選びます。管理外のコピーの照合は、各スコープ自身の設定で行います。
+  - 数の定義・数えないもの・終了コードは [projects.md の「インストール数の集計」](projects.md#インストール数の集計report)。
 - `projects list|scan|prune|forget` は、skill-tools が管理するプロジェクトと `--global` の台帳を表示・取り込み・掃除します。挙動・記録の範囲・無効化は [projects.md](projects.md)。
 - `config show` は採用した設定ファイル、グローバル設定ファイルのパス、`config.cwd`（CWD の `skill-tools.yaml`。`--project-dir` 指定時は `(not read: --project-dir)` を付ける）と `config.project`（実際に重ねるプロジェクトの `skill-tools.yaml` と `found` / `missing`）、source 種別、index path、fb path、解決済みの `self_skill` を出して終了します。`SKILL_TOOLS_FB_DIR` で上書きしているときはそのパスも出します。API key の値は出しません。
   - `source.*` は**スキルカタログの取得元**（local ならリポジトリのパス）で、この CLI 自身の場所ではありません。CLI 自身は `package.pyproject`（`pyproject.toml` の絶対パス）と `package.readme`（`[project].readme` が指すファイル）で出します。wheel など `pyproject.toml` が同梱されないインストールでは `package.pyproject: (not shipped with this install)` と `package.dir`（`skill_tools` パッケージの場所）を出し、`package.readme` は出さず終了コード `0` で終わります。
