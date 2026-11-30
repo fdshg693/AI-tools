@@ -22,6 +22,7 @@ from .manifest import (
     validate_manifest,
     verify_entry,
     verify_managed_entry,
+    with_version,
     write_manifest,
 )
 from ..models import ConfigError, InstallError, SkillBundle
@@ -632,6 +633,47 @@ def execute_file_transaction(
         raise
 
 
+def record_entry_versions(
+    cwd: Path,
+    versions: dict[str, str | None],
+    *,
+    state_dir: Path | None = None,
+) -> None:
+    """Rewrite only the manifest so each entry records its version; no file moves.
+
+    ``versions`` maps an install path (compared case-insensitively) to the
+    version to record (None drops it). This is how ``update-skills`` fills in
+    the version of an unchanged skill without re-copying it. A single atomic
+    manifest replace needs no journal.
+    """
+
+    with _project_install_lock(cwd, state_dir=state_dir):
+        record_entry_versions_locked(cwd, versions, state_dir=state_dir)
+
+
+def record_entry_versions_locked(
+    cwd: Path,
+    versions: dict[str, str | None],
+    *,
+    state_dir: Path | None = None,
+) -> None:
+    """``record_entry_versions`` for a caller that already holds the project lock."""
+
+    wanted = {path.casefold(): version for path, version in versions.items()}
+    recover_transaction(cwd, state_dir=state_dir)
+    manifest = load_project_manifest(cwd, state_dir=state_dir)
+    changed = False
+    entries = []
+    for entry in manifest["entries"]:
+        key = entry["installPath"].casefold()
+        if key in wanted and entry.get("version") != wanted[key]:
+            entry = with_version(entry, wanted[key])
+            changed = True
+        entries.append(entry)
+    if changed:
+        write_manifest(manifest_path(cwd, state_dir=state_dir), {**manifest, "entries": entries})
+
+
 def execute_install(
     source,
     plan: tuple[InstallPlan, ...],
@@ -1025,6 +1067,7 @@ def execute_link_install_locked(
                     project_root=root,
                     source_descriptor=source_descriptor,
                     store_path=item.store_path,
+                    version=item.bundle.version,
                     relativize_source=uses_project_state(root, state_dir),
                 )
                 entries = [

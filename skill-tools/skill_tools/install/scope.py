@@ -70,6 +70,10 @@ def resolve_scope(args: argparse.Namespace, cwd: Path) -> InstallScope:
     """Resolve ``--global``, ``--project-dir`` (relative to the real CWD), or the CWD."""
 
     project_dir = getattr(args, "project_dir", None)
+    if getattr(args, "all_projects", False):
+        if project_dir is not None or getattr(args, "global_scope", False):
+            raise ConfigError("--all-projects cannot be used with --project-dir or --global")
+        raise ConfigError("--all-projects selects several scopes; resolve them from the ledger")
     if getattr(args, "global_scope", False):
         if project_dir is not None:
             raise ConfigError("--global and --project-dir cannot be used together")

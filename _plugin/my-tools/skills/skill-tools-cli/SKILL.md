@@ -14,7 +14,7 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・使い方FBの判断基準
-  version: 1.2.15
+  version: 1.2.21
 ---
 
 # skill-tools の使い方
@@ -40,7 +40,7 @@ meta:
 skill-tools config show
 ```
 
-出力は採用した設定ファイル、グローバル設定とCWD設定のパス、`source.type`、index path、`fb.path`、`self_skill`、fingerprint / 解決済み commit、この CLI 自身の場所（`package.pyproject` / `package.readme`）。APIキーの値は出ない。`source.*` はスキルカタログの取得元で、CLI 自身の位置ではない。`list-skills`・`build-index`は解決済みsourceをstderrへ`source: ...`で出すので、標準出力をパイプしてもsourceの確認はできる。
+出力は採用した設定ファイル、グローバル設定とCWD設定のパス、`source.type`、index path、`fb.path`、`self_skill`、fingerprint / 解決済み commit、この CLI 自身の場所（`package.pyproject` / `package.readme`）。APIキーの値は出ない。`source.*` はスキルカタログの取得元で、CLI 自身の位置ではない。**スキルが思った場所に入らないときは`skill-tools config explain <skill>`**（`--target t`・`--global`も可）。各targetの配置先と、決め手のキー・層（組み込み既定 / グローバル設定 / プロジェクト設定 / `--config`）、記録済みentryの場所（`managed at`。設定を変えても既存entryは動かない）を出す。`list-skills`・`build-index`は解決済みsourceをstderrへ`source: ...`で出すので、標準出力をパイプしてもsourceの確認はできる。
 
 ### 設定の層と、どれを触るか
 
@@ -114,7 +114,7 @@ skill-tools install-skills --global alpha --dry-run
 - **配置先の切り替え（スコープ）:** 別のプロジェクトへ入れるなら`--project-dir <path>`（CWDではなくそのプロジェクトの`skill-tools.yaml`を重ねる）。**全プロジェクト共通で使いたいスキルは`--global`**（ホーム配下、既定は`~/.claude/skills/`。どこから実行してもプロジェクトの`skill-tools.yaml`は読まない）。2つは同時に付けられない。プロジェクトへ入れるスキルが`--global`にも入っていると`warning: <name> is also installed user-wide`が、skill-tools管理外の同名コピー（手置き・旧版）がユーザー全体の配置先にあると`warning: <name> also exists user-wide, not managed by skill-tools`が出る（どちらも続行する）。エージェントが両方読むので、どちらか一方でよいかユーザーに確認する。管理外のコピーは`remove-skills --global`では消せないので、消すならユーザーに手で消してもらう。`installed-skills` / `update-skills` / `remove-skills`にも入れたときと同じスコープを付ける（グローバルの manifest は`SKILL_TOOLS_HOME/global`か`%LOCALAPPDATA%\skill-tools\global`等の別領域にある）
 - `--global`の配置先は`targets.<name>.global_destination` → `targets.<name>.destination` → トップレベル`global_destination` → `.claude/skills`の順で決まる。Antigravity（`~/.gemini/config/skills`）のようにプロジェクトとユーザーで相対パスが違うtargetだけ`global_destination`を書く。`skills.<id>.destination(s)`はプロジェクト専用で`--global`では使わない
 - **ホーム（またはその親）をプロジェクトのルートにした`install-skills` / `update-skills`は終了コード`2`で止まる。** ユーザーには`--global`を案内する。以前ホームで入れたものは、ホームで`remove-skills`してから`--global`で入れ直す（`installed-skills` / `remove-skills`はホームでも動く）
-- `--target name[,name...]`を指定すると、同じbundleを複数targetへ配置する。`targets.<name>.destination`がtargetの既定配置先で、`skills.<canonical-id>.destinations.<target>`がskill単位の上書き。target指定時の優先順位はskill target override → target既定 → legacy `skills.<id>.destination` → `.claude/skills`。`--target`未指定時はこれまでのdestination設定・既定値を維持する
+- `--target name[,name...]`を指定すると、同じbundleを複数targetへ配置する。`targets.<name>.destination`がtargetの既定配置先で、`skills.<canonical-id>.destinations.<target>`がskill単位の上書き。target指定時の優先順位は`skills.<id>.destinations.<t>` → `targets.<t>.destination` → `skills.<id>.destination` → `.claude/skills`。`--target`省略時は`skills.<id>.destination` → `.claude/skills`。`skills.<id>.destination`は旧形式ではなく「`--target`を省いたときのスキル個別の配置先」（非推奨ではない）。`--dry-run`の行末に決め手のキーが`(from targets.agents.destination)`の形で付く
 - **既存のskillディレクトリは`--overwrite`なしでは変更しない。** 上書きになる場合はまず`--dry-run`で配置先を確認し、ユーザーに上書き可否を確認してから`--overwrite`を付ける
 - `--dry-run`はコピーせず、target指定時には`would install<TAB>source path<TAB>canonical ID<TAB>target名<TAB>最終相対path`をtargetごとに表示する。target未指定時の既存出力は変わらない
 - 全bundle×targetをstagingしてから置換し、途中で失敗したら完了済みの置換をrollbackする。project単位lockでinstallを直列化し、lock内でもdestinationを再検証する。中途半端な状態を手で片付ける前提で組まない
@@ -135,21 +135,40 @@ skill-tools installed-skills --global
 
 - `installed-skills`はmanifestだけを読み、sourceやnetworkを参照しない
 - `update-skills`はmanifestを起点に同じsource identityのentryだけを扱う。GitHubは記録されたrefを再解決し、別repo/refへの暗黙切替は拒否する。catalogから消えたskillは削除せず警告する。sourceの中身が記録と同じentryは`unchanged`と出して書き換えない（`--dry-run`も同じ）ので、`update` / `would update`の行だけが実際に変わるもの
+- SKILL.mdに`meta.version`があるスキルは、install/update の行末に版の列が付く（`1.0.0 -> 1.1.0`、版を上げずに中身が変わったら`(content changed, version not bumped)`）。`installed-skills`のTSVは末尾が`version`列（無ければ`(none)`）。版は表示と記録だけで、更新の要否はhashで決まる
 - `remove-skills`はmanifest entryだけを対象にし、source・catalog・networkを必要としない。未管理directoryは検索・削除しない
 - `update-skills` / `remove-skills`はmanifestに記録したファイルのhash drift・欠落・symlinkがあれば既定で中止する（`.venv/`などmanifest外のファイルはdriftにせず、ディレクトリごと消える旨を`note:`で出す）。エラーの`(modified: ...; missing: ...)`に該当ファイルがすべて出るので、ユーザーの編集を残すべきか確かめてから`--force`を選ぶ。`--force`は対象managed directory内の変更を置換・削除し得るため、先に`--dry-run`で対象を確認する。symlinkやproject外pathの拒否はforceでも無効化しない
 - install-skills/update-skills/remove-skillsはjournalで中断を記録する。process termination時は次回managed操作でrollbackを試みるが、複数pathの完全な原子性や電断・storage障害時の復旧は保証しない
+
+### `installed-skills --unmanaged` / `adopt` — 手で置いたスキルを管理下に入れる
+
+```powershell
+skill-tools installed-skills --unmanaged
+skill-tools adopt alpha --dry-run
+skill-tools adopt alpha
+skill-tools adopt --all
+skill-tools installed-skills --unmanaged --global
+```
+
+- **「手で置いた・旧版で入れたスキルを`update-skills`の対象にしたい」「入っているのに`installed-skills`に出ない」ときは、まず`installed-skills --unmanaged`。** 配置先にあってmanifestに無いスキルを、カタログの同じスキルと`identical`（同一）/ `modified`（変更したコピー）/ `unknown`（カタログに無い）で出す。`--offline`はsourceを読まず名前と場所だけ。`--all-projects`で台帳の全スコープを1つの表で見られる
+- `identical`は`adopt <名前かパス>`（スコープ内すべてなら`adopt --all`）で、ファイルを動かさずmanifestへ記録する。以後は`install-skills`で入れたものと同じく`update-skills` / `remove-skills`の対象になる。入れ直しではないので台帳の`install`回数にも数えない
+- `modified`は`adopt`できない（終了コード`4`）。ユーザーの編集を捨ててよいか確かめてから、案内どおり`install-skills --overwrite <canonical ID>`で入れ直す。`unknown`は終了コード`2`で、skill-toolsでは管理できない
+- target は配置先から逆引きする。複数のtargetが同じ場所を指すと終了コード`2`で止まるので`--target <name>`（target無しなら`--target default`）を付ける。ホームの`~/.claude/skills`のスキルは`adopt --global`で取り込む（ホームをプロジェクトとしては扱わない）
 
 ### `sync-skills` — 設定に書いた一覧に揃える（clone 後のセットアップ）
 
 ```powershell
 skill-tools sync-skills --dry-run
 skill-tools sync-skills
+skill-tools sync-skills --update --dry-run
 ```
 
-- 入れたいスキルを設定のトップレベル`install_skills: [self, <canonical ID>, <name>, ...]`に書くと、`sync-skills`が未管理のものを入れ、manifestにあって一覧から外れたものを消す。既存の管理スキルは触らない（更新は`update-skills`）。手で置いたスキルは消さない
+- 入れたいスキルを設定のトップレベル`install_skills: [self, <canonical ID>, <name>, ...]`に書くと、`sync-skills`が未管理のものを入れ、manifestにあって一覧から外れたものを消す。既存の管理スキルは既定では触らない（更新は`update-skills`）。手で置いたスキルは消さない
+- **「設定どおりに全部揃えたい（中身も最新に）」なら`sync-skills --update`。** 追加・削除に加えて、一覧に残る管理スキルを`update-skills`と同じく更新する。drift検査は全段を先に済ませてから削除→更新→追加の順に適用する。`--update`のときの`--force`は更新するスキルの手編集も上書きするので、必ず先に`--dry-run`を見せる。毎回更新したいなら設定`sync: {update: true}`（`--no-update`で打ち消し。0.10.x以前のskill-toolsはこのキーで止まる）。`--locked`とは併用不可（終了コード`2`）
 - リポジトリが`skill-tools.example.yaml`のようなサンプルに一覧を持っているなら、clone後は`cp skill-tools.example.yaml skill-tools.yaml && skill-tools sync-skills`で揃える。個別に`install-skills`を打ち直さない
 - 消すスキルにdriftがある・入れる先に未管理のディレクトリがある・一覧にカタログ外の選択子がある場合は、何も変えずに止まる（`--force` / `--overwrite`は`remove-skills` / `install-skills`と同じ意味）。`install_skills`が無い・空なら終了コード`2`
 - プロジェクトの一覧はグローバルの一覧を丸ごと置き換える（連結しない）。方式は`install_mode`、配置先は`--target`なしの`install-skills`と同じ
+- チームや別の PC で同じスキル構成（同じ版・同じ中身）にしたいときは、`skill-tools lock`（または設定`lockfile: true`で操作のたびに自動）で`skill-tools.lock`を書いてコミットし、clone 先では`skill-tools sync-skills --locked`で入れる。source の中身・`install_skills`・入っているスキルが lockfile と違えば、何も変えずに終了コード`4`で止まる（source を lockfile の commit へ巻き戻すことはしない）。入っている状態の確認だけなら`skill-tools installed-skills --check-lock`。詳細は`tools/skill-tools/docs/lockfile.md`
 
 ### `--mode link` / `store` — 共有ストアへのリンクで配る
 
@@ -168,6 +187,24 @@ skill-tools store gc --dry-run
 - `remove-skills`はリンクだけを消し、ストアのentryは残る。参照されなくなったentryは`store gc`で消す（先に`--dry-run`）
 - リンクにした配置先は`.gitignore`に入れるようユーザーに勧める（Git for WindowsはJunctionの中身を通常ファイルとしてコミットしてしまう）
 - スキルがエージェントの一覧に出ない（Antigravityなどはリンクを読まない報告がある）ときは`--mode copy --overwrite`に戻す。Windowsでストアの更新が終了コード`4`で止まり「file in the store open」と出たら、スキルを開いているエディタやエージェントを閉じて再実行する
+
+### `projects` — どのプロジェクトに入れたかを探す
+
+```powershell
+skill-tools projects list
+skill-tools projects scan C:\src --dry-run
+skill-tools projects scan --from-store
+skill-tools projects prune --dry-run
+skill-tools report
+skill-tools report --kind hook --json
+```
+
+- **「どのプロジェクトに入れたか分からない」「入れたはずのスキルが見つからない」ときは、プロジェクトを手で探し回らず`projects list`。** skill-toolsが管理したプロジェクトと`--global`ごとに、ルート・最終確認時刻・スキル数・フック数・状態（`ok` / `missing` / `no-manifest` / `unreadable`）が出る。中身の詳細はそのプロジェクトで`installed-skills --project-dir <root>`
+- 台帳（`projects.json`）は管理操作が成功するたびに自動で記録される。**台帳ができる前（0.9.0より前）から使っているプロジェクトは載らない**ので、`projects scan <dir>`で取り込む。走査先は必ず明示する（ドライブ全体を指定しない）。`--mode link`で入れたプロジェクトは`projects scan --from-store`でも拾える
+- `projects prune`はディレクトリやmanifestが消えたスコープを台帳から外すだけで、プロジェクトのファイルもイベント記録も触らない。外付けドライブのプロジェクトも外れ得るので先に`--dry-run`
+- **「全プロジェクトのスキル・フックを最新にしたい」ときは、まず`status --all-projects`で古い・drift・source違いを確認してから`update-skills --all-projects` / `hooks update --all-projects`（設定どおりに揃えるなら`sync-skills --all-projects --update`）。** 先に`--dry-run`を付けて結果をユーザーに見せる。各プロジェクトはそれぞれの`skill-tools.yaml`で動き、1つ失敗しても残りを続け、最後に最大の終了コードで終わる。`--all-projects`に`--source` / `--config`などの上書きは付けられない（終了コード`2`）。1プロジェクトだけなら`status`（`--project-dir`）。詳細は`tools/skill-tools/docs/projects.md`
+- **「どのスキルがよく使われているか・使われていないか」と聞かれたら`report`。** スキルごとに、今入れているスコープ数（`current`。プロジェクト / `--global`）・管理外のコピーを持つスコープ数（`unmanaged`）・累計の`install` / `remove` / `update`回数を出し、カタログにあって一度も入れていないスキルも0件で出る（`--sort total`で回数順、`--since YYYY-MM-DD`で期間、`--kind hook`でフック）。**呼び出し回数ではなくインストール数の指標**で、範囲はこのPCだけ、と添えて答える。`--offline`はsourceを読まない代わりに未導入と管理外のコピーを出さない。一覧に数を並べるだけなら`list-skills --with-counts`
+- 台帳は絶対パスを含むローカルファイルで、外へは送られない。記録を止めたいユーザーにはグローバル設定の`projects: {record: false}`か`SKILL_TOOLS_PROJECTS_DISABLE=1`を案内する（プロジェクトの`skill-tools.yaml`に書いても効かない）。詳細は`tools/skill-tools/docs/projects.md`
 
 ## `list-tools` / `install-tools` — repo-tools.yaml のCLIツール
 
@@ -210,6 +247,7 @@ skill-tools hooks installed
 skill-tools hooks update --dry-run
 skill-tools hooks remove nested_agents_md --agent codex
 skill-tools hooks sync --dry-run
+skill-tools hooks sync --update --dry-run
 skill-tools hooks install --global --agent claude,codex nested_agents_md --dry-run
 skill-tools hooks installed --global
 ```
@@ -217,7 +255,7 @@ skill-tools hooks installed --global
 - 対象はsourceの`repo-hooks.yaml`が指す`catalog.json`（agent-toolingのビルド生成物）。`repo-hooks.yaml`が無いsourceは「フック0件」でエラーにしない。`list`は`hook id<TAB>agents<TAB>summary`を出し副作用なし。`distributable: false`（このリポジトリ構造前提のフック）は`--all`を付けたときだけ出る
 - エージェントは`claude` / `codex` / `cursor` / `antigravity` / `kilo`。`--agent`省略時は設定の`hooks.default_agents`、それも無ければ終了コード`2`。配置先・Claudeの登録先（`settings_file: project|local`）は`skill-tools.yaml`の`hooks.agents.<agent>`で変える
 - `install`はファイル配置・seed設定（未存在時だけ）・登録ファイル（`.claude/settings.json` / `.codex/hooks.json` / `.cursor/hooks.json` / `.agents/hooks.json`。Kiloは無し）へのエントリ追加・manifest記録を1トランザクションで行う。**インストール＝有効化**で、無効化したいなら`remove`する
-- 入れるフックを設定ファイルで宣言するなら`hooks.install.<agent>: [hook-id, ...]`を書いて`hooks sync`。未管理の列挙フックを入れ、列挙から外れた管理フックを消す（既存の管理フックは触らないので、更新は`hooks update`）。`hooks.install`が空なら終了コード`2`
+- 入れるフックを設定ファイルで宣言するなら`hooks.install.<agent>: [hook-id, ...]`を書いて`hooks sync`。未管理の列挙フックを入れ、列挙から外れた管理フックを消す（既存の管理フックは既定では触らない。更新は`hooks update`、または`hooks sync --update`で揃えるついでに更新）。`hooks.install`が空なら終了コード`2`
 - **登録ファイルで書き換えるのはskill-toolsが追加したエントリだけ。** 利用者自身のエントリは保持する。同じフックファイルを実行する管理外エントリがあると二重発火の警告が出る（自動削除しない）ので、どちらを残すかユーザーに確認する
 - `update` / `remove`は配置ファイルの変更・登録エントリの手編集をdriftとして中止する。`--force`の前に`--dry-run`で対象を確認する。seed設定は利用者が編集する前提なので追跡せず、`remove`でも消さない
 - 配置後にフックが発火しない場合は、AIツールのセッション再起動を案内する

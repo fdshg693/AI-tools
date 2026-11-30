@@ -18,7 +18,7 @@ meta:
   requires_skills: none
   status: experimental
   description: no description
-  version: 1.0.5
+  version: 1.0.6
 ---
 
 ## エントリポイント: `pyinspect` コマンド
@@ -45,7 +45,7 @@ meta:
    No  -> 通常の知識または別ツール
 ```
 
-シグネチャや実装の確認は 3。Microsoft/Azure 公式ドキュメントは `ms-learn`。一般 Web は `tav-cli` / `tav-lit`。
+シグネチャや実装の確認は 3。Microsoft/Azure 公式ドキュメントは `ms-learn`。一般 Web は `tav-cli` / `web-lookup`。
 
 入力は PyPI 名と任意バージョンだけ。extras / URL / git+ は対象外。lockfile / `pyproject.toml` のパスを specifier に渡さない。
 

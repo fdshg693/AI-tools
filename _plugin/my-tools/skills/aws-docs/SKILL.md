@@ -17,7 +17,7 @@ meta:
   requires_skills: none
   status: experimental
   description: no description
-  version: 0.1.2
+  version: 0.1.3
 ---
 
 ## エントリポイント: `awsdocs` コマンド
@@ -80,7 +80,7 @@ transition to Glacier"` を既定で引くと1位が Blog で、公式 User Guid
   URL は推測で組み立てず、search 結果の `URL:` 行を使う
 - 取得できる URL は AWS 系のみ(docs.aws.amazon.com、aws.amazon.com、repost.aws の
   Knowledge Center、docs.amplify.aws、strandsagents.com、一部 GitHub README 等)。
-  それ以外は exit 3。一般サイトは `tav-lit` を使う
+  それ以外は exit 3。一般サイトは `web-lookup` の `page` を使う
 - `availability --filter` の名前は完全一致(`"AWS Lambda"`、`"Lambda+Invoke"`、
   `"AWS::Lambda::Function"`)。誤ると exit 3 で「did you mean」が stderr に出る
 
@@ -156,6 +156,6 @@ transition to Glacier"` を既定で引くと1位が Blog で、公式 User Guid
   JavaScript v3、CDK のライブラリ API 等)。まずこのスキルで `--topic reference_documentation`
   を引き、プロジェクトの固定バージョンに合わせた API シグネチャ・コード例が要るときに
   `use-context` を併用する
-- **`tav-cli` / `tav-lit`**: AWS 以外のサイト、複数サイト横断の一般 Web 調査、
+- **`tav-cli` / `web-lookup`**: AWS 以外のサイト、複数サイト横断の一般 Web 調査、
   このスキルで取得できない URL
 - AWS API の実行・リソース操作・デプロイはこのスキルの対象外(ドキュメント参照専用)

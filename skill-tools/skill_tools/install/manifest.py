@@ -4,9 +4,11 @@ Schema v2 adds a ``hooks`` array next to the skill ``entries``. Schema v3 adds
 ``mode`` to every skill entry (``copy`` or ``link``) and, for a link entry, the
 store-relative ``store`` path of the store entry its link points at. A link
 entry's ``files`` is empty: the store's own manifest holds the hashes. v1 and
-v2 files are still read (their entries are copies) and are upgraded to v3 on
-the next write, so every writer must carry the other array forward instead of
-rebuilding the manifest from one side.
+v2 files are still read (their entries are copies). Schema v4 adds an optional
+``version`` to a skill entry: the SKILL.md ``meta.version`` of what was placed
+(for a link entry, of the store entry it points at). v1-v3 files are upgraded
+to v4 on the next write, so every writer must carry the other array forward
+instead of rebuilding the manifest from one side.
 """
 
 from __future__ import annotations
@@ -23,8 +25,8 @@ from typing import Any
 from ..models import InstallError, SkillBundle
 from ..fs_links import is_link_like, link_target, same_path
 
-MANIFEST_SCHEMA_VERSION = 3
-_READABLE_SCHEMA_VERSIONS = (1, 2, 3)
+MANIFEST_SCHEMA_VERSION = 4
+_READABLE_SCHEMA_VERSIONS = (1, 2, 3, 4)
 INSTALL_MODES = ("copy", "link")
 MANIFEST_RELATIVE_PATH = PurePosixPath(".skill-tools/manifest.json")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -67,9 +69,11 @@ def _validate_entry(value: object) -> dict[str, Any]:
     if (
         not isinstance(value, dict)
         or not required <= set(value)
-        or not set(value) - required <= {"mode", "store"}
+        or not set(value) - required <= {"mode", "store", "version"}
     ):
         raise InstallError("managed manifest contains an invalid entry")
+    if "version" in value:
+        _validate_version(value["version"])
     mode = value.get("mode", "copy")
     if mode not in INSTALL_MODES:
         raise InstallError(f"managed manifest entry has an invalid mode: {mode!r}")
@@ -125,6 +129,26 @@ def _validate_entry(value: object) -> dict[str, Any]:
     if store is not None:
         validated["store"] = store
     return validated
+
+
+def _validate_version(value: object) -> str:
+    if (
+        not isinstance(value, str)
+        or not value
+        or value != value.strip()
+        or any(char in value for char in "\t\r\n")
+    ):
+        raise InstallError("managed manifest entry has an invalid version")
+    return value
+
+
+def with_version(entry: Mapping[str, Any], version: str | None) -> dict[str, Any]:
+    """``entry`` recording ``version`` (None drops the key: the skill has no version)."""
+
+    updated = {key: item for key, item in entry.items() if key != "version"}
+    if version is not None:
+        updated["version"] = _validate_version(version)
+    return updated
 
 
 def _validate_source(source: object) -> dict[str, str]:
@@ -198,7 +222,7 @@ def hook_file_paths(entry: Mapping[str, Any]) -> tuple[str, ...]:
 
 
 def validate_manifest(value: object) -> dict[str, Any]:
-    """Validate a v1, v2 or v3 manifest and return it in the current (v3) shape."""
+    """Validate a v1-v4 manifest and return it in the current (v4) shape."""
 
     if not isinstance(value, dict) or "schemaVersion" not in value:
         raise InstallError("managed manifest must contain schemaVersion and entries")
@@ -220,6 +244,8 @@ def validate_manifest(value: object) -> dict[str, Any]:
         isinstance(entry, dict) and ({"mode", "store"} & set(entry)) for entry in entries
     ):
         raise InstallError(f"managed manifest v{version} entries must not have mode or store")
+    if version < 4 and any(isinstance(entry, dict) and "version" in entry for entry in entries):
+        raise InstallError(f"managed manifest v{version} entries must not have version")
     validated = [_validate_entry(entry) for entry in entries]
     identities = [entry["installPath"].casefold() for entry in validated]
     if len(identities) != len(set(identities)):
@@ -310,7 +336,7 @@ def make_entry(
         "source": normalized_source(source_descriptor, project, relativize=relativize_source),
         "files": files,
     }
-    return _validate_entry(entry)
+    return _validate_entry(with_version(entry, bundle.version))
 
 
 def make_link_entry(
@@ -323,9 +349,14 @@ def make_link_entry(
     project_root: Path,
     source_descriptor: Mapping[str, str],
     store_path: str,
+    version: str | None = None,
     relativize_source: bool = True,
 ) -> dict[str, Any]:
-    """A link entry for the link at ``install_path`` (its last component is not resolved)."""
+    """A link entry for the link at ``install_path`` (its last component is not resolved).
+
+    ``version`` is the store entry's recorded version, so the project shows what
+    its link actually points at rather than what the catalog has now.
+    """
 
     project = project_root.resolve()
     parent = install_path.parent.resolve()
@@ -345,7 +376,7 @@ def make_link_entry(
         "mode": "link",
         "store": store_path,
     }
-    return _validate_entry(entry)
+    return _validate_entry(with_version(entry, version))
 
 
 def link_install_path(project_root: Path, entry: Mapping[str, Any]) -> Path:
@@ -462,6 +493,34 @@ def resolve_install_path(project_root: Path, entry: Mapping[str, Any]) -> Path:
     return resolved
 
 
+def copy_entry_drift(target: Path, entry: Mapping[str, Any]) -> tuple[list[str], list[str]]:
+    """``(modified, missing)``: recorded files of a copy entry whose content differs or is gone.
+
+    ``target`` is the resolved install directory. A symlink on any recorded
+    file's path raises ``InstallError`` (that is never a plain drift). Nothing
+    is written, and files outside the manifest are ignored.
+    """
+
+    modified: list[str] = []
+    missing: list[str] = []
+    for relative, expected_hash in sorted(entry["files"].items()):
+        current = _recorded_file_path(target, relative)
+        if not current.is_file():
+            missing.append(relative)
+        elif hashlib.sha256(current.read_bytes()).hexdigest() != expected_hash:
+            modified.append(relative)
+    return modified, missing
+
+
+def _recorded_file_path(target: Path, relative: str) -> Path:
+    current = target
+    for part in PurePosixPath(relative).parts:
+        current = current / part
+        if is_link_like(current):
+            raise InstallError(f"managed installation contains a symlink: {current}")
+    return current
+
+
 def verify_entry(project_root: Path, entry: Mapping[str, Any], *, force: bool = False) -> Path:
     """Reject drift in the files the manifest records; ignore everything else.
 
@@ -470,7 +529,8 @@ def verify_entry(project_root: Path, entry: Mapping[str, Any], *, force: bool = 
     ``force`` the file must exist as a regular file with the recorded hash.
     Unmanaged files such as ``.venv/`` or ``__pycache__/`` are neither scanned
     nor treated as drift; they disappear with the directory on update/remove
-    (see :func:`unmanaged_paths`).
+    (see :func:`unmanaged_paths`). ``copy_entry_drift`` returns the same
+    findings as lists instead of raising.
     """
 
     validated = _validate_entry(dict(entry))
@@ -479,20 +539,11 @@ def verify_entry(project_root: Path, entry: Mapping[str, Any], *, force: bool = 
     target = resolve_install_path(project_root, validated)
     if not target.is_dir():
         raise InstallError(f"managed installation is missing: {target}")
-    modified: list[str] = []
-    missing: list[str] = []
-    for relative, expected_hash in sorted(validated["files"].items()):
-        current = target
-        for part in PurePosixPath(relative).parts:
-            current = current / part
-            if is_link_like(current):
-                raise InstallError(f"managed installation contains a symlink: {current}")
-        if force:
-            continue
-        if not current.is_file():
-            missing.append(relative)
-        elif hashlib.sha256(current.read_bytes()).hexdigest() != expected_hash:
-            modified.append(relative)
+    if force:
+        for relative in sorted(validated["files"]):
+            _recorded_file_path(target, relative)
+        return target
+    modified, missing = copy_entry_drift(target, validated)
     drift = [
         (label, paths) for label, paths in (("modified", modified), ("missing", missing)) if paths
     ]

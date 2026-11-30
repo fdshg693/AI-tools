@@ -189,6 +189,19 @@ def isolated_user_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.delenv("SKILL_TOOLS_CONFIG", raising=False)
 
 
+@pytest.fixture(autouse=True)
+def isolated_state_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the projects ledger, event record, store, and global state out of the real home.
+
+    Every managed command records into ``SKILL_TOOLS_HOME``; without this a test
+    run would fill the developer's real ``projects.json`` / ``events.jsonl``.
+    ``isolated_home`` (and individual tests) may point it elsewhere afterwards.
+    """
+
+    monkeypatch.setenv("SKILL_TOOLS_HOME", str(tmp_path / "skill-tools-home"))
+    monkeypatch.delenv("SKILL_TOOLS_PROJECTS_DISABLE", raising=False)
+
+
 @pytest.fixture
 def isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     """Point home, config, cache, and state locations at tmp directories.

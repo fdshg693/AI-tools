@@ -24,15 +24,19 @@ from ..install.installer import (
     load_project_manifest,
     recover_transaction,
 )
-from ..models import ConfigError, InstallError
+from ..models import EmptyInstallListError, InstallError
 from ..install.scope import InstallScope, ensure_outside_store, ensure_project_root_allowed
+from ..projects.fleet import SourceCache
+from .recording import record_hook_changes
 from .arguments import (
     _manifest_source_label,
     _add_runtime_arguments,
     _add_scope_arguments,
+    _add_update_argument,
     _entry_matches_source,
     _load_runtime_config,
     _source_description,
+    resolve_sync_update,
 )
 
 
@@ -86,7 +90,7 @@ def _add_hooks_command(commands) -> None:
         "update", help="update hooks managed in this project (or with --global, user-wide)"
     )
     _add_runtime_arguments(update)
-    _add_scope_arguments(update, global_option=True)
+    _add_scope_arguments(update, global_option=True, all_projects=True)
     update.add_argument("hooks", nargs="*", help="managed hook ids (default: every managed hook)")
     update.add_argument("--agent", help=f"only update these agents ({agent_help})")
     update.add_argument("--dry-run", action="store_true", help="show changes without applying")
@@ -102,7 +106,7 @@ def _add_hooks_command(commands) -> None:
         "hooks that are missing and remove managed hooks that are no longer listed",
     )
     _add_runtime_arguments(sync)
-    _add_scope_arguments(sync, global_option=True)
+    _add_scope_arguments(sync, global_option=True, all_projects=True)
     sync.add_argument("--dry-run", action="store_true", help="show changes without applying")
     sync.add_argument(
         "--overwrite",
@@ -112,8 +116,10 @@ def _add_hooks_command(commands) -> None:
     sync.add_argument(
         "--force",
         action="store_true",
-        help="delete modified hook files of unlisted hooks and skip registrations edited by hand",
+        help="delete modified hook files of unlisted hooks and skip registrations edited by hand "
+        "(with --update, also replace modified files of the hooks being updated)",
     )
+    _add_update_argument(sync, "hooks")
 
     remove = subcommands.add_parser(
         "remove", help="remove hooks managed in this project (or with --global, user-wide)"
@@ -163,6 +169,25 @@ def _print_hook_changes(result: HookChangeSet, dry_run: bool, scope: InstallScop
         print("\t".join([f"would {verb}" if dry_run and not passive else verb, *fields]))
 
 
+def _record(
+    scope: InstallScope,
+    result: HookChangeSet,
+    dry_run: bool,
+    *,
+    source=None,
+    install: list[HookTarget] | tuple[HookTarget, ...] = (),
+    remove: list[dict] | tuple[dict, ...] = (),
+) -> None:
+    """Record what a hooks command changed (nothing for --dry-run)."""
+
+    if dry_run:
+        return
+    sources = {(entry["hookId"], entry["agent"]): entry["source"] for entry in remove}
+    descriptor = None if source is None else source.descriptor
+    sources.update({target.key: descriptor for target in install})
+    record_hook_changes(scope, result.actions, sources)
+
+
 def _command_hooks_install(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> int:
     ensure_project_root_allowed(scope, "hooks install")
     with _project_install_lock(scope.root, state_dir=scope.state_dir):
@@ -196,6 +221,7 @@ def _command_hooks_install(args: argparse.Namespace, cwd: Path, scope: InstallSc
     )
     result.warnings[:0] = warnings_
     _print_hook_changes(result, args.dry_run, scope)
+    _record(scope, result, args.dry_run, source=source, install=targets)
     print(f"source: {_source_description(source)}", file=sys.stderr)
     return 0
 
@@ -209,6 +235,30 @@ def _managed_hooks(scope: InstallScope) -> list[dict]:
 def _selected_managed_hooks(args: argparse.Namespace, scope: InstallScope) -> tuple[dict, ...]:
     agents = None if args.agent is None else parse_agents(args.agent, HooksConfig())
     return select_managed_hooks(_managed_hooks(scope), args.hooks, agents)
+
+
+def managed_hook_selectors(args: argparse.Namespace, scope: InstallScope) -> list[str]:
+    """The hook ids in ``args.hooks`` managed in ``scope`` for ``--agent`` (all agents if unset)."""
+
+    agents = None if args.agent is None else parse_agents(args.agent, HooksConfig())
+    managed = {
+        entry["hookId"]
+        for entry in _managed_hooks(scope)
+        if agents is None or entry["agent"] in agents
+    }
+    return [hook_id for hook_id in args.hooks if hook_id in managed]
+
+
+def _source_and_catalog(config, sources: SourceCache | None, *, read_catalog: bool = True):
+    """The configured source and (when asked) its hook catalog, shared across scopes."""
+
+    if sources is None:
+        source = create_source(config)
+        return source, (load_hook_catalog(source) if read_catalog else ())
+    source = sources.source(config)
+    if not read_catalog:
+        return source, ()
+    return source, sources.catalog(config, "hooks", load_hook_catalog)
 
 
 def _command_hooks_installed(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> int:
@@ -232,21 +282,16 @@ def _command_hooks_installed(args: argparse.Namespace, cwd: Path, scope: Install
     return 0
 
 
-def _command_hooks_update(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> int:
-    ensure_project_root_allowed(scope, "hooks update")
-    selected = _selected_managed_hooks(args, scope)
-    if not selected:
-        print("(no managed hooks)")
-        return 0
-    config = _load_runtime_config(args, cwd, scope=scope)
-    ensure_outside_store(scope, config.store.path)
-    source = create_source(config)
-    warnings_: list[str] = []
+def _hooks_matching_source(
+    selected, source, scope: InstallScope, warnings_: list[str], *, explicit: bool
+) -> list[dict]:
+    """Managed hooks recorded from the configured source; the rest warn (or stop when named)."""
+
     matching: list[dict] = []
     for entry in selected:
         if _entry_matches_source(entry, source, scope.root):
             matching.append(entry)
-        elif args.hooks:
+        elif explicit:
             raise InstallError(
                 f"configured source does not match managed hook {entry['hookId']} "
                 f"({entry['agent']}); refusing an implicit source switch"
@@ -255,11 +300,19 @@ def _command_hooks_update(args: argparse.Namespace, cwd: Path, scope: InstallSco
             warnings_.append(
                 f"source changed for {entry['hookId']} ({entry['agent']}); not updating it"
             )
-    catalog = {hook.id: hook for hook in load_hook_catalog(source)} if matching else {}
+    return matching
+
+
+def _hook_update_targets(
+    matching, catalog, source, scope: InstallScope, warnings_: list[str]
+) -> tuple[list[dict], list[HookTarget]]:
+    """An update is remove + reinstall of the same hook/agent at its install dir."""
+
+    hooks = {hook.id: hook for hook in catalog}
     removals: list[dict] = []
     targets: list[HookTarget] = []
     for entry in matching:
-        hook = catalog.get(entry["hookId"])
+        hook = hooks.get(entry["hookId"])
         spec = hook.agent(entry["agent"]) if hook is not None else None
         if hook is None or spec is None:
             warnings_.append(
@@ -270,6 +323,28 @@ def _command_hooks_update(args: argparse.Namespace, cwd: Path, scope: InstallSco
         ensure_installable(hook, source, scope.root, global_scope=scope.is_global)
         removals.append(entry)
         targets.append(HookTarget(hook, spec, entry["installDir"]))
+    return removals, targets
+
+
+def _command_hooks_update(
+    args: argparse.Namespace,
+    cwd: Path,
+    scope: InstallScope,
+    *,
+    sources: SourceCache | None = None,
+) -> int:
+    ensure_project_root_allowed(scope, "hooks update")
+    selected = _selected_managed_hooks(args, scope)
+    if not selected:
+        print("(no managed hooks)")
+        return 0
+    config = _load_runtime_config(args, cwd, scope=scope)
+    ensure_outside_store(scope, config.store.path)
+    source, _ = _source_and_catalog(config, sources, read_catalog=False)
+    warnings_: list[str] = []
+    matching = _hooks_matching_source(selected, source, scope, warnings_, explicit=bool(args.hooks))
+    catalog = _source_and_catalog(config, sources)[1] if matching else ()
+    removals, targets = _hook_update_targets(matching, catalog, source, scope, warnings_)
     result = HookChangeSet()
     if targets:
         result = apply_hook_changes(
@@ -285,19 +360,34 @@ def _command_hooks_update(args: argparse.Namespace, cwd: Path, scope: InstallSco
         )
     result.warnings[:0] = warnings_
     _print_hook_changes(result, args.dry_run, scope)
+    _record(scope, result, args.dry_run, source=source, install=targets, remove=removals)
     return 0
 
 
-def _command_hooks_sync(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> int:
-    """Converge the managed hooks on ``hooks.install``; hooks already installed are kept as is."""
+def _command_hooks_sync(
+    args: argparse.Namespace,
+    cwd: Path,
+    scope: InstallScope,
+    *,
+    sources: SourceCache | None = None,
+) -> int:
+    """Converge the managed hooks on ``hooks.install``.
+
+    Hooks already installed are kept as is unless the update stage is on
+    (``--update`` or ``sync.update``), which reinstalls them like ``hooks update``.
+    Removals, updates, and installs are one transaction, checked before any write.
+    """
 
     ensure_project_root_allowed(scope, "hooks sync")
     config = _load_runtime_config(args, cwd, scope=scope)
     desired = config.hooks.install
     if not desired:
         where = config.config_path or "skill-tools.yaml"
-        raise ConfigError(f"hooks.install is empty in {where}; list the hook ids per agent")
+        raise EmptyInstallListError(
+            f"hooks.install is empty in {where}; list the hook ids per agent"
+        )
     ensure_outside_store(scope, config.store.path)
+    update = resolve_sync_update(args, config)
     agents = tuple(desired)
     warnings_: list[str] = []
     if scope.is_global:
@@ -306,8 +396,7 @@ def _command_hooks_sync(args: argparse.Namespace, cwd: Path, scope: InstallScope
     managed = _managed_hooks(scope)
     managed_keys = {(entry["hookId"], entry["agent"]) for entry in managed}
     removals = [entry for entry in managed if (entry["hookId"], entry["agent"]) not in wanted]
-    source = create_source(config)
-    catalog = load_hook_catalog(source)
+    source, catalog = _source_and_catalog(config, sources)
     targets: list[HookTarget] = []
     for agent in agents:
         missing = [hook_id for hook_id in desired[agent] if (hook_id, agent) not in managed_keys]
@@ -324,6 +413,12 @@ def _command_hooks_sync(args: argparse.Namespace, cwd: Path, scope: InstallScope
         )
         targets.extend(selected)
         warnings_.extend(selection_warnings)
+    if update:
+        kept = [entry for entry in managed if (entry["hookId"], entry["agent"]) in wanted]
+        matching = _hooks_matching_source(kept, source, scope, warnings_, explicit=False)
+        updated, reinstalled = _hook_update_targets(matching, catalog, source, scope, warnings_)
+        removals.extend(updated)
+        targets[:0] = reinstalled
     result = HookChangeSet()
     if removals or targets:
         result = apply_hook_changes(
@@ -340,6 +435,7 @@ def _command_hooks_sync(args: argparse.Namespace, cwd: Path, scope: InstallScope
         )
     result.warnings[:0] = warnings_
     _print_hook_changes(result, args.dry_run, scope)
+    _record(scope, result, args.dry_run, source=source, install=targets, remove=removals)
     print(f"source: {_source_description(source)}", file=sys.stderr)
     return 0
 
@@ -359,4 +455,5 @@ def _command_hooks_remove(args: argparse.Namespace, cwd: Path, scope: InstallSco
         global_scope=scope.is_global,
     )
     _print_hook_changes(result, args.dry_run, scope)
+    _record(scope, result, args.dry_run, remove=selected)
     return 0

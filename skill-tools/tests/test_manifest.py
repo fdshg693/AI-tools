@@ -217,21 +217,21 @@ def _hook_entry(**overrides) -> dict:
     return entry
 
 
-def test_v1_manifest_is_read_and_written_back_as_v3(tmp_path: Path) -> None:
+def test_v1_manifest_is_read_and_written_back_as_v4(tmp_path: Path) -> None:
     path = tmp_path / "manifest.json"
     path.write_text('{"schemaVersion": 1, "entries": []}', encoding="utf-8")
 
     loaded = load_manifest(path)
     assert loaded == empty_manifest()
     write_manifest(path, {**loaded, "hooks": [_hook_entry()]})
-    assert json.loads(path.read_text(encoding="utf-8"))["schemaVersion"] == 3
+    assert json.loads(path.read_text(encoding="utf-8"))["schemaVersion"] == 4
     assert load_manifest(path)["hooks"][0]["hookId"] == "nested_rules"
 
 
 @pytest.mark.parametrize(
     ("manifest", "message"),
     [
-        ({"schemaVersion": 4, "entries": [], "hooks": []}, "update skill-tools"),
+        ({"schemaVersion": 5, "entries": [], "hooks": []}, "update skill-tools"),
         ({"schemaVersion": 2, "entries": []}, "must contain exactly"),
         ({"schemaVersion": 1, "entries": [], "hooks": []}, "must contain exactly"),
         (
@@ -287,7 +287,7 @@ def _link_entry(**overrides) -> dict:
     return _skill_entry(**{**values, **overrides})
 
 
-def test_v2_copy_entry_gains_mode_and_is_written_as_v3(tmp_path: Path) -> None:
+def test_v2_copy_entry_gains_mode_and_is_written_as_v4(tmp_path: Path) -> None:
     path = tmp_path / "manifest.json"
     path.write_text(
         json.dumps({"schemaVersion": 2, "entries": [_skill_entry()], "hooks": []}),
@@ -295,20 +295,43 @@ def test_v2_copy_entry_gains_mode_and_is_written_as_v3(tmp_path: Path) -> None:
     )
 
     loaded = load_manifest(path)
-    assert loaded["schemaVersion"] == 3
+    assert loaded["schemaVersion"] == 4
     assert loaded["entries"][0]["mode"] == "copy"
     assert "store" not in loaded["entries"][0]
     write_manifest(path, loaded)
     raw = json.loads(path.read_text(encoding="utf-8"))
-    assert raw["schemaVersion"] == 3
+    assert raw["schemaVersion"] == 4
     assert raw["entries"][0]["mode"] == "copy"
 
 
-def test_v3_link_entry_round_trips(tmp_path: Path) -> None:
+def test_v3_link_entry_is_read_and_round_trips_as_v4(tmp_path: Path) -> None:
     path = tmp_path / "manifest.json"
-    manifest = {"schemaVersion": 3, "entries": [_link_entry()], "hooks": []}
+    path.write_text(
+        json.dumps({"schemaVersion": 3, "entries": [_link_entry()], "hooks": []}),
+        encoding="utf-8",
+    )
+    manifest = {"schemaVersion": 4, "entries": [_link_entry()], "hooks": []}
+    assert load_manifest(path) == manifest
     write_manifest(path, manifest)
     assert load_manifest(path) == manifest
+
+
+def test_v4_entries_record_an_optional_version(tmp_path: Path) -> None:
+    path = tmp_path / "manifest.json"
+    manifest = {
+        "schemaVersion": 4,
+        "entries": [
+            _skill_entry(mode="copy", version="1.2.0"),
+            _link_entry(
+                installPath=".claude/skills/other/alpha", destination=".claude/skills/other"
+            ),
+        ],
+        "hooks": [],
+    }
+    write_manifest(path, manifest)
+    loaded = load_manifest(path)
+    assert loaded["entries"][0]["version"] == "1.2.0"
+    assert "version" not in loaded["entries"][1]
 
 
 @pytest.mark.parametrize(
@@ -324,6 +347,11 @@ def test_v3_link_entry_round_trips(tmp_path: Path) -> None:
         ([_skill_entry(mode="link", files={}, store="alpha")], 3, "store path"),
         ([_skill_entry(mode="link", files={}, store="../x/alpha")], 3, "store"),
         ([_skill_entry(extra=1)], 3, "invalid entry"),
+        ([_skill_entry(version="1.0.0")], 3, "must not have version"),
+        ([_skill_entry(version="")], 4, "invalid version"),
+        ([_skill_entry(version=1)], 4, "invalid version"),
+        ([_skill_entry(version=" 1.0")], 4, "invalid version"),
+        ([_skill_entry(version="1.0\n2")], 4, "invalid version"),
     ],
 )
 def test_v3_entry_validation(tmp_path: Path, entries: list, version: int, message: str) -> None:

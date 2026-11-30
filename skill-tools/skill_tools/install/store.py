@@ -42,9 +42,17 @@ from .installer import (
     execute_install_locked,
     execute_remove_locked,
     load_project_manifest,
+    record_entry_versions_locked,
     recover_transaction,
 )
-from .manifest import MANIFEST_RELATIVE_PATH, _safe_relative, link_store_root, verify_entry
+from .manifest import (
+    MANIFEST_RELATIVE_PATH,
+    _safe_relative,
+    bundle_file_hashes,
+    link_install_path,
+    link_store_root,
+    verify_entry,
+)
 
 REFERRERS_FILE = "referrers.json"
 REFERRERS_SCHEMA_VERSION = 1
@@ -302,6 +310,10 @@ class Store:
         Referrers (whose ``store_path`` must name one of these entries) are
         recorded in the same store transaction, so ``collect_garbage`` cannot
         remove a fresh entry before its first referrer exists.
+
+        A kept entry whose files still equal the source's records the source
+        bundle's version if it does not already (an entry written before
+        versions were recorded); its files are not touched.
         """
 
         root = self._prepare_root()
@@ -324,6 +336,7 @@ class Store:
                 existing = self._entries_by_path()
                 to_copy: list[InstallPlan] = []
                 managed: list[dict[str, Any]] = []
+                versions: dict[str, str | None] = {}
                 for bundle in bundles:
                     target = root.joinpath(*PurePosixPath(relative[bundle.canonical_id]).parts)
                     entry = existing.get(relative[bundle.canonical_id].casefold())
@@ -338,6 +351,10 @@ class Store:
                             continue
                         verify_entry(root, entry, force=force and refresh)
                         if not refresh:
+                            if entry.get("version") != bundle.version and (
+                                bundle_file_hashes(source, bundle) == entry["files"]
+                            ):
+                                versions[entry["installPath"]] = bundle.version
                             continue
                         managed.append(entry)
                     to_copy.append(
@@ -353,6 +370,8 @@ class Store:
                         force_managed=force,
                         state_dir=self.state_dir,
                     )
+                if versions:
+                    record_entry_versions_locked(root, versions, state_dir=self.state_dir)
                 if new_referrers:
                     now = time.time()
                     stamped = [
@@ -409,6 +428,22 @@ class Store:
             self._store_entry(entry, referrers)
             for entry in sorted(entries.values(), key=lambda item: item["installPath"])
         )
+
+    def referrer_project_roots(self) -> tuple[Path, ...]:
+        """Distinct project roots recorded in ``referrers.json`` (records are not re-checked).
+
+        Read under the store lock without journal recovery, so listing them never
+        changes the store.
+        """
+
+        if not self.referrers_path.exists():
+            return ()
+        with self._lock():
+            referrers = self._load_referrers()
+        roots: dict[str, Path] = {}
+        for item in referrers:
+            roots.setdefault(item.key()[0], item.project_root)
+        return tuple(roots.values())
 
     def referrer_count(self, store_path: str) -> int:
         return sum(
@@ -568,6 +603,11 @@ def install_links(
     link_plan = tuple(
         replace(
             item,
+            # The link records what the store entry holds, which an existing
+            # entry may hold at an older version than the catalog's.
+            bundle=replace(
+                item.bundle, version=entries[item.bundle.canonical_id].entry.get("version")
+            ),
             mode="link",
             store_path=entries[item.bundle.canonical_id].store_path,
             link_target=entries[item.bundle.canonical_id].path,
@@ -595,3 +635,27 @@ def install_links(
             pass  # stale records are only kept until `store gc` checks them
         raise
     return link_plan
+
+
+def link_entry_files(project_root: Path, entry: Mapping[str, Any]) -> dict[str, str] | None:
+    """The per-file hashes of the store entry a project link entry points at.
+
+    A link entry records no files; the store's own manifest does. The store is
+    the one the link actually points into (not the configured one), read
+    without its lock or journal recovery, so this never changes the store.
+    None when the link, the store manifest or the store entry is missing.
+    """
+
+    try:
+        link = link_install_path(project_root, entry)
+        base = link_store_root(link, entry)
+        if base is None:
+            return None
+        manifest = load_project_manifest(base, state_dir=base / MANIFEST_RELATIVE_PATH.parent)
+    except (InstallError, OSError):
+        return None
+    wanted = str(entry["store"]).casefold()
+    for item in manifest["entries"]:
+        if item["installPath"].casefold() == wanted:
+            return dict(item["files"])
+    return None

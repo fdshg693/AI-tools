@@ -1,0 +1,255 @@
+"""Managed commands record their scope in projects.json and their changes in events.jsonl."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from skill_tools.cli import main
+from skill_tools.config import events_path, projects_ledger_path, user_config_path
+from skill_tools.projects import load_ledger, read_events
+
+ALPHA = "plugins/one/skills/alpha/SKILL.md"
+BETA = "plugins/two/beta/SKILL.md"
+
+
+@pytest.fixture
+def env(tmp_path: Path, make_repo, make_hook_repo, hook_catalog, write_config):
+    source = make_hook_repo(make_repo(tmp_path / "source"), hook_catalog)
+    project = tmp_path / "project"
+    project.mkdir()
+    config = write_config(tmp_path / "cfg.yaml", source, tmp_path / "index.json")
+    return source, project, config
+
+
+def _skills(command: str, project: Path, config: Path | None, *argv: str) -> int:
+    options = [] if config is None else ["--config", str(config)]
+    return main([command, *options, *argv], cwd=project)
+
+
+def _events(**match: str) -> list[tuple[str, str]]:
+    """(operation, id) of recorded events whose fields equal ``match``."""
+
+    return [
+        (event.operation, event.id)
+        for event in read_events()
+        if all(getattr(event, key) == value for key, value in match.items())
+    ]
+
+
+def _roots() -> list[Path | None]:
+    return [entry.root for entry in load_ledger()]
+
+
+def _edit_alpha(source: Path, text: str) -> None:
+    (source / "plugins" / "one" / "skills" / "alpha" / "SKILL.md").write_text(
+        f"---\nname: alpha\ndescription: {text}\n---\n", encoding="utf-8"
+    )
+
+
+def test_install_registers_the_project_and_records_one_event_per_skill(env) -> None:
+    _, project, config = env
+    assert _skills("install-skills", project, config, "alpha", BETA) == 0
+
+    assert _roots() == [project.resolve()]
+    events = read_events()
+    assert [(e.operation, e.id) for e in events] == [("install", ALPHA), ("install", BETA)]
+    first = events[0]
+    assert (first.kind, first.scope, first.root, first.mode, first.source) == (
+        "skill",
+        "project",
+        project.resolve(),
+        "copy",
+        "local",
+    )
+
+
+def test_installing_a_managed_skill_again_is_a_reinstall(env) -> None:
+    _, project, config = env
+    assert _skills("install-skills", project, config, "alpha") == 0
+    assert _skills("install-skills", project, config, "--overwrite", "alpha") == 0
+    assert _skills("install-skills", project, config, "--overwrite", "--mode", "link", "alpha") == 0
+
+    assert _events(kind="skill") == [("install", ALPHA), ("reinstall", ALPHA), ("reinstall", ALPHA)]
+    assert read_events()[-1].mode == "link"
+
+
+def test_overwriting_an_unmanaged_directory_counts_as_an_install(env) -> None:
+    _, project, config = env
+    unmanaged = project / ".claude" / "skills" / "alpha"
+    unmanaged.mkdir(parents=True)
+    (unmanaged / "SKILL.md").write_text("hand-made\n", encoding="utf-8")
+
+    assert _skills("install-skills", project, config, "--overwrite", "alpha") == 0
+    assert _events() == [("install", ALPHA)]
+
+
+def test_dry_runs_record_nothing(env) -> None:
+    _, project, config = env
+    assert _skills("install-skills", project, config, "--dry-run", "alpha") == 0
+    assert not projects_ledger_path().exists()
+    assert not events_path().exists()
+
+    assert _skills("install-skills", project, config, "alpha") == 0
+    before = (projects_ledger_path().read_bytes(), events_path().read_bytes())
+    assert _skills("remove-skills", project, None, "--dry-run", "alpha") == 0
+    assert _skills("update-skills", project, config, "--dry-run") == 0
+    assert (projects_ledger_path().read_bytes(), events_path().read_bytes()) == before
+
+
+def test_update_records_only_changed_skills_and_remove_records_removals(env) -> None:
+    source, project, config = env
+    assert _skills("install-skills", project, config, "alpha", BETA) == 0
+    assert _skills("update-skills", project, config) == 0
+    assert _events(operation="update") == []
+
+    _edit_alpha(source, "Updated")
+    assert _skills("update-skills", project, config) == 0
+    assert _events(operation="update") == [("update", ALPHA)]
+
+    assert _skills("remove-skills", project, None, "alpha") == 0
+    assert _events(operation="remove") == [("remove", ALPHA)]
+
+
+def test_sync_records_its_installs_and_removals(env) -> None:
+    _, project, config = env
+    original = config.read_text(encoding="utf-8")
+    config.write_text(original + "install_skills: [alpha]\n", encoding="utf-8")
+    assert _skills("sync-skills", project, config) == 0
+    config.write_text(original + f"install_skills: [{BETA}]\n", encoding="utf-8")
+    assert _skills("sync-skills", project, config) == 0
+
+    assert _events() == [("install", ALPHA), ("remove", ALPHA), ("install", BETA)]
+
+
+def test_read_only_commands_refresh_the_ledger_without_events(env) -> None:
+    _, project, config = env
+    other = project.parent / "other"
+    other.mkdir()
+    assert _skills("installed-skills", other, None) == 0
+    assert not projects_ledger_path().exists()
+
+    assert _skills("install-skills", project, config, "alpha") == 0
+    seen = load_ledger()[0].last_seen_at
+    events = events_path().read_bytes()
+    assert main(["hooks", "installed"], cwd=project) == 0
+    assert _skills("installed-skills", project, None) == 0
+    assert load_ledger()[0].last_seen_at >= seen
+    assert events_path().read_bytes() == events
+
+
+def test_global_installs_record_the_global_scope(env, isolated_home) -> None:
+    _, project, config = env
+    assert _skills("install-skills", project, config, "--global", "alpha") == 0
+
+    assert _roots() == [None]
+    event = read_events()[0]
+    assert (event.operation, event.scope, event.root) == ("install", "global", None)
+
+
+def test_hook_operations_record_one_event_per_hook_and_agent(env) -> None:
+    source, project, config = env
+
+    def hooks(*argv: str) -> int:
+        command, *rest = argv
+        options = [] if command == "remove" else ["--config", str(config)]
+        return main(["hooks", command, *options, *rest], cwd=project)
+
+    assert hooks("install", "--agent", "claude,kilo", "nested_rules") == 0
+    assert _events(kind="hook") == [("install", "nested_rules"), ("install", "nested_rules")]
+    assert {event.agent for event in read_events()} == {"claude", "kilo"}
+
+    assert hooks("update") == 0
+    (source / "hooks/generated/claude/nested_rules.py").write_text("# v2\n", encoding="utf-8")
+    assert hooks("update") == 0
+    updates = [e for e in read_events() if e.operation == "update"]
+    assert [(e.id, e.agent, e.source) for e in updates] == [("nested_rules", "claude", "local")]
+
+    assert hooks("remove", "--agent", "kilo") == 0
+    removals = [e for e in read_events() if e.operation == "remove"]
+    assert [(e.id, e.agent) for e in removals] == [("nested_rules", "kilo")]
+    assert _roots() == [project.resolve()]
+
+
+def test_store_updates_are_store_events_and_link_updates_are_project_events(env) -> None:
+    source, project, config = env
+    assert _skills("install-skills", project, config, "--mode", "link", "alpha") == 0
+
+    _edit_alpha(source, "v2")
+    assert _skills("update-skills", project, config) == 0
+    assert _events(operation="update", scope="project") == [("update", ALPHA)]
+    assert _events(scope="store") == []
+
+    assert main(["store", "update", "--config", str(config)], cwd=project) == 0
+    assert _events(scope="store") == []
+
+    _edit_alpha(source, "v3")
+    assert main(["store", "update", "--config", str(config)], cwd=project) == 0
+    store_events = [e for e in read_events() if e.scope == "store"]
+    assert [(e.operation, e.id, e.root) for e in store_events] == [("update", ALPHA, None)]
+    assert _events(operation="update", scope="project") == [("update", ALPHA)]
+
+
+def test_a_broken_ledger_or_event_record_only_warns(env, capsys) -> None:
+    _, project, config = env
+    projects_ledger_path().parent.mkdir(parents=True, exist_ok=True)
+    projects_ledger_path().write_text("{broken", encoding="utf-8")
+    events_path().mkdir()
+
+    assert _skills("install-skills", project, config, "alpha") == 0
+    err = capsys.readouterr().err
+    assert "warning: projects ledger was not updated" in err
+    assert "warning: event was not recorded" in err
+    assert (project / ".claude" / "skills" / "alpha" / "SKILL.md").is_file()
+
+
+def test_the_environment_variable_disables_recording(env, monkeypatch) -> None:
+    _, project, config = env
+    monkeypatch.setenv("SKILL_TOOLS_PROJECTS_DISABLE", "1")
+    assert _skills("install-skills", project, config, "alpha") == 0
+    assert not projects_ledger_path().exists()
+    assert not events_path().exists()
+
+
+def test_the_global_config_disables_recording(env, capsys) -> None:
+    _, project, config = env
+    global_config = user_config_path()
+    global_config.parent.mkdir(parents=True)
+    global_config.write_text("projects:\n  record: false\n", encoding="utf-8")
+
+    assert _skills("install-skills", project, config, "alpha") == 0
+    assert not projects_ledger_path().exists()
+    assert not events_path().exists()
+
+    assert main(["config", "show", "--config", str(config)], cwd=project) == 0
+    assert "projects.record: false (global config)" in capsys.readouterr().out
+
+
+def test_a_project_config_cannot_set_projects_record(env, capsys) -> None:
+    _, project, config = env
+    project_config = project / "skill-tools.yaml"
+    project_config.write_text(
+        config.read_text(encoding="utf-8") + "projects:\n  record: false\n", encoding="utf-8"
+    )
+
+    assert _skills("install-skills", project, None, "alpha") == 0
+    err = capsys.readouterr().err
+    assert f"warning: {project_config}: `projects` is read only from the global config" in err
+    assert _events() == [("install", ALPHA)]
+
+
+@pytest.mark.parametrize("value", ['"false"', "1", "[true]"])
+def test_projects_record_must_be_a_boolean(env, capsys, value) -> None:
+    _, project, _ = env
+    global_config = user_config_path()
+    global_config.parent.mkdir(parents=True)
+    global_config.write_text(f"projects:\n  record: {value}\n", encoding="utf-8")
+    assert main(["config", "show"], cwd=project) == 2
+    assert "projects.record must be true or false" in capsys.readouterr().err
+
+
+def test_config_init_writes_projects_record(tmp_path: Path) -> None:
+    assert main(["config", "init"], cwd=tmp_path) == 0
+    text = user_config_path().read_text(encoding="utf-8")
+    assert "projects:\n  record: true\n" in text

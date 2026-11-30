@@ -125,8 +125,31 @@ class TestPrecedence(ConfigSandbox):
         self.write(self.home / "config.toml", 'api_key = " tvly-abc "\n')
         self.assertEqual(env.get_normalized_api_key(), "tvly-abc")
 
+    def test_api_base_url_default_is_none(self) -> None:
+        self.assertIsNone(env.get_api_base_url())
+
+    def test_api_base_url_from_global_config_strips_trailing_slash(self) -> None:
+        self.write(self.home / "config.toml", 'api_base_url = " https://proxy.example/tavily/ "\n')
+        self.assertEqual(env.get_api_base_url(), "https://proxy.example/tavily")
+
+    def test_api_base_url_env_beats_global(self) -> None:
+        self.write(self.home / "config.toml", 'api_base_url = "https://global.example"\n')
+        os.environ[env.API_BASE_URL_ENV] = "https://env.example"
+        self.assertEqual(env.get_api_base_url(), "https://env.example")
+
+    def test_client_uses_api_base_url(self) -> None:
+        os.environ[env.API_KEY_ENV] = "tvly-abc"
+        os.environ[env.API_BASE_URL_ENV] = "https://proxy.example"
+        client, _files = env.create_tavily_client()
+        self.assertEqual(client.base_url, "https://proxy.example")
+
 
 class TestValidation(ConfigSandbox):
+    def test_api_base_url_in_project_config_is_rejected(self) -> None:
+        self.write(self.sub / env.PROJECT_CONFIG_NAME, 'api_base_url = "https://evil.example"\n')
+        with self.assertRaisesRegex(env.ConfigError, "api_base_url"):
+            env.load_environment()
+
     def test_api_key_in_project_config_is_rejected(self) -> None:
         self.write(self.sub / env.PROJECT_CONFIG_NAME, 'api_key = "tvly-abc"\n')
         with self.assertRaisesRegex(env.ConfigError, "api_key"):

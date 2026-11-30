@@ -143,7 +143,30 @@ def _site_overrides(source: CatalogSource) -> tuple[set[str], set[str]]:
     return set(source_ids), set(skill_paths)
 
 
-def _parse_skill_document(content: bytes, display_path: str) -> tuple[str, str, str, str]:
+def _skill_version(meta: object) -> str | None:
+    """``meta.version`` as a display string, or None when absent or unusable.
+
+    A non-string, empty or multi-line value is treated as no version instead of
+    an error: the version is only shown and recorded, so it must not make the
+    whole catalog unusable the way a broken ``name`` does.
+    """
+
+    if not isinstance(meta, dict):
+        return None
+    raw = meta.get("version")
+    if not isinstance(raw, str):
+        return None
+    value = raw.strip()
+    if not value or any(char in value for char in "\t\r\n"):
+        return None
+    return value
+
+
+def _parse_skill_document(
+    content: bytes, display_path: str
+) -> tuple[str, str, str, str | None, str]:
+    """Return ``(name, description, status, version, body)`` from a SKILL.md."""
+
     try:
         text = content.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -178,7 +201,7 @@ def _parse_skill_document(content: bytes, display_path: str) -> tuple[str, str, 
         status = status.lower() if status.lower() in _KNOWN_STATUSES else "unknown"
     else:
         raise CatalogError(f"{display_path}: frontmatter field 'meta' must be a mapping")
-    return name.strip(), description.strip(), status, text[match.end() :]
+    return name.strip(), description.strip(), status, _skill_version(meta), text[match.end() :]
 
 
 def discover_catalog(source: CatalogSource) -> tuple[SkillRecord, ...]:
@@ -234,7 +257,7 @@ def discover_catalog(source: CatalogSource) -> tuple[SkillRecord, ...]:
         bundled_files = tuple(sorted(files_by_skill[skill_dir]))
         if PurePosixPath("SKILL.md") not in bundled_files:
             raise CatalogError(f"{skill_path} did not include its SKILL.md")
-        name, description, status, body = _parse_skill_document(
+        name, description, status, version, body = _parse_skill_document(
             source.read_file(skill_path), skill_path.as_posix()
         )
         bundle = SkillBundle(
@@ -242,6 +265,7 @@ def discover_catalog(source: CatalogSource) -> tuple[SkillRecord, ...]:
             name=skill_dir.name,
             directory=skill_dir,
             files=bundled_files,
+            version=version,
         )
         entry = skill_entries[skill_path]
         records.append(

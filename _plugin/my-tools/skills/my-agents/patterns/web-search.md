@@ -32,4 +32,4 @@ uv run my-agents run tavily-agent --prompt "LangChainのcreate_agentとAgentExec
   このパターン(`tavily-agent`)
 - **検索結果やページ本文をファイルとして手元に残したい**、複数URLの一括抽出・
   サイトマップ・クロールなど`tavily-agent`のツールセットを超える操作をしたい →
-  `tav-cli`/`tav-lit`スキルを直接使う(`tav search`/`tav extract`等)
+  `tav-cli`スキルを直接使う(`tav search`/`tav extract`等)

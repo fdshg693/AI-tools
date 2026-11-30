@@ -189,6 +189,60 @@ def _sha256(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
 
+def _registration_entries(
+    spec: HookAgent, relative: str, main_path: str, home: Path | None
+) -> list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
+    """``(catalog registration, registration-file entry, manifest record)`` per registration."""
+
+    result = []
+    for registration in spec.registrations:
+        entry = build_entry(spec.agent, spec.runner, main_path, registration, home=home)
+        record = {
+            "file": relative,
+            "event": registration["event"],
+            "matcher": registration.get("matcher"),
+            "sha256": entry_hash(entry),
+        }
+        result.append((registration, entry, record))
+    return result
+
+
+def expected_hook_entry(
+    source, target: HookTarget, config: HooksConfig, *, global_scope: bool = False, home: Path
+) -> dict[str, Any]:
+    """The manifest entry ``hooks install`` would record for ``target`` (without ``source``).
+
+    Reads only the source; nothing on disk is checked or written. ``home`` is
+    the scope root and is used only with ``global_scope`` (absolute command
+    lines). Comparing this with a recorded entry (ignoring ``source``) is the
+    same test ``hooks update`` uses to report ``unchanged``.
+    """
+
+    spec = target.spec
+    files = {
+        item.install_path.as_posix(): _sha256(source.read_file(item.source_path))
+        for item in spec.files
+    }
+    registrations: list[dict[str, Any]] = []
+    relative = registration_file_for(spec.agent, config, global_scope=global_scope)
+    if relative is not None:
+        main_path = f"{target.install_dir}/{spec.main.as_posix()}"
+        registrations = [
+            record
+            for _, _, record in _registration_entries(
+                spec, relative, main_path, home.resolve() if global_scope else None
+            )
+        ]
+    return {
+        "hookId": target.hook.id,
+        "agent": spec.agent,
+        "installDir": target.install_dir,
+        "files": files,
+        "seedFiles": [item.install_path.as_posix() for item in spec.seed_files],
+        "registrations": registrations,
+    }
+
+
 class _Planner:
     def __init__(
         self, project: Path, manifest: dict, config: HooksConfig, *, global_scope: bool = False
@@ -311,20 +365,12 @@ class _Planner:
                     f"{relative} already has an unmanaged hook running {needle}; "
                     f"it may run twice: {command.strip()}"
                 )
-            for registration in spec.registrations:
-                entry = build_entry(
-                    spec.agent, spec.runner, main_path, registration, home=self.home
-                )
-                matcher = registration.get("matcher")
+            for registration, entry, record in _registration_entries(
+                spec, relative, main_path, self.home
+            ):
+                matcher = record["matcher"]
                 document.add(target.hook.id, registration["event"], matcher, entry)
-                registrations.append(
-                    {
-                        "file": relative,
-                        "event": registration["event"],
-                        "matcher": matcher,
-                        "sha256": entry_hash(entry),
-                    }
-                )
+                registrations.append(record)
                 where = f"{relative} {registration['event']}" + (f" [{matcher}]" if matcher else "")
                 self.result.actions.append(("register", *label, where))
         return {

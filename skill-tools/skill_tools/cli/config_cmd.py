@@ -1,4 +1,4 @@
-"""Config show and init commands."""
+"""Config show, explain, and init commands."""
 
 from __future__ import annotations
 
@@ -8,11 +8,19 @@ import os
 import sys
 from pathlib import Path
 
-from ..config import FB_DIR_ENV, initialize_user_config, source_identity
+from ..config import (
+    FB_DIR_ENV,
+    LAYER_LABELS,
+    create_source,
+    initialize_user_config,
+    projects_recording_enabled,
+    source_identity,
+)
 from ..index.build import read_index
 from ..install.scope import InstallScope
 from ..locations import package_dir, pyproject_path, readme_path
-from ..models import IndexError
+from ..install.installer import load_project_manifest
+from ..models import ConfigError, IndexError, InstallError
 from .arguments import (
     _add_runtime_arguments,
     _add_scope_arguments,
@@ -33,6 +41,28 @@ def _add_config_command(commands) -> None:
     )
     _add_runtime_arguments(show)
     _add_scope_arguments(show, global_option=True)
+    explain = config_commands.add_parser(
+        "explain",
+        help="show where skills install and which config key of which layer decides it",
+    )
+    _add_runtime_arguments(explain)
+    _add_scope_arguments(explain, global_option=True)
+    explain.add_argument(
+        "--target",
+        help=(
+            "configured target name(s), comma-separated "
+            "(default: --target omitted and every configured target)"
+        ),
+    )
+    explain.add_argument(
+        "skills",
+        nargs="*",
+        help=(
+            "skills to explain (canonical ID, unique name, or `self`); without any, "
+            "explain the destination of a skill without per-skill settings and of "
+            "each skill that has them"
+        ),
+    )
     init = config_commands.add_parser(
         "init", help="create the global config file with explicit default values"
     )
@@ -81,7 +111,11 @@ def _command_config_show(args: argparse.Namespace, cwd: Path, scope: InstallScop
         print(f"fb.path: {Path(override).expanduser().resolve()} ({FB_DIR_ENV})")
     print(f"self_skill: {config.self_skill}")
     print(f"install_mode: {config.install_mode}")
+    print(f"lockfile: {str(config.lockfile).lower()}")
+    print(f"sync.update: {str(config.sync_update).lower()}")
     print(f"store.path: {config.store.path}")
+    recording, reason = projects_recording_enabled()
+    print(f"projects.record: {'true' if recording else 'false'} ({reason})")
     # Never recompute the fingerprint here: for a local source it hashes every
     # visible file. Only echo the value an index matching this source stored.
     fingerprint = None
@@ -124,4 +158,104 @@ def _command_config_init(args: argparse.Namespace) -> int:
         print(f"Created global config: {path}")
     else:
         print(f"Global config already exists: {path}")
+    return 0
+
+
+def _explain_layers(config, scope: InstallScope) -> None:
+    print("layers (later wins):")
+    for layer in config.layers:
+        label = LAYER_LABELS.get(layer.name, layer.name)
+        if layer.name == "built-in":
+            print(f"  {label}")
+        elif layer.name == "config":
+            print(
+                f"  {label}: {layer.path} (single file; global and project configs are not merged)"
+            )
+        else:
+            print(f"  {label}: {layer.path}")
+    if config.global_config_path is None:
+        return
+    if not config.global_config_exists:
+        print(f"  global config: {config.global_config_path} (missing)")
+    if scope.is_global:
+        print("  project config: not read (--global)")
+    elif config.cwd_config_path is not None and not config.cwd_config_path.is_file():
+        print(f"  project config: {config.cwd_config_path} (missing)")
+
+
+def _explain_managed(scope: InstallScope) -> list[dict]:
+    """Recorded entries, read without taking the lock (explain never writes)."""
+
+    try:
+        return load_project_manifest(scope.root, state_dir=scope.state_dir)["entries"]
+    except (InstallError, OSError):
+        return []
+
+
+def _command_config_explain(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> int:
+    from .skills import _select_bundles
+
+    config = _load_runtime_config(args, cwd, scope=scope)
+    if args.target is not None:
+        targets = tuple(args.target.split(","))
+        if not all(targets) or len(set(targets)) != len(targets):
+            raise ConfigError("--target requires one or more unique target names")
+        unknown = set(targets) - set(config.targets)
+        if unknown:
+            raise ConfigError(f"unknown target(s): {', '.join(sorted(unknown))}")
+        rows: tuple[str | None, ...] = targets
+    else:
+        rows = (None, *config.targets)
+
+    print(f"scope: {scope.kind} {scope.root}")
+    _explain_layers(config, scope)
+
+    if args.skills:
+        source = create_source(config)
+        skills = [
+            (bundle.canonical_id, bundle.name)
+            for bundle in _select_bundles(source, config, args.skills)
+        ]
+    else:
+        configured = dict.fromkeys(
+            [*config.destinations, *(k for k, v in config.target_destinations.items() if v)]
+        )
+        skills = [(None, None), *((canonical_id, None) for canonical_id in configured)]
+
+    managed = _explain_managed(scope)
+    prefix = "~/" if scope.is_global else ""
+    for canonical_id, name in skills:
+        if canonical_id is None:
+            print("skill: (any skill without per-skill settings)")
+        elif name is None:
+            print(f"skill: {canonical_id}")
+        else:
+            print(f"skill: {canonical_id} ({name})")
+        ignored: dict[str, None] = {}
+        for target in rows:
+            resolution = config.resolve_destination(
+                canonical_id, target, global_scope=scope.is_global
+            )
+            ignored.update(dict.fromkeys(resolution.ignored))
+            relative = resolution.destination.replace("\\", "/").rstrip("/")
+            if name is not None:
+                relative = f"{relative}/{name}"
+            label = "(no --target)" if target is None else target
+            print(f"  {label}	{prefix}{relative}	from {resolution.origin}")
+            if canonical_id is None:
+                continue
+            for entry in managed:
+                if entry.get("canonicalId") != canonical_id or entry.get("target") != target:
+                    continue
+                recorded = str(entry.get("installPath", ""))
+                here = recorded if name is not None else recorded.rpartition("/")[0]
+                if here.casefold() == relative.casefold():
+                    print(f"    managed at {prefix}{recorded}")
+                else:
+                    print(
+                        f"    managed at {prefix}{recorded} (recorded install path; "
+                        "update-skills keeps it, a new install uses the path above)"
+                    )
+        for key in ignored:
+            print(f"  ignored with --global: {key} (per-skill keys are project-only)")
     return 0

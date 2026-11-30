@@ -252,7 +252,11 @@ def test_global_skill_lifecycle_keeps_state_outside_home(
     )
 
     assert main(["install-skills", "--global", "--dry-run", "alpha"], cwd=elsewhere) == 0
-    assert capsys.readouterr().out.strip().endswith("\t~/.claude/skills/alpha")
+    assert (
+        capsys.readouterr()
+        .out.strip()
+        .endswith("\t~/.claude/skills/alpha\t(from built-in default)")
+    )
     assert not (home / ".claude").exists()
 
     assert main(["install-skills", "--global", "alpha"], cwd=elsewhere) == 0
