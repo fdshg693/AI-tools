@@ -39,20 +39,21 @@ tav config   # 読み込んだファイルと各設定値の出どころを確�
 
 設定はレイヤーで解決し、上ほど優先されます(既に値がある層より下は見ない)。正本は `tav_core/environment.py` の docstring です。
 
-| 優先 | ソース                               | 置き場所                                                                                             |
-| ---- | ------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| 1    | 環境変数(空文字でも「設定済み」扱い) | `TAVILY_API_KEY` / `TAVILY_OUTPUT_DIR` / `TAVILY_WRITE_LOG` / `TAVILY_SHOW_LOG_PATH`                 |
-| 2    | プロジェクト設定                     | CWD から git ルートまで遡って見つかる `.tav.toml`(近いものがキー単位で勝つ。git 管理外では CWD のみ) |
-| 3    | グローバル設定                       | `$TAV_CONFIG_HOME/config.toml` → `$XDG_CONFIG_HOME/tav/config.toml` → `~/.config/tav/config.toml`    |
-| 4    | 既定値                               | `output_dir = "temp/web"`、`write_log = true`、`show_log_path = true`                                |
+| 優先 | ソース                               | 置き場所                                                                                                                        |
+| ---- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | 環境変数(空文字でも「設定済み」扱い) | `TAVILY_API_KEY` / `TAVILY_API_BASE_URL` / `TAVILY_OUTPUT_DIR` / `TAVILY_LOG_DIR` / `TAVILY_WRITE_LOG` / `TAVILY_SHOW_LOG_PATH` |
+| 2    | プロジェクト設定                     | CWD から git ルートまで遡って見つかる `.tav.toml`(近いものがキー単位で勝つ。git 管理外では CWD のみ)                            |
+| 3    | グローバル設定                       | `$TAV_CONFIG_HOME/config.toml` → `$XDG_CONFIG_HOME/tav/config.toml` → `~/.config/tav/config.toml`                               |
+| 4    | 既定値                               | `output_dir = "temp/web"`、`write_log = true`、`show_log_path = true`                                                           |
 
-| キー(TOML)      | 環境変数               | 型     | 備考                                                                                  |
-| --------------- | ---------------------- | ------ | ------------------------------------------------------------------------------------- |
-| `api_key`       | `TAVILY_API_KEY`       | 文字列 | **グローバル設定か環境変数のみ**。`.tav.toml` はコミットされうるので、書くとエラー    |
-| `output_dir`    | `TAVILY_OUTPUT_DIR`    | 文字列 | `--topic` 出力のベース                                                                |
-| `log_dir`       | `TAVILY_LOG_DIR`       | 文字列 | 監査ログの置き場。未設定なら `<output_dir>/.logs`。相対パスは `output_dir` と同じ規則 |
-| `write_log`     | `TAVILY_WRITE_LOG`     | 真偽値 | 監査ログを書くか                                                                      |
-| `show_log_path` | `TAVILY_SHOW_LOG_PATH` | 真偽値 | 監査ログのパス通知を出すか                                                            |
+| キー(TOML)      | 環境変数               | 型     | 備考                                                                                                                                                                                                                                      |
+| --------------- | ---------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api_key`       | `TAVILY_API_KEY`       | 文字列 | **グローバル設定か環境変数のみ**。`.tav.toml` はコミットされうるので、書くとエラー                                                                                                                                                        |
+| `api_base_url`  | `TAVILY_API_BASE_URL`  | 文字列 | Tavily API の接続先(プロキシ・ゲートウェイ・モック等)。未設定・空なら `tavily-python` 既定の `https://api.tavily.com`。末尾 `/` は除去。**グローバル設定か環境変数のみ**(コミットされうる `.tav.toml` でキーの送り先を変えられないように) |
+| `output_dir`    | `TAVILY_OUTPUT_DIR`    | 文字列 | `--topic` 出力のベース                                                                                                                                                                                                                    |
+| `log_dir`       | `TAVILY_LOG_DIR`       | 文字列 | 監査ログの置き場。未設定なら `<output_dir>/.logs`。相対パスは `output_dir` と同じ規則                                                                                                                                                     |
+| `write_log`     | `TAVILY_WRITE_LOG`     | 真偽値 | 監査ログを書くか                                                                                                                                                                                                                          |
+| `show_log_path` | `TAVILY_SHOW_LOG_PATH` | 真偽値 | 監査ログのパス通知を出すか                                                                                                                                                                                                                |
 
 - `output_dir` の相対パスは、**プロジェクト設定 `.tav.toml` に書いたときだけ、その `.tav.toml` のディレクトリ基準**で解決します。それ以外(グローバル `config.toml`・環境変数・既定値)は **CWD の git ルート基準**(git 管理外なら CWD 基準)です。たとえばグローバル設定の `output_dir = "temp/web"` は「各リポジトリの `temp/web`」という意味になります。つまりリポジトリのどのサブディレクトリから叩いても `<repo>/temp/web/<topic>/` に集まります。絶対パスと `~` はそのまま使います。
 - 環境変数の真偽値は `false`/`0`/`no`/`off`/空(大文字小文字無視)が偽、それ以外が真です。TOML 側は `true`/`false` で書きます。

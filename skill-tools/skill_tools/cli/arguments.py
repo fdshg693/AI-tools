@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -41,7 +42,9 @@ def _add_runtime_arguments(parser: argparse.ArgumentParser, *, index_path: bool 
         parser.add_argument("--index-path", type=Path, help="override the CLI index path")
 
 
-def _add_scope_arguments(parser: argparse.ArgumentParser, *, global_option: bool = False) -> None:
+def _add_scope_arguments(
+    parser: argparse.ArgumentParser, *, global_option: bool = False, all_projects: bool = False
+) -> None:
     """Options that choose where install/manage commands place files and keep state."""
 
     group = parser.add_mutually_exclusive_group()
@@ -63,6 +66,40 @@ def _add_scope_arguments(parser: argparse.ArgumentParser, *, global_option: bool
                 "(e.g. ~/.claude/skills); no project skill-tools.yaml is read"
             ),
         )
+    if all_projects:
+        group.add_argument(
+            "--all-projects",
+            action="store_true",
+            help=(
+                "every scope in the projects ledger (`skill-tools projects list`), one after "
+                "another; each project's own skill-tools.yaml is read"
+            ),
+        )
+
+
+def _add_update_argument(parser: argparse.ArgumentParser, kind: str) -> None:
+    """``--update`` / ``--no-update`` for ``sync-skills`` and ``hooks sync``."""
+
+    parser.add_argument(
+        "--update",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=f"also update the managed {kind} that stay listed, like the update command "
+        "(default: sync.update from the config, false if unset)",
+    )
+
+
+def resolve_sync_update(args: argparse.Namespace, config) -> bool:
+    """Whether a sync runs its update stage: ``--[no-]update`` wins over ``sync.update``.
+
+    ``sync-skills --locked`` never updates (an explicit ``--update`` is refused earlier).
+    """
+
+    if getattr(args, "locked", False):
+        return False
+    if args.update is not None:
+        return args.update
+    return config.sync_update
 
 
 def _load_runtime_config(args: argparse.Namespace, cwd: Path, *, scope: InstallScope | None = None):
@@ -73,6 +110,8 @@ def _load_runtime_config(args: argparse.Namespace, cwd: Path, *, scope: InstallS
 
     config_dir = cwd if scope is None else scope.config_dir
     config = load_config(config_path=getattr(args, "config", None), cwd=cwd, config_dir=config_dir)
+    for warning in config.warnings:
+        print(f"warning: {warning}", file=sys.stderr)
     return apply_cli_overrides(
         config,
         source_type=getattr(args, "source", None),

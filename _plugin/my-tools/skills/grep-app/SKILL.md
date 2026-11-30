@@ -16,7 +16,7 @@ meta:
   requires_skills: none
   status: stable
   description: no description
-  version: 1.0.6
+  version: 1.0.7
 ---
 
 ## エントリポイント: `grepapp` コマンド
@@ -137,7 +137,7 @@ grepapp --help
 
 - Microsoft/Azure/.NET/M365 の公式ドキュメント・公式コードサンプルが欲しいなら `ms-learn`。
 - 一般的なWeb調査(非Microsoft系サイト、複数サイト横断のクロール、AI要約付きリサーチなど)は
-  `tav-cli`/`tav-lit`。
+  `tav-cli`/`web-lookup`。
 - ライブラリの配布物・実装・公開モジュールを一次ソースとして読むなら
   `inspecting-python-libraries`。
 - 「実際のプロジェクトのソースコードで、あるAPI/パターンがどう使われているか」を公開

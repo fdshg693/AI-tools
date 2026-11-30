@@ -1,12 +1,13 @@
 ---
 name: tav-cli
-description: Guides multi-step Tavily research with this project's `tav` command, including web-wide search, multiple URLs, site maps/crawls, topic-based result accumulation, and parallel AI extraction of many collected pages via `aim --parallel`. Use when a task needs more than one known URL or a reusable research workspace; use `tav-lit` to extract one already-known URL.
+description: Guides multi-step Tavily research with this project's `tav` command, including web-wide search, multiple URLs, site maps/crawls, topic-based result accumulation, and parallel AI extraction of many collected pages via `aim --parallel`. Use when a task needs more than one known URL or a reusable research workspace; use `web-lookup` (`page`) to read one already-known URL.
 
 # 前提条件: `tav`コマンドがPATH上にインストール済み
 # (`uv tool install --editable tools/web-research/tav-cli`)であること。このスキルはインストール・
 # セットアップは一切行わない。CLI本体は同梱せず、Pythonスクリプトを直接叩く運用は廃止した
 # (実体は tools/web-research/tav-cli/ を参照)。
 # 実行前に TAVILY_API_KEY を環境変数、またはグローバル設定 ~/.config/tav/config.toml の api_key に設定していること
+# Tavily の接続先(プロキシ等)は TAVILY_API_BASE_URL かグローバル設定の api_base_url で差し替えられる(未設定なら https://api.tavily.com)
 # 出力先などはプロジェクト設定 .tav.toml(CWD〜git ルートで近いものが勝つ)・グローバル設定・環境変数で設定でき、TAVILY_OUTPUT_DIR(出力先ベース、未設定時は git ルート基準の temp/web)・TAVILY_WRITE_LOG(監査ログ出力トグル、未設定=true)・TAVILY_SHOW_LOG_PATH(監査ログ書き込み時の「Wrote full log to <path>」通知トグル、未設定=true。結果ファイルのパス通知は常に表示)も設定できる
 # digest.md(pages/ の並列AI抽出)だけは `aim` コマンドと OPENROUTER_API_KEY も要る(aim-cli スキル参照)
 # SKILL.md は薄いエントリ。目的別の本文は同階層の commands.md / output.md / digest.md に置く
@@ -17,14 +18,14 @@ description: Guides multi-step Tavily research with this project's `tav` command
 meta:
   tag: []
   requires_repo_tools: tav, aim
-  requires_env: TAVILY_API_KEY, TAVILY_OUTPUT_DIR, TAVILY_LOG_DIR, TAVILY_WRITE_LOG, TAVILY_SHOW_LOG_PATH, OPENROUTER_API_KEY
+  requires_env: TAVILY_API_KEY, TAVILY_API_BASE_URL, TAVILY_OUTPUT_DIR, TAVILY_LOG_DIR, TAVILY_WRITE_LOG, TAVILY_SHOW_LOG_PATH, OPENROUTER_API_KEY
   dependencies: tavily-python
   requires_install: uv tool install --editable tools/web-research/tav-cli
   requires_hooks: none
   requires_skills: aim-cli
   status: stable
   description: no description
-  version: 1.3.1
+  version: 1.3.2
 ---
 
 ## エントリポイント: `tav` コマンド

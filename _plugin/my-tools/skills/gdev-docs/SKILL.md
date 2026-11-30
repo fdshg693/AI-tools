@@ -17,7 +17,7 @@ meta:
   requires_skills: none
   status: experimental
   description: GCP と Workspace の開発者向け公式ドキュメントを gdevdocs で引く
-  version: 0.1.1
+  version: 0.1.2
 ---
 
 ## エントリポイント: `gdevdocs` コマンド
@@ -114,4 +114,4 @@ gdevdocs --help
 - **`ms-learn`**: Microsoft / Azure / .NET / M365 の公式ドキュメント
 - **`aws-docs`**: AWS の公式ドキュメント
 - **`use-context`**: クライアントライブラリの版付き API。GCP のクライアント参照はコーパス外なのでこちら
-- **`tav-cli` / `tav-lit`**: 一般 Web、エンドユーザー向けヘルプ、このコーパスに無い URL
+- **`tav-cli` / `web-lookup`**: 一般 Web、エンドユーザー向けヘルプ、このコーパスに無い URL

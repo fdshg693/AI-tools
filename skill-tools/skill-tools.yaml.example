@@ -23,11 +23,21 @@ self_skill: tools/_plugin/my-tools/skills/skill-tools-cli/SKILL.md
 
 # Skills that `skill-tools sync-skills` installs (canonical ID, unique name, or self).
 # Managed skills that are not listed are removed; managed skills already listed are
-# left as they are (`update-skills` refreshes them). A project skill-tools.yaml list
+# left as they are (`update-skills`, or `sync-skills --update`, refreshes them). A project skill-tools.yaml list
 # replaces the global one (lists are not concatenated).
 # install_skills:
 #   - self
 #   - skills/plugins/coding/skills/review/SKILL.md
+
+# Rewrite <project>/skill-tools.lock (committable: skills, versions, hashes; no
+# machine-specific paths) after every managed change. Default false; `skill-tools
+# lock` writes it once regardless. skill-tools 0.9.x and older stop on this key.
+# lockfile: true
+
+# sync-skills / hooks sync also update the managed entries they keep (default false;
+# --no-update overrides it once). Older skill-tools (0.10.x and earlier) reject this key.
+# sync:
+#   update: true
 
 # How install-skills places a skill when --mode is omitted: copy (default) or link.
 # link copies the skill once into the store below and puts a junction (Windows)
@@ -42,7 +52,10 @@ install_mode: copy
 store:
   path: ~/.local/state/skill-tools/store
 
-# Optional destination overrides used by install-skills.
+# Optional per-skill destinations (project installs only; --global ignores them).
+#   destination:        where the skill goes when `--target` is omitted.
+#   destinations.<t>:   where the skill goes with `--target <t>` (t must be in `targets:`).
+# `skill-tools config explain <skill>` shows which key decides each destination.
 skills:
   skills/plugins/coding/skills/example/SKILL.md:
     destination: .claude/skills
@@ -63,8 +76,9 @@ targets:
     destination: .agents/skills
     global_destination: .gemini/config/skills
 
-# Per-target skill overrides above take priority over the target's default destination.
-# The legacy `destination` is still used when `--target` is omitted.
+# Resolution with --target <t>: skills.<id>.destinations.<t>, targets.<t>.destination,
+# skills.<id>.destination, then .claude/skills. Without --target:
+# skills.<id>.destination, then .claude/skills.
 
 # Home-relative destination for `install-skills --global` without --target
 # (default .claude/skills). Per-skill `skills:` overrides are not used with --global.

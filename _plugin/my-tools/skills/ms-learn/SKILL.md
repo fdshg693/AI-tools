@@ -18,7 +18,7 @@ meta:
   requires_skills: aim-cli
   status: stable
   description: no description
-  version: 1.3.0
+  version: 1.3.1
 ---
 
 ## エントリポイント: `mslearn` コマンド
@@ -68,4 +68,4 @@ mslearn --help
 
 ## `tav-cli` との使い分け
 
-Microsoft/Azure/.NET/M365 の**公式ドキュメント・公式コードサンプル**が対象なら、まずこのスキル(`mslearn`)を使う(公式一次情報・無料・認証不要・応答が速い)。それ以外の一般的な Web 調査(非 Microsoft 系サイト、複数サイト横断のクロール、AI 要約付きリサーチなど)は `tav-cli` / `tav-lit` を使う。
+Microsoft/Azure/.NET/M365 の**公式ドキュメント・公式コードサンプル**が対象なら、まずこのスキル(`mslearn`)を使う(公式一次情報・無料・認証不要・応答が速い)。それ以外の一般的な Web 調査(非 Microsoft 系サイト、複数サイト横断のクロール、AI 要約付きリサーチなど)は `tav-cli` / `web-lookup` を使う。

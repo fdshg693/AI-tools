@@ -1,4 +1,4 @@
-"""Link installs: project links to the shared store, recorded in manifest v3.
+"""Link installs: project links to the shared store, recorded in manifest v4.
 
 Windows places junctions and other platforms directory symlinks; every
 assertion here goes through ``is_link_like`` / ``link_target`` so it holds for
@@ -88,7 +88,7 @@ def test_link_install_places_a_link_to_the_store_and_records_it(env) -> None:
     assert entry["files"] == {}
     assert entry["store"] == plan.store_path
     raw = json.loads((project / ".skill-tools" / "manifest.json").read_text(encoding="utf-8"))
-    assert raw["schemaVersion"] == 3
+    assert raw["schemaVersion"] == 4
 
     (store_entry,) = store.list_entries()
     assert store_entry.store_path == plan.store_path
@@ -504,9 +504,10 @@ def test_installed_skills_shows_the_mode(env, capsys) -> None:
     capsys.readouterr()
     assert _cli(env, project, "installed-skills") == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0].endswith("\tsource\tmode")
-    modes = {line.split("\t")[2]: line.split("\t")[-1] for line in lines[1:]}
+    assert lines[0].endswith("\tsource\tmode\tversion")
+    modes = {line.split("\t")[2]: line.split("\t")[4] for line in lines[1:]}
     assert modes == {".claude/skills/alpha": "link", ".claude/skills/beta": "copy"}
+    assert all(line.split("\t")[5] == "(none)" for line in lines[1:])
 
     assert _cli(env, project, "installed-skills", "--json") == 0
     entries = {item["bundleName"]: item for item in json.loads(capsys.readouterr().out)}
