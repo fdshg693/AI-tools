@@ -11,7 +11,9 @@ name: Tool release
 # (path は `tools/<dir>`)から動的に決定する(discoverジョブ)。アンブレラの main を読むので、
 # repo-tools.yaml の変更はアンブレラ側で先に main へ入れておく。
 # 対象は workspace 内の兄弟パッケージに依存しないパッケージに限る(このリポジトリには
-# uv workspace のルートが無く、各パッケージを単体でビルドするため)。
+# uv / pnpm workspace のルートが無く、各パッケージを単体でビルドするため)。
+# pyproject.toml を持つディレクトリは uv build(wheel/sdist)、package.json を持つ
+# ディレクトリは pnpm pack(tgz。package.json の files にビルド成果物を入れておく)を添付する。
 on:
   push:
     branches:
@@ -78,16 +80,35 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v6
 
+      - name: Detect package kind
+        id: kind
+        working-directory: ${{ matrix.dir }}
+        run: |
+          if [ -f pyproject.toml ]; then
+            echo "kind=python" >> "$GITHUB_OUTPUT"
+          elif [ -f package.json ]; then
+            echo "kind=node" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::${{ matrix.dir }} has neither pyproject.toml nor package.json"
+            exit 1
+          fi
+
       - name: Set up uv
+        if: steps.kind.outputs.kind == 'python'
         uses: astral-sh/setup-uv@v6
 
       - name: Read package name/version
         id: pkg
         working-directory: ${{ matrix.dir }}
         run: |
-          json=$(uv version --output-format json)
-          name=$(echo "$json" | jq -r '.package_name')
-          version=$(echo "$json" | jq -r '.version')
+          if [ "${{ steps.kind.outputs.kind }}" = python ]; then
+            json=$(uv version --output-format json)
+            name=$(echo "$json" | jq -r '.package_name')
+            version=$(echo "$json" | jq -r '.version')
+          else
+            name=$(jq -r '.name' package.json)
+            version=$(jq -r '.version' package.json)
+          fi
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "tag=$name-v$version" >> "$GITHUB_OUTPUT"
 
@@ -104,10 +125,33 @@ jobs:
         if: steps.check.outputs.exists == 'true'
         run: echo "${{ steps.pkg.outputs.tag }} already exists — skipping release (no version bump for ${{ matrix.dir }})." >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Build package
-        if: steps.check.outputs.exists == 'false'
+      - name: Build package (Python)
+        if: steps.check.outputs.exists == 'false' && steps.kind.outputs.kind == 'python'
         working-directory: ${{ matrix.dir }}
         run: uv build --out-dir "$GITHUB_WORKSPACE/dist"
+
+      - name: Set up pnpm
+        if: steps.check.outputs.exists == 'false' && steps.kind.outputs.kind == 'node'
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Set up Node
+        if: steps.check.outputs.exists == 'false' && steps.kind.outputs.kind == 'node'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # The lockfile and allowBuilds live in the umbrella's pnpm-workspace.yaml, not here. Build the
+      # package as a one-off workspace: no lockfile, and allow only esbuild's install script (tsup).
+      - name: Build package (Node)
+        if: steps.check.outputs.exists == 'false' && steps.kind.outputs.kind == 'node'
+        working-directory: ${{ matrix.dir }}
+        run: |
+          printf 'allowBuilds:\n  esbuild: true\n' > pnpm-workspace.yaml
+          pnpm install --no-frozen-lockfile
+          pnpm build
+          pnpm pack --pack-destination "$GITHUB_WORKSPACE/dist"
 
       - name: Create tag and release
         if: steps.check.outputs.exists == 'false'

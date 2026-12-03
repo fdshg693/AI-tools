@@ -15,6 +15,7 @@
 - [aim](llm/aim/README.md)
 - [aim2](llm/aim2/README.md)
 - [my-agents](llm/my-agents/AGENTS.md) — YAML 定義の LangChain エージェント
+- [imagegen](llm/imagegen/README.md) — 画像生成（OpenAI / Gemini）。スライド・資料の挿絵と、Claude が読むときの推定トークン
 
 ### coding-agent/ — AI コーディングエージェントの運用
 
@@ -32,9 +33,7 @@
 
 ### openrouter/ — OpenRouter のモデル一覧・選定の補助
 
-`repo-tools.yaml` には載せていない。
-
-- [openrouter](openrouter/README.md) — [model-list](openrouter/model-list/README.md)、[model-select](openrouter/model-select/README.md)
+- [openrouter](openrouter/README.md) — `openrouter-models` CLI（一覧・Pareto 比較）と、サイト [openrouter-site](../site/openrouter-site/README.md)（bucket 分け・散布図などの詳しい比較）と共有するロジック（`repo-tools.yaml` のキーは `openrouter-models`）
 
 ### browser/ — playwright-cli によるブラウザ操作の補助
 
@@ -44,6 +43,7 @@
 
 ## カテゴリに入れていないツール
 
+- [azspeech](azspeech/README.md) — Azure AI Speech の音声合成（将来は音声認識も）
 - [interactive-cli-wrapper](interactive-cli-wrapper/README.md) — `repo-tools.yaml` のキーは `icw`
 - [linear-cli](linear-cli/README.md)
 - [pyinspect](pyinspect/README.md)
@@ -51,9 +51,9 @@
 - [textgraph](textgraph/README.md)
 - [vscode-profiles](vscode-profiles/README.md)
 
-`ai-usage`・`openrouter`・`browser/test-sites` 以外は [`repo-tools.yaml`](../registry/repo-tools.yaml) に登録済み。
+`ai-usage`・`browser/test-sites` 以外は [`repo-tools.yaml`](../registry/repo-tools.yaml) に登録済み。
 
 ## 他の置き場所
 
 - カタログ生成・スキル meta・pre-commit などリポジトリ保守用のスクリプトは [maintenance/scripts](../maintenance/scripts/AGENTS.md) にある（tools/ ではない）。
-- AI コーディングツールの CLI ラッパー（`claude-wrapper` など）と、sandbox・schedule のようなエージェントの自動実行は、カスタマイズして使うワークフローとして [workflow/](../workflow/README.md) サブモジュールに置く。
+- AI コーディングツールの CLI ラッパー（`wrapper` など）と、sandbox・schedule のようなエージェントの自動実行は、カスタマイズして使うワークフローとして [workflow/](../workflow/README.md) サブモジュールに置く。

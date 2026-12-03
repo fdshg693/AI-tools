@@ -1,0 +1,51 @@
+# imagegen batch の見本: スライド 1 デッキ分の挿絵。
+#   imagegen batch examples/batch.example.yaml --dry-run   # 呼ばずに枚数・見込み費用・推定トークン
+#   imagegen batch examples/batch.example.yaml             # 生成（最新の画像はスキップ）
+#   imagegen batch examples/batch.example.yaml --only team # 1 枚だけ作り直す
+#
+# out・refs・mask はこのファイルからの相対パス。HTML と同じフォルダに置けば、そのまま <img src> に使える。
+
+# 全画像のプロンプトの先頭に付ける共通の指示（画風を揃える）。文字は描かせず HTML 側で書く。
+style: >-
+  Flat vector illustration, soft grain texture, navy (#1f2a44) and coral (#ff6f59)
+  palette on an off-white background, generous empty space, no text, no letters, no logos.
+
+# この画像を先に作り、ほかの画像の参照画像（--ref）として渡して画風を揃える。
+# 外したい画像は個別に style_ref: false を書く。
+style_ref: cover
+
+# 全画像の既定。画像ごとに同じキーで上書きできる（refs は上書き、params はキーごとに合成）。
+defaults:
+  aspect: "16:9"
+  resolution: 1K
+  quality: medium
+  # model: gemini-nano-banana-2.1   # Gemini にするなら（quality は外す）
+
+images:
+  - id: cover
+    prompt: A lighthouse on a rocky cliff at dawn, light beam sweeping over calm sea.
+    out: img/cover.png
+
+  - id: chapter-problem
+    prompt: A small boat lost in thick fog, faint outline of rocks ahead.
+    out: img/chapter-problem.jpg
+    compression: 85
+
+  - id: chapter-solution
+    prompt: The same boat following the lighthouse beam into a quiet harbor.
+    out: img/chapter-solution.jpg
+    compression: 85
+
+  - id: team
+    prompt: Four abstract people standing together on the pier, waving.
+    out: img/team.png
+    quality: high
+
+  - id: icon-beam
+    prompt: A single lighthouse icon, centered, simple shapes.
+    out: img/icon-beam.png
+    size: 1024x1024
+    aspect: null # 既定の aspect / resolution を打ち消して size を使う
+    resolution: null
+    background: transparent
+    style_ref: false # アイコンは表紙の構図に引っ張られないよう参照しない

@@ -1,0 +1,30 @@
+{
+  "name": "openrouter-models",
+  "version": "0.1.1",
+  "private": true,
+  "description": "OpenRouter model catalog CLI (live list / providers / Pareto compare) and the core logic shared with openrouter-site",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "openrouter-models": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    "./core": "./src/core/index.ts"
+  },
+  "scripts": {
+    "build": "tsup",
+    "test": "node --import tsx --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.core.json"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "tsup": "^8.5.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.8.0"
+  }
+}
