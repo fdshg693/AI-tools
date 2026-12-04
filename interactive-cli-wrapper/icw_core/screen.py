@@ -15,6 +15,11 @@ from __future__ import annotations
 
 import pyte
 
+# (rows, columns) of the PTY and of the screen that mirrors it; matches the Step1
+# research probes. Lives here, not in session.py, so icw_cli can read it for its
+# --rows/--cols defaults without importing winpty (Windows only).
+DEFAULT_DIMENSIONS = (40, 120)
+
 
 class TerminalScreen:
     """A ``pyte`` screen buffer, exposing only what the driver needs: feed
