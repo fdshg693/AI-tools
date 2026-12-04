@@ -52,9 +52,14 @@ def test_read_skips_yanked_unless_pinned() -> None:
     assert select_read_wheel([yanked], allow_yanked=True) is yanked
 
 
-def test_import_requires_compatible_tag() -> None:
+def test_import_requires_compatible_tag(monkeypatch) -> None:
     foreign = _w("demo-1.0.0-cp313-cp313-manylinux_2_17_x86_64.whl", 10)
     pure = _w("demo-1.0.0-py3-none-any.whl", 50)
+    # Pin the host tags: on a Linux host the manylinux wheel would be compatible.
+    monkeypatch.setattr(
+        "pyinspect_core.pypi.sys_tags",
+        lambda: (Tag("cp313", "cp313", "win_amd64"), Tag("py3", "none", "any")),
+    )
     chosen = select_import_wheel([foreign, pure], allow_yanked=False)
     assert chosen is not None
     assert chosen.filename.endswith("py3-none-any.whl")
