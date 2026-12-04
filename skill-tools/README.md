@@ -12,7 +12,7 @@ source の SSOT yaml（`ai-tools.yaml`・`repo-tools.yaml`・`repo-workflows.yam
 
 同じ source（設定中の `source`）の `repo-tools.yaml` に登録された `tools/` 配下の first-class CLI ツールも、`list-tools` で列挙し `install-tools` でインストールコマンドを実行できます。`release` の値はここでは参照しません（タグ+GitHub Release の対象判定は別の関心事で、全エントリが列挙・インストール対象です）。
 
-同じ source の `repo-hooks.yaml` が指すフックカタログ（agent-tooling が生成する `catalog.json`）から、Claude Code / Codex / Cursor / Antigravity / Kilo 向けのエージェントフックを `hooks list` で一覧し、`hooks install` でプロジェクト（既定は CWD、`--project-dir` で変更）またはユーザー全体（`--global`）へファイル配置と登録ファイル（`.claude/settings.json` / `.codex/hooks.json` 等）へのエントリ追加まで行えます。`hooks installed` / `hooks update` / `hooks remove` はスキルと同じ manifest で管理します。
+同じ source の `repo-hooks.yaml` が指すフックカタログ（agent-tooling が生成する `catalog.json`）から、Claude Code / Codex / Cursor / Antigravity / GitHub Copilot / Kilo 向けのエージェントフックを `hooks list` で一覧し、`hooks install` でプロジェクト（既定は CWD、`--project-dir` で変更）またはユーザー全体（`--global`）へファイル配置と登録ファイル（`.claude/settings.json` / `.codex/hooks.json` 等）へのエントリ追加まで行えます。`hooks installed` / `hooks update` / `hooks remove` はスキルと同じ manifest で管理します。
 
 ## Install / update
 

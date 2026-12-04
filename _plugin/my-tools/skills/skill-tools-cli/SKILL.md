@@ -14,7 +14,7 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・使い方FBの判断基準
-  version: 1.2.21
+  version: 1.2.22
 ---
 
 # skill-tools の使い方
@@ -253,13 +253,13 @@ skill-tools hooks installed --global
 ```
 
 - 対象はsourceの`repo-hooks.yaml`が指す`catalog.json`（agent-toolingのビルド生成物）。`repo-hooks.yaml`が無いsourceは「フック0件」でエラーにしない。`list`は`hook id<TAB>agents<TAB>summary`を出し副作用なし。`distributable: false`（このリポジトリ構造前提のフック）は`--all`を付けたときだけ出る
-- エージェントは`claude` / `codex` / `cursor` / `antigravity` / `kilo`。`--agent`省略時は設定の`hooks.default_agents`、それも無ければ終了コード`2`。配置先・Claudeの登録先（`settings_file: project|local`）は`skill-tools.yaml`の`hooks.agents.<agent>`で変える
-- `install`はファイル配置・seed設定（未存在時だけ）・登録ファイル（`.claude/settings.json` / `.codex/hooks.json` / `.cursor/hooks.json` / `.agents/hooks.json`。Kiloは無し）へのエントリ追加・manifest記録を1トランザクションで行う。**インストール＝有効化**で、無効化したいなら`remove`する
+- エージェントは`claude` / `codex` / `cursor` / `antigravity` / `copilot` / `kilo`。`--agent`省略時は設定の`hooks.default_agents`、それも無ければ終了コード`2`。配置先・Claudeの登録先（`settings_file: project|local`）は`skill-tools.yaml`の`hooks.agents.<agent>`で変える
+- `install`はファイル配置・seed設定（未存在時だけ）・登録ファイル（`.claude/settings.json` / `.codex/hooks.json` / `.cursor/hooks.json` / `.agents/hooks.json` / `.github/hooks/agent-tooling.json`。Kiloは無し）へのエントリ追加・manifest記録を1トランザクションで行う。**インストール＝有効化**で、無効化したいなら`remove`する
 - 入れるフックを設定ファイルで宣言するなら`hooks.install.<agent>: [hook-id, ...]`を書いて`hooks sync`。未管理の列挙フックを入れ、列挙から外れた管理フックを消す（既存の管理フックは既定では触らない。更新は`hooks update`、または`hooks sync --update`で揃えるついでに更新）。`hooks.install`が空なら終了コード`2`
 - **登録ファイルで書き換えるのはskill-toolsが追加したエントリだけ。** 利用者自身のエントリは保持する。同じフックファイルを実行する管理外エントリがあると二重発火の警告が出る（自動削除しない）ので、どちらを残すかユーザーに確認する
 - `update` / `remove`は配置ファイルの変更・登録エントリの手編集をdriftとして中止する。`--force`の前に`--dry-run`で対象を確認する。seed設定は利用者が編集する前提なので追跡せず、`remove`でも消さない
 - 配置後にフックが発火しない場合は、AIツールのセッション再起動を案内する
-- **全プロジェクトで使うフックは`--global`。** 配置先は`~/.claude/hooks/`・`~/.codex/hooks/`・`~/.cursor/hooks/`・`~/.gemini/config/hooks/`・`~/.config/kilo/plugin/`、登録先は`~/.claude/settings.json`・`~/.codex/hooks.json`・`~/.cursor/hooks.json`・`~/.gemini/config/hooks.json`で、コマンド行は絶対パスになる（Cursor は `~/.cursor/` 相対）。`installed` / `update` / `remove`にも`--global`を付ける。`distributable: false`のフックを選ぶと終了コード`2`
+- **全プロジェクトで使うフックは`--global`。** 配置先は`~/.claude/hooks/`・`~/.codex/hooks/`・`~/.cursor/hooks/`・`~/.gemini/config/hooks/`・`~/.copilot/hooks/agent-tooling/`・`~/.config/kilo/plugin/`、登録先は`~/.claude/settings.json`・`~/.codex/hooks.json`・`~/.cursor/hooks.json`・`~/.gemini/config/hooks.json`・`~/.copilot/hooks/agent-tooling.json`で、コマンド行は絶対パスになる（Cursor は `~/.cursor/` 相対）。`installed` / `update` / `remove`にも`--global`を付ける。`distributable: false`のフックを選ぶと終了コード`2`
 - `--global`で`~/.claude/settings.json`を書き換えるときは、**Claude Codeを閉じてから実行するようユーザーに案内し、先に`--dry-run`を見せる**。実行中のClaude Codeが同じファイルを書くと、skill-toolsは変更を検知して何も書かずに止まる（終了コード`4`）
 - プロジェクトと`--global`の両方に同じフックを入れると二重に発火する（skill-toolsは検出しない）。どちらか一方にする
 - ホーム（またはその親）をプロジェクトのルートにした`hooks install` / `hooks update`は終了コード`2`で止まり、`--global`を案内する
