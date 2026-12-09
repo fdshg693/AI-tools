@@ -15,11 +15,12 @@ AGENT_SPECS = {
     "codex": {"event": "PreToolUse", "matcher": "^Bash$", "statusMessage": "Checking"},
     "cursor": {"event": "postToolUse", "matcher": "Read"},
     "antigravity": {"event": "PreInvocation"},
+    "copilot": {"event": "notification", "matcher": "permission_prompt", "timeout": 5},
 }
 
 
 def _catalog(hook_catalog: dict) -> dict:
-    """The shared fixture catalog, with nested_rules also offered to codex/cursor/antigravity."""
+    """The shared fixture catalog, with nested_rules also offered to codex/cursor/antigravity/copilot."""
 
     catalog = copy.deepcopy(hook_catalog)
     agents = catalog["hooks"][0]["agents"]
@@ -577,3 +578,63 @@ def test_interrupted_global_file_transaction_restores_from_the_state_dir(
     assert not (home / "created.py").exists()
     assert not (state / "transaction.json").exists()
     assert not (state / "backups" / "b1").exists()
+
+
+def test_copilot_install_shares_hooks_dir_and_prints_the_trust_notice(env, capsys) -> None:
+    _, project, config = env
+    hooks_dir = project / ".github" / "hooks"
+    hooks_dir.mkdir(parents=True)
+    other = hooks_dir / "team.json"
+    other.write_text('{"version": 1, "hooks": {}}', encoding="utf-8")
+
+    assert _run(project, config, "install", "--agent", "copilot", "nested_rules") == 0
+    captured = capsys.readouterr()
+    assert (
+        "register	nested_rules	copilot	"
+        ".github/hooks/agent-tooling.json notification [permission_prompt]"
+    ) in captured.out
+    assert "--trust-folder" in captured.err and ".gitignore" in captured.err
+    assert (hooks_dir / "agent-tooling" / "nested_rules.py").is_file()
+    assert _json(hooks_dir / "agent-tooling.json") == {
+        "version": 1,
+        "hooks": {
+            "notification": [
+                {
+                    "type": "command",
+                    "command": f"{_python_command()} .github/hooks/agent-tooling/nested_rules.py",
+                    "cwd": ".",
+                    "matcher": "permission_prompt",
+                    "timeout": 5,
+                }
+            ]
+        },
+    }
+
+    assert _run(project, config, "update") == 0
+    assert "unchanged	nested_rules	copilot" in capsys.readouterr().out
+
+    assert main(["hooks", "remove"], cwd=project) == 0
+    assert not (hooks_dir / "agent-tooling.json").exists()
+    assert not (hooks_dir / "agent-tooling").exists() or not any(
+        (hooks_dir / "agent-tooling").iterdir()
+    )
+    assert other.read_text(encoding="utf-8") == '{"version": 1, "hooks": {}}'
+
+
+def test_global_copilot_install_uses_fixed_dot_copilot(env, isolated_home, capsys) -> None:
+    _, project, config = env
+    home = isolated_home["home"]
+
+    assert _global(config, project, "install", "--agent", "copilot", "nested_rules") == 0
+    captured = capsys.readouterr()
+    assert "~/.copilot/hooks/agent-tooling.json notification [permission_prompt]" in captured.out
+    assert "--trust-folder" not in captured.err
+    entry = _json(home / ".copilot" / "hooks" / "agent-tooling.json")["hooks"]["notification"][0]
+    absolute = f"{home.as_posix()}/.copilot/hooks/agent-tooling/nested_rules.py"
+    assert entry["command"] in {
+        f"{_python_command()} {absolute}",
+        f'{_python_command()} "{absolute}"',
+    }
+    assert "cwd" not in entry
+    assert _global(config, project, "remove") == 0
+    assert not (home / ".copilot" / "hooks" / "agent-tooling.json").exists()

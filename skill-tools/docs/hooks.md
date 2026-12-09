@@ -19,34 +19,37 @@ hooks:
     codex: [nested_agents_md]
 ```
 
-| agent       | 既定の配置先     | 登録ファイル                                                   | 登録するコマンド                                                                    |
-| ----------- | ---------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| claude      | `.claude/hooks/` | `.claude/settings.json`（`settings_file: local` で `.local`）  | `command` + `args`（`${CLAUDE_PROJECT_DIR}/<dir>/<file>`）                          |
-| codex       | `.codex/hooks/`  | `.codex/hooks.json`                                            | `command`（`git rev-parse --show-toplevel` 基準）+ PowerShell 用 `commandWindows`   |
-| cursor      | `.cursor/hooks/` | `.cursor/hooks.json`（`version: 1`）                           | プロジェクトルート相対（matcher はエントリ内）                                      |
-| antigravity | `.agents/hooks/` | `.agents/hooks.json`（フック id をケバブケースにしたキー配下） | プロジェクトルート相対。matcher があるイベントだけ `{matcher, hooks: [...]}` で包む |
-| kilo        | `.kilo/plugin/`  | なし                                                           | 配置だけで有効（TS プラグインが隣の Python を起動）                                 |
+| agent       | 既定の配置先                   | 登録ファイル                                                                                      | 登録するコマンド                                                                    |
+| ----------- | ------------------------------ | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| claude      | `.claude/hooks/`               | `.claude/settings.json`（`settings_file: local` で `.local`）                                     | `command` + `args`（`${CLAUDE_PROJECT_DIR}/<dir>/<file>`）                          |
+| codex       | `.codex/hooks/`                | `.codex/hooks.json`                                                                               | `command`（`git rev-parse --show-toplevel` 基準）+ PowerShell 用 `commandWindows`   |
+| cursor      | `.cursor/hooks/`               | `.cursor/hooks.json`（`version: 1`）                                                              | プロジェクトルート相対（matcher はエントリ内）                                      |
+| antigravity | `.agents/hooks/`               | `.agents/hooks.json`（フック id をケバブケースにしたキー配下）                                    | プロジェクトルート相対。matcher があるイベントだけ `{matcher, hooks: [...]}` で包む |
+| copilot     | `.github/hooks/agent-tooling/` | `.github/hooks/agent-tooling.json`（`version: 1`。`.github/hooks/` のほかのファイルには触れない） | プロジェクトルート相対の `type` + `command` に `cwd: "."`（matcher はエントリ内）   |
+| kilo        | `.kilo/plugin/`                | なし                                                                                              | 配置だけで有効（TS プラグインが隣の Python を起動）                                 |
 
 `--global` では次の場所を使います。`settings_file: local` と `destination` はプロジェクト専用で無視し、配置先は `hooks.agents.<agent>.global_destination`（ホーム相対）で変えられます。
 
-| agent       | `--global` の配置先       | 登録ファイル                  | 登録するコマンド                                                                                         |
-| ----------- | ------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------- |
-| claude      | `~/.claude/hooks/`        | `~/.claude/settings.json`     | `command` + `args`（配置したファイルの絶対パス。`uv-project` の `--project` もホームの絶対パス）         |
-| codex       | `~/.codex/hooks/`         | `~/.codex/hooks.json`         | 絶対パスを POSIX の `command` は `'...'`、PowerShell の `commandWindows` は `'...'`（`'` は `''`）で囲む |
-| cursor      | `~/.cursor/hooks/`        | `~/.cursor/hooks.json`        | `~/.cursor/` 相対（`hooks/<file>`）。配置先を `.cursor/` の外にしたときは絶対パス                        |
-| antigravity | `~/.gemini/config/hooks/` | `~/.gemini/config/hooks.json` | 絶対パスの `type` + `command`。キーはフック id のケバブケース。matcher があるイベントだけグループで包む  |
-| kilo        | `~/.config/kilo/plugin/`  | なし                          | 配置だけで有効                                                                                           |
+| agent       | `--global` の配置先               | 登録ファイル                          | 登録するコマンド                                                                                                     |
+| ----------- | --------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| claude      | `~/.claude/hooks/`                | `~/.claude/settings.json`             | `command` + `args`（配置したファイルの絶対パス。`uv-project` の `--project` もホームの絶対パス）                     |
+| codex       | `~/.codex/hooks/`                 | `~/.codex/hooks.json`                 | 絶対パスを POSIX の `command` は `'...'`、PowerShell の `commandWindows` は `'...'`（`'` は `''`）で囲む             |
+| cursor      | `~/.cursor/hooks/`                | `~/.cursor/hooks.json`                | `~/.cursor/` 相対（`hooks/<file>`）。配置先を `.cursor/` の外にしたときは絶対パス                                    |
+| antigravity | `~/.gemini/config/hooks/`         | `~/.gemini/config/hooks.json`         | 絶対パスの `type` + `command`。キーはフック id のケバブケース。matcher があるイベントだけグループで包む              |
+| copilot     | `~/.copilot/hooks/agent-tooling/` | `~/.copilot/hooks/agent-tooling.json` | 絶対パスの `type` + `command`（`cwd` なし）。`COPILOT_HOME` には追従しない（使うなら `global_destination` で変える） |
+| kilo        | `~/.config/kilo/plugin/`          | なし                                  | 配置だけで有効                                                                                                       |
 
 - 絶対パスはインストール時に1回だけ計算してエントリに書きます（パスは `/` 区切り）。Windows で入れた Codex のエントリは POSIX 側の `command` にも Windows のパスが入ります。ホームの場所が変わったら `hooks update --global` で入れ直します。
 - `distributable: false` のフックは `--global` では常に終了コード `2` です。ユーザー全体の場所が無いエージェントを `--agent` で指定したときも終了コード `2`、`hooks.default_agents` 経由なら警告して飛ばします。
 - **`~/.claude/settings.json` は実行中の Claude Code 自身も書き換えます。** skill-tools は登録ファイルを書く直前に読み直し、読んでから内容が変わっていれば何も書かずに終了コード `4` で止まります。Claude Code を閉じてから実行し、ファイル全体が整形し直されるので先に `--dry-run` で確認してください。
+- **Copilot のリポジトリのフックは、フォルダーを信頼するまで走りません。** `copilot -p` で試すときは `--trust-folder` を付け、リポジトリルートから起動します（サブディレクトリから起動すると `--trust-folder` はそのディレクトリしか信頼せず、ルートの `.github/hooks/` は読まれません）。`.github/hooks/agent-tooling.json` と `.github/hooks/agent-tooling/` は Copilot cloud agent も読むので、コミットせず `.gitignore` に入れます。プロジェクトに copilot を入れると `hooks install`／`update` がこの注意を警告として出します。
 - プロジェクトと `--global` の両方に同じフックを入れると二重に発火します。二重発火の警告は1つの登録ファイルの中しか見ないので、この組み合わせは検出しません。どちらか一方に入れてください。
 
 カタログの `runner` が `python` なら `python <file>`（Windows）または `python3 <file>`（それ以外）、`uv-script`（PEP 723）なら `uv run --script <file>`、`uv-project` なら `uv run --project <project root> <file>` で起動します。Python の起動名は `hooks install`／`hooks update` を実行した OS で決まり、登録ファイルに OS 別の欄を持つ Codex だけは常に POSIX 側 `python3`・`commandWindows` 側 `python` の両方を書きます。別の OS へ移ったら、その端末で `hooks update` すると古い登録（manifest の hash で特定）が消えて新しい起動名で登録し直されます。
 
 ## `hooks` サブコマンド
 
-- `hooks list` は source の `repo-hooks.yaml` → `catalog.json` を読み、`hook id<TAB>agents<TAB>summary` の3列を標準出力へ、解決済み source を stderr へ出します。副作用はありません。GitHub source でもリポジトリ直下の `repo-hooks.yaml` とカタログの2ファイルを取得するだけで一覧できます。`repo-hooks.yaml` が無い source は「フック0件」（`(no hooks)`）で、エラーにしません。`distributable: false`（このリポジトリ構造が前提のフック）は既定で表示せず、`--all` で summary 末尾に `(not distributable)` を付けて表示します。`--agent claude|codex|cursor|antigravity|kilo` でそのエージェント向けのフックだけに絞り、`--json` では `{id, description, distributable, requiresTools, agents}` の配列（`agents` は `--agent` 指定時その1つだけ、ファイルパスは source 相対）を出します。カタログの検証は厳格で、未知キー・不正なパス・カタログが参照するのに source に無いファイルは終了コード `2` で止まります。フックカタログはスキルのカタログと独立しており、壊れていても `list-skills` / `install-skills` などスキル系コマンドには影響しません。
+- `hooks list` は source の `repo-hooks.yaml` → `catalog.json` を読み、`hook id<TAB>agents<TAB>summary` の3列を標準出力へ、解決済み source を stderr へ出します。副作用はありません。GitHub source でもリポジトリ直下の `repo-hooks.yaml` とカタログの2ファイルを取得するだけで一覧できます。`repo-hooks.yaml` が無い source は「フック0件」（`(no hooks)`）で、エラーにしません。`distributable: false`（このリポジトリ構造が前提のフック）は既定で表示せず、`--all` で summary 末尾に `(not distributable)` を付けて表示します。`--agent claude|codex|cursor|antigravity|copilot|kilo` でそのエージェント向けのフックだけに絞り、`--json` では `{id, description, distributable, requiresTools, agents}` の配列（`agents` は `--agent` 指定時その1つだけ、ファイルパスは source 相対）を出します。カタログの検証は厳格で、未知キー・不正なパス・カタログが参照するのに source に無いファイルは終了コード `2` で止まります。フックカタログはスキルのカタログと独立しており、壊れていても `list-skills` / `install-skills` などスキル系コマンドには影響しません。
 - `hooks install [--agent a,b] <hook-id>...` は選んだフック×エージェントごとに、(1) カタログの配布ファイルを配置先へコピー、(2) seed 設定（`config/<id>.yaml` 等）を**未存在時だけ**配置、(3) 登録ファイルへエントリを追加、(4) manifest へ記録、を1トランザクションで行います。`--agent` 省略時は `hooks.default_agents`、それも無ければ終了コード `2`。フックが一部の agent に非対応ならその agent を警告して飛ばし、どれにも対応しなければエラーです。配置先に manifest 管理外の同名ファイルがあれば `--overwrite` 無しでは止まり、同じフック×エージェントが既に管理下なら `hooks update` を案内して止まります。`--dry-run` は配置・登録予定を `would install` / `would seed` / `would register` で表示するだけです。
   - `distributable: false` のフックは、local source のパスがプロジェクトルート（既定は CWD、`--project-dir` で変更）と同じとき、つまりそのリポジトリ自身への自己インストールでだけ入れられます（それ以外と `--global` は終了コード `2`）。
   - `requiresTools` のツールが PATH に無ければ、`skill-tools install-tools <name>` を案内する警告を出して続行します。

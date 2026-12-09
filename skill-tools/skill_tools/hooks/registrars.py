@@ -6,6 +6,9 @@ Each agent registers command hooks in its own JSON file with its own nesting:
   ``hooks.<event>[] = {matcher?, hooks: [<entry>]}``
 - cursor (``.cursor/hooks.json``): ``{version: 1, hooks: {<event>: [<entry>]}}``
   with ``matcher`` inside the entry
+- copilot (``.github/hooks/agent-tooling.json``): the same shape as cursor, in
+  a file of its own (Copilot reads every ``*.json`` under ``.github/hooks/``);
+  project entries carry ``cwd: "."`` so the root-relative command resolves
 - antigravity (``.agents/hooks.json``): ``<hook-name>.<event>[]`` holding
   ``{matcher, hooks: [<entry>]}`` when a matcher is given, else the entry itself
 - kilo: no registration file; placing the plugin enables it
@@ -13,10 +16,12 @@ Each agent registers command hooks in its own JSON file with its own nesting:
 With ``--global`` the files go under the home directory and the user-wide
 registration files are edited instead (``~/.claude/settings.json``,
 ``~/.codex/hooks.json``, ``~/.cursor/hooks.json``,
-``~/.gemini/config/hooks.json``). Their command lines name the placed file by
+``~/.gemini/config/hooks.json``, ``~/.copilot/hooks/agent-tooling.json``). Their command lines name the placed file by
 absolute path (Cursor: relative to ``~/.cursor/``), computed once at install
 time. Antigravity's user-wide file is the one documented for the App, CLI, and
-IDE.
+IDE. Copilot's user-wide directory is fixed at ``~/.copilot`` (``COPILOT_HOME``
+is not followed, so install and remove always agree; override it with
+``hooks.global_destinations``).
 
 skill-tools owns only the entries it inserted. They are identified by the
 SHA-256 of their canonical JSON, recorded in the manifest, so removal never
@@ -42,18 +47,21 @@ DEFAULT_INSTALL_DIRS = {
     "codex": ".codex/hooks",
     "cursor": ".cursor/hooks",
     "antigravity": ".agents/hooks",
+    "copilot": ".github/hooks/agent-tooling",
     "kilo": ".kilo/plugin",
 }
 _REGISTRATION_FILES = {
     "codex": ".codex/hooks.json",
     "cursor": ".cursor/hooks.json",
     "antigravity": ".agents/hooks.json",
+    "copilot": ".github/hooks/agent-tooling.json",
 }
 GLOBAL_INSTALL_DIRS = {
     "claude": ".claude/hooks",
     "codex": ".codex/hooks",
     "cursor": ".cursor/hooks",
     "antigravity": ".gemini/config/hooks",
+    "copilot": ".copilot/hooks/agent-tooling",
     "kilo": ".config/kilo/plugin",
 }
 """Home-relative hook directories for ``--global``; agents missing here are refused."""
@@ -62,7 +70,10 @@ _GLOBAL_REGISTRATION_FILES = {
     "codex": ".codex/hooks.json",
     "cursor": ".cursor/hooks.json",
     "antigravity": ".gemini/config/hooks.json",
+    "copilot": ".copilot/hooks/agent-tooling.json",
 }
+_VERSIONED = frozenset({"cursor", "copilot"})
+"""Agents whose registration file is ``{version: 1, hooks: {...}}`` with flat entries."""
 _CURSOR_HOME = ".cursor/"
 _GIT_ROOT = "$(git rev-parse --show-toplevel)"
 _GIT_ROOT_PS = "(git rev-parse --show-toplevel)"
@@ -183,6 +194,10 @@ def _command_fields(agent: str, runner: str, main_path: str) -> dict[str, Any]:
     command = " ".join([*_runner_words(runner, "."), _quote(main_path)])
     if agent == "cursor":
         return {"command": command}
+    if agent == "copilot":
+        # Copilot already runs repository hooks from the repository root; ``cwd``
+        # (root-relative) states it so the relative path never depends on that.
+        return {"type": "command", "command": command, "cwd": "."}
     return {"type": "command", "command": command}
 
 
@@ -207,7 +222,7 @@ def _global_command_fields(agent: str, runner: str, main_path: str, home: Path) 
         }
     if agent == "cursor":
         return {"command": " ".join([*_runner_words(runner, _quote(home_posix)), _quote(path)])}
-    if agent == "antigravity":
+    if agent in {"antigravity", "copilot"}:
         # Same single command string as the project entry; the path is absolute.
         return {
             "type": "command",
@@ -236,7 +251,7 @@ def build_entry(
         else _global_command_fields(agent, runner, main_path, home)
     )
     for key, value in registration.items():
-        if key == "event" or (key == "matcher" and agent != "cursor"):
+        if key == "event" or (key == "matcher" and agent not in _VERSIONED):
             continue
         entry[key] = value
     return entry
@@ -293,7 +308,7 @@ class RegistrationDocument:
             key = hook_id.replace("_", "-")
         else:
             key = "hooks"
-            if self.agent == "cursor" and create:
+            if self.agent in _VERSIONED and create:
                 self.data.setdefault("version", 1)
         container = self.data.get(key)
         if container is None:
@@ -396,7 +411,7 @@ class RegistrationDocument:
     def content(self) -> bytes | None:
         """New file bytes, or ``None`` when the file should be deleted."""
 
-        empty = not self.data or (self.agent == "cursor" and set(self.data) == {"version"})
+        empty = not self.data or (self.agent in _VERSIONED and set(self.data) == {"version"})
         if empty:
             return None
         text = json.dumps(self.data, ensure_ascii=False, indent=2) + "\n"

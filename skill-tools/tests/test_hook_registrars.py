@@ -269,3 +269,78 @@ def test_codex_entry_passes_async_through() -> None:
     entry = build_entry("codex", "python", ".codex/hooks/x.py", {"event": "Stop", "async": True})
 
     assert entry["async"] is True
+
+
+# --- copilot --------------------------------------------------------------------
+
+
+def test_copilot_locations() -> None:
+    config = HooksConfig()
+    assert install_dir_for("copilot", config) == ".github/hooks/agent-tooling"
+    assert registration_file_for("copilot", config) == ".github/hooks/agent-tooling.json"
+    assert install_dir_for("copilot", config, global_scope=True) == (".copilot/hooks/agent-tooling")
+    assert registration_file_for("copilot", config, global_scope=True) == (
+        ".copilot/hooks/agent-tooling.json"
+    )
+    assert supports_global("copilot")
+
+
+def test_copilot_entry_is_flat_with_type_cwd_and_matcher() -> None:
+    entry = build_entry(
+        "copilot",
+        "python",
+        ".github/hooks/agent-tooling/notify.py",
+        {"event": "notification", "matcher": "permission_prompt", "timeout": 5},
+    )
+    assert entry == {
+        "type": "command",
+        "command": f"{PY} .github/hooks/agent-tooling/notify.py",
+        "cwd": ".",
+        "matcher": "permission_prompt",
+        "timeout": 5,
+    }
+
+
+def test_copilot_document_merges_with_foreign_entries_and_prunes() -> None:
+    foreign = {"type": "command", "command": "echo mine"}
+    raw = json.dumps({"version": 1, "hooks": {"agentStop": [foreign]}}).encode()
+    document = RegistrationDocument("copilot", ".github/hooks/agent-tooling.json", raw)
+    stop = build_entry(
+        "copilot", "python", ".github/hooks/agent-tooling/n.py", {"event": "agentStop"}
+    )
+    start = build_entry(
+        "copilot", "python", ".github/hooks/agent-tooling/n.py", {"event": "sessionStart"}
+    )
+    document.add("n", "agentStop", None, stop)
+    document.add("n", "sessionStart", None, start)
+    assert json.loads(document.content()) == {
+        "version": 1,
+        "hooks": {"agentStop": [foreign, stop], "sessionStart": [start]},
+    }
+    assert document.remove("n", "agentStop", None, entry_hash(stop))
+    assert document.remove("n", "sessionStart", None, entry_hash(start))
+    assert json.loads(document.content()) == {"version": 1, "hooks": {"agentStop": [foreign]}}
+
+    fresh = RegistrationDocument("copilot", ".github/hooks/agent-tooling.json", None)
+    fresh.add("n", "sessionStart", None, start)
+    assert json.loads(fresh.content())["version"] == 1
+    assert fresh.remove("n", "sessionStart", None, entry_hash(start))
+    assert fresh.content() is None
+
+
+def test_global_copilot_entry_uses_absolute_path_without_cwd(tmp_path) -> None:
+    home = tmp_path / "my home"
+    home.mkdir()
+    absolute = f"{home.resolve().as_posix()}/.copilot/hooks/agent-tooling/x.py"
+    entry = build_entry(
+        "copilot",
+        "python",
+        ".copilot/hooks/agent-tooling/x.py",
+        {"event": "notification", "matcher": "elicitation_dialog"},
+        home=home,
+    )
+    assert entry == {
+        "type": "command",
+        "command": f'{PY} "{absolute}"',
+        "matcher": "elicitation_dialog",
+    }
