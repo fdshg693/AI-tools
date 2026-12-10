@@ -17,12 +17,14 @@ Python コードから `aim_cli` を import して使う開発者・エージェ
 ## 基本パターン（同期）
 
 ```python
-from aim_cli import MODELS, create_client, call
+from aim_cli import DEFAULT_MODEL, MODELS, create_client, call
 
 
-def ask_aim(prompt: str, model: str = "mini-m3") -> str:
+def ask_aim(prompt: str, model: str | None = None) -> str:
     if not prompt.strip():
         raise ValueError("prompt must not be empty")
+    if model is None:
+        model = DEFAULT_MODEL
 
     try:
         model_id = MODELS[model]
@@ -37,7 +39,7 @@ def ask_aim(prompt: str, model: str = "mini-m3") -> str:
 print(ask_aim("フランスの首都は？"))
 ```
 
-モデル略記を OpenRouter の実 ID に変換するため、`MODELS[model]` を使う。`MODELS` は `tools/llm/aim/models.json` から読み込まれる。略記の一覧をここに複製しない。利用可能な値は `aim --list-models` または `sorted(MODELS)` で確認する。`mini-m3` を通常の既定値とし、単純な下書きや定型変換だけなら `gpt-120b`、より高い精度・推論力が必要なら `glm-5.2` または `gpt-luna` に切り替える。
+モデル略記を OpenRouter の実 ID に変換するため、`MODELS[model]` を使う。`MODELS` は、その PC の `tools/llm/aim/models.json` から読み込まれる。略記の一覧をここに複製しない。利用可能な値は `aim --list-models` または `sorted(MODELS)` で確認する。引数を省略したときは `DEFAULT_MODEL`（`models.json` の `default`）を使う。特定の略記をリポジトリの既定にしない。
 
 ## 非同期（並列実行）で使う
 
@@ -46,10 +48,14 @@ print(ask_aim("フランスの首都は？"))
 ```python
 import asyncio
 
-from aim_cli import MODELS, create_client, call_async
+from aim_cli import DEFAULT_MODEL, MODELS, create_client, call_async
 
 
-async def ask_aim_many(prompts: list[str], model: str = "mini-m3", max_concurrency: int = 4) -> list[str]:
+async def ask_aim_many(
+    prompts: list[str], model: str | None = None, max_concurrency: int = 4
+) -> list[str]:
+    if model is None:
+        model = DEFAULT_MODEL
     model_id = MODELS[model]
     semaphore = asyncio.Semaphore(max_concurrency)
 
@@ -87,9 +93,9 @@ with create_client() as client:
 `get_model_cost` はチャット呼び出しをせず、OpenRouter Models API から最悪ケースの単価（`$/M tokens`）を返す。略記（`models.json`）でも OpenRouter モデルIDでもよい。`:free` は 0。API キーは不要。
 
 ```python
-from aim_cli import get_model_cost, estimate_prompt_tokens, prompt_cost_usd
+from aim_cli import DEFAULT_MODEL, get_model_cost, estimate_prompt_tokens, prompt_cost_usd
 
-cost = get_model_cost("gpt-luna")
+cost = get_model_cost(DEFAULT_MODEL)
 print(cost.prompt_per_million, cost.completion_per_million)
 
 tokens = estimate_prompt_tokens(prompt)  # tokenizerなし。1 token ≈ 4 chars（切り上げ）
@@ -107,7 +113,7 @@ from aim_cli import AimError
 
 
 try:
-    answer = ask_aim(prompt, model="glm-5.2")
+    answer = ask_aim(prompt)
 except AimError as e:
     # 401 / 402 / 429 など。必要に応じて再試行・フォールバックする
     raise RuntimeError("OpenRouter API request failed") from e

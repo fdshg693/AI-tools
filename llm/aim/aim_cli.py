@@ -435,13 +435,12 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "例:\n"
             '  aim --prompt "フランスの首都は？"\n'
-            '  echo "フランスの首都は？" | aim --model gpt-120b\n'
+            '  echo "フランスの首都は？" | aim\n'
             '  aim --prompt "@src/foo.py を要約して"\n'
             '  aim --parallel --prompt "@a.py 要約して" "@b.py 要約して"\n'
             "  aim --list-models\n"
             "  aim --cost\n"
-            "  aim --cost --model gpt-luna\n"
-            "  aim --cost --format json --model glm-5.2"
+            "  aim --cost --format json"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         add_help=False,
