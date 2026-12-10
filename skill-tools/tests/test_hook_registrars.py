@@ -230,7 +230,7 @@ def test_global_antigravity_entry_uses_absolute_path(tmp_path) -> None:
         {"event": "PreInvocation"},
         home=home,
     )
-    assert entry == {"type": "command", "command": f"python {absolute}"}
+    assert entry == {"type": "command", "command": f"{PY} {absolute}"}
     matched = build_entry(
         "antigravity",
         "python",
@@ -238,7 +238,7 @@ def test_global_antigravity_entry_uses_absolute_path(tmp_path) -> None:
         {"event": "PreToolUse", "matcher": "view_file"},
         home=home,
     )
-    assert matched["command"] == f"python {absolute}"
+    assert matched["command"] == f"{PY} {absolute}"
     assert "matcher" not in matched
 
 

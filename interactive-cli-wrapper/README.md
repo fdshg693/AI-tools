@@ -141,7 +141,8 @@ Cursor CLI(`agent`)を対話モードで実地駆動して初めて分かった�
 
 | 変えたいこと                                              | 編集場所                                                                                                                                              |
 | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PTYの既定サイズ・読み出しチャンクサイズ・ポーリング間隔   | `icw_core/session.py`の`DEFAULT_DIMENSIONS` / `DEFAULT_READ_CHUNK_BYTES` / `DEFAULT_READ_POLL_SECONDS`                                                |
+| PTYの既定サイズ                                           | `icw_core/screen.py`の`DEFAULT_DIMENSIONS`(`icw_cli.py`がwinptyを読まずに参照できるよう`session.py`ではなくここに置く)                                |
+| 読み出しチャンクサイズ・ポーリング間隔                    | `icw_core/session.py`の`DEFAULT_READ_CHUNK_BYTES` / `DEFAULT_READ_POLL_SECONDS`                                                                       |
 | 「入力待ち」検知のidle-timeout/ready-patternの意味付け    | `icw_core/session.py`の`InteractiveSession.wait_until_ready`                                                                                          |
 | 端末画面再構成(pyteの扱い)                                | `icw_core/screen.py`                                                                                                                                  |
 | トイCLIの起動遅延・出力チャンク数・チャンク間遅延         | `toy_repl.py`の`argparse`引数(`--startup-delay`等)                                                                                                    |

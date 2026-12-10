@@ -22,9 +22,8 @@ from re import Pattern
 
 from winpty import PtyProcess
 
-from icw_core.screen import TerminalScreen
+from icw_core.screen import DEFAULT_DIMENSIONS, TerminalScreen
 
-DEFAULT_DIMENSIONS = (40, 120)  # (rows, columns), matches the Step1 research probes
 DEFAULT_READ_CHUNK_BYTES = 65536
 # How often the read loop polls the PTY's underlying socket for new bytes.
 # ``PtyProcess.read`` is otherwise a blocking call (see module docstring in

@@ -351,8 +351,7 @@ def test_write_preserves_jsonc_and_backs_up_outside_the_profile(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    cache = tmp_path / "cache"
-    monkeypatch.setenv("LOCALAPPDATA", str(cache))
+    cache = user_cache_dir()
     root = tmp_path / "Code"
     default_text = """{
   // keep
@@ -429,7 +428,6 @@ def test_write_keeps_same_values_and_crlf(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "cache"))
     root = tmp_path / "Code"
     python_text = '{\r\n  "obj": {\r\n    "a": 1\r\n  },\r\n  "n": 1\r\n}\r\n'
     code_dir(
@@ -467,8 +465,7 @@ def test_write_of_identical_keys_does_not_back_up(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    cache = tmp_path / "cache"
-    monkeypatch.setenv("LOCALAPPDATA", str(cache))
+    cache = user_cache_dir()
     root = tmp_path / "Code"
     python_text = '{ "n": 1 }\n'
     code_dir(
@@ -492,7 +489,6 @@ def test_write_adds_with_detected_indent_and_keeps_trailing_comment(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "cache"))
     root = tmp_path / "Code"
     python_text = '{\n    "a": 1\n    // end\n}\n'
     code_dir(
@@ -517,8 +513,7 @@ def test_write_refuses_while_code_is_running_unless_forced(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    cache = tmp_path / "cache"
-    monkeypatch.setenv("LOCALAPPDATA", str(cache))
+    cache = user_cache_dir()
     monkeypatch.setattr("vscode_profiles.apply.code_process_running", lambda: True)
     root = tmp_path / "Code"
     python_text = '{ "n": 1 }\n'
@@ -569,7 +564,6 @@ def test_write_restores_failed_destination_and_leaves_the_rest(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "cache"))
     root = tmp_path / "Code"
     texts = {
         "a": '{ "n": 1 }\n',
@@ -613,7 +607,6 @@ def test_restore_reports_failure_when_backup_cannot_be_read(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "cache"))
     root = tmp_path / "Code"
     code_dir(
         root,
@@ -623,8 +616,7 @@ def test_restore_reports_failure_when_backup_cannot_be_read(
 
     def break_dest(tmp: Path, dest: Path) -> None:
         dest.write_text("DAMAGED", encoding="utf-8")
-        backup = tmp_path / "cache"
-        for path in backup.rglob("settings.json"):
+        for path in user_cache_dir().rglob("settings.json"):
             path.unlink()
         raise OSError("disk full")
 

@@ -40,7 +40,8 @@ def _write_models(
     )
 
 
-def test_committed_models_json_loads() -> None:
+def test_committed_models_json_example_loads() -> None:
+    assert MODELS_PATH.name == "models.json.example"  # tests/conftest.py で差し替え済み
     loaded = load_models(MODELS_PATH)
     assert loaded.ids() == MODELS
     assert loaded.default == DEFAULT_MODEL
@@ -357,3 +358,29 @@ def test_setuptools_py_modules_lists_all_implementation_modules() -> None:
     )
     actual = {path.stem for path in root.glob("aim_*.py")}
     assert listed == actual
+
+
+def test_version_and_import_work_without_models_json(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("aim_cli.MODELS_PATH", tmp_path / "models.json")
+    monkeypatch.setattr("aim_cli._models_cache", None)
+    monkeypatch.setattr("sys.argv", ["aim", "--version"])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 0
+    assert capsys.readouterr().out.startswith("aim ")
+
+
+def test_missing_models_json_points_to_example(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("aim_cli.MODELS_PATH", tmp_path / "models.json")
+    monkeypatch.setattr("aim_cli._models_cache", None)
+    monkeypatch.setattr("sys.argv", ["aim", "--list-models"])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert str(tmp_path / "models.json") in err
+    assert "models.json.example" in err

@@ -10,6 +10,7 @@ import pytest
 
 import skill_tools.cli as cli
 from skill_tools.cli import main
+from skill_tools.config import user_config_path
 from skill_tools.install.installer import manifest_path
 from skill_tools.projects.fleet import SourceCache
 
@@ -227,7 +228,7 @@ def test_global_scope_comes_last(env, tmp_path, isolated_home, capsys) -> None:
     assert _cli(config, roots[0], "install-skills", "alpha") == 0
     assert _cli(config, roots[0], "install-skills", "--global", "beta") == 0
     _own_config(config, roots[0])
-    global_config = tmp_path / "appdata" / "skill-tools" / "skill-tools.yaml"
+    global_config = user_config_path()
     global_config.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(config, global_config)
     capsys.readouterr()

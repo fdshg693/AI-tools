@@ -30,3 +30,20 @@ def write_code_dir(
 @pytest.fixture
 def code_dir():
     return write_code_dir
+
+
+@pytest.fixture(autouse=True)
+def isolated_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep backups out of the real home on every OS.
+
+    ``user_cache_dir()`` reads %LOCALAPPDATA% on Windows, ``~/Library/Caches`` on
+    macOS and ``$XDG_CACHE_HOME`` (else ``~/.cache``) on Linux. Tests that need
+    the location take it from ``user_cache_dir()`` rather than assuming one.
+    """
+
+    home = tmp_path / "home"
+    home.mkdir()
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(home))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "cache"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from skill_tools.cli import main
+from skill_tools.config import user_config_path
 from skill_tools.install.installer import manifest_path
 
 ALPHA_ID = "plugins/one/skills/alpha/SKILL.md"
@@ -259,7 +260,7 @@ def test_all_projects_lists_projects_before_the_global_scope(
     assert _cli(config, project, "install-skills", "alpha") == 0
     assert _cli(config, project, "install-skills", "--global", "beta") == 0
     _project_config(config, project)
-    global_config = tmp_path / "appdata" / "skill-tools" / "skill-tools.yaml"
+    global_config = user_config_path()
     global_config.parent.mkdir(parents=True)
     shutil.copyfile(config, global_config)
 

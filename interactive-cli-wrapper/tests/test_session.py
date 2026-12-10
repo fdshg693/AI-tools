@@ -14,6 +14,10 @@ from pathlib import Path
 
 import pytest
 
+if sys.platform != "win32":
+    # Skip before importing icw: icw_core.session imports winpty at module level.
+    pytest.skip("pywinpty is Windows-only (ConPTY)", allow_module_level=True)
+
 from icw_core.session import InteractiveSession
 from toy_repl import READY_PROMPT
 
@@ -22,8 +26,6 @@ from toy_repl import READY_PROMPT
 # prompt's own trailing space would never hit. Match the stripped form.
 READY_PROMPT_STRIPPED = READY_PROMPT.strip()
 READY_PATTERN = re.compile(re.escape(READY_PROMPT_STRIPPED) + r"$")
-
-pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="pywinpty is Windows-only (ConPTY)")
 
 TOY_REPL_PATH = Path(__file__).resolve().parent.parent / "toy_repl.py"
 
