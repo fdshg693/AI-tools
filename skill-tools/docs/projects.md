@@ -47,7 +47,7 @@
 - `projects prune [--dry-run]` は、`missing` と `no-manifest` のスコープを台帳から外し、`forget<TAB><scope><TAB><root><TAB>(<status>)` と出します。確認はしません。`unreadable` は外しません。プロジェクトのファイル・manifest・イベントは触りません。外したスコープも、そこで次に管理操作をすれば自動で戻ります（外付けドライブを外している間に `prune` すると、そのドライブのプロジェクトも `missing` として外れます）。
 - `projects forget <path>` / `projects forget --global` は 1 件だけ台帳から外します。`<path>` は CWD 基準の相対パスでもよく、存在しなくても構いません。台帳に無ければ終了コード `2` です。
 
-台帳・イベントのファイルが読めない・不正・新しい版の skill-tools が書いたものなら、`projects` サブコマンドは終了コード `2` で止まります。
+台帳のファイルが読めない・不正・新しい版の skill-tools が書いたものなら、`projects` サブコマンドは終了コード `2` で止まります。`projects` は `events.jsonl` を読まないので、イベントのファイルが壊れていても止まりません（読むのは `report`）。
 
 ## インストール数の集計（`report`）
 
@@ -56,6 +56,7 @@
 - `current`（`project` / `global`）— 今そのスキルを管理しているスコープの数。毎回 manifest から数え、イベントから逆算しません（イベントは台帳ができる前の導入や手作業の削除を含まないため）。同じスコープで複数の target（フックなら複数のエージェント）に入れていても 1 と数えます。
 - `unmanaged` — そのスキルの管理外のコピーを持つスコープの数。`installed-skills --unmanaged` の判定で `identical`、または同名のカタログスキルが 1 つだけの `modified` になったものです（同名が複数ある `modified` はどのスキルか決まらないので数えません）。1 スコープ 1 と数えます。manifest を持たないディレクトリは台帳に無いので数えません。スキルだけで、`--offline` では数えません。
 - `installs` / `removes` / `updates` — スコープ `project` / `global` の `install` / `remove` / `update` イベントの件数。`reinstall`・`adopt`・スコープ `store`（`store update`）は数えません。フックはエージェントごとに 1 件です。`--since YYYY-MM-DD` はその日のローカル時刻 0 時以降のイベントだけを数えます（`current` は常に今の値）。
+  - `updates` は更新の操作の回数で、そのスキルにリンクしているプロジェクトの数ではありません。リンクの entry はストアの entry を 1 回更新すれば全プロジェクトに効くので、`update-skills --all-projects` でも `update` を記録するのは最初に更新したプロジェクトだけです。
 - 未導入 — カタログにあって上の数がすべて 0 のスキルも行として出します（`catalog` 列 `yes`）。逆に、manifest やイベントにあってカタログに無い ID は `catalog` 列 `no` です。`--offline` ではカタログを読まないので、未導入の行は出ず `catalog` 列は `-` です。フックは `distributable: false` のものをカタログに含めません。
 - 単位は canonical ID（フックはフック ID）です。canonical ID が変わったスキル（スキルの移動・再編）は、旧 ID と新 ID を別のスキルとして数えます。
 

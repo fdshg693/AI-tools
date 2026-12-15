@@ -93,6 +93,8 @@ skill: plugins/one/skills/alpha/SKILL.md (alpha)
 - プロジェクトの `skill-tools.yaml` の `global_destination` / `targets.<t>.global_destination`。`--global` はプロジェクトの設定を読まないので効きません。グローバル設定に書きます（`--config` の単一ファイルは `--global` でも読むので警告しません）。
 - `destination` も `destinations` も無い `skills.<id>`。
 
+警告ではなくエラーになる書き方もあります。`skills.<id>.destinations.<t>` の `<t>` がどの `targets` にも無いときは、`ConfigError`（終了コード `2`）で止まります（`skill destinations reference unknown targets: ...`）。target 名の打ち間違いを見逃さないためです。
+
 ## `--global` の配置先
 
 `--global` でユーザー全体の場所（ホーム配下）へ入れるときの配置先は、ホーム相対の別の解決順で決まります。
