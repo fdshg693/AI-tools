@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -1273,3 +1274,80 @@ def test_installed_skills_shows_a_project_relative_source_as_absolute(
     row = capsys.readouterr().out.splitlines()[1].split("\t")
     assert row[1] == "(default)"
     assert row[3] == f"local {source.resolve()}"
+
+
+def test_remove_forgets_a_managed_skill_whose_directory_is_gone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], make_repo, write_config
+) -> None:
+    source = make_repo(tmp_path / "source")
+    project = tmp_path / "project"
+    project.mkdir()
+    config = write_config(tmp_path / "cfg.yaml", source, tmp_path / "index.json")
+    assert main(["install-skills", "--config", str(config), "alpha", "beta"], cwd=project) == 0
+    capsys.readouterr()
+    skills = project / ".claude" / "skills"
+    (skills / "alpha").rename(skills / "renamed")  # e.g. `git mv` before modifying it
+
+    assert main(["remove-skills", "--dry-run", "alpha", "beta"], cwd=project) == 0
+    captured = capsys.readouterr()
+    assert "would forget\tplugins/one/skills/alpha/SKILL.md\t" in captured.out
+    assert "(directory missing)" in captured.out
+    assert "would remove\tplugins/two/beta/SKILL.md" in captured.out
+    assert "missing" in captured.err
+
+    # Without --force: there is nothing to delete, and beta is removed in the same run.
+    assert main(["remove-skills", "alpha", "beta"], cwd=project) == 0
+    manifest = json.loads((project / ".skill-tools" / "manifest.json").read_text("utf-8"))
+    assert manifest["entries"] == []
+    assert not (skills / "beta").exists()
+    assert (skills / "renamed" / "SKILL.md").is_file()
+
+
+def test_remove_keep_files_stops_managing_without_deleting(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], make_repo, write_config
+) -> None:
+    source = make_repo(tmp_path / "source")
+    project = tmp_path / "project"
+    project.mkdir()
+    config = write_config(tmp_path / "cfg.yaml", source, tmp_path / "index.json")
+    assert main(["install-skills", "--config", str(config), "alpha", "beta"], cwd=project) == 0
+    capsys.readouterr()
+    alpha = project / ".claude" / "skills" / "alpha"
+    (alpha / "SKILL.md").write_text("modified already\n", encoding="utf-8")
+
+    assert main(["remove-skills", "--keep-files"], cwd=project) == 2
+    assert main(["remove-skills", "--keep-files", "--force", "alpha"], cwd=project) == 2
+    capsys.readouterr()
+
+    assert main(["remove-skills", "--keep-files", "--dry-run", "alpha"], cwd=project) == 0
+    assert "would forget\tplugins/one/skills/alpha/SKILL.md" in capsys.readouterr().out
+    assert main(["remove-skills", "--keep-files", "alpha"], cwd=project) == 0
+    assert "(files kept)" in capsys.readouterr().out
+    assert (alpha / "SKILL.md").read_text(encoding="utf-8") == "modified already\n"
+    manifest = json.loads((project / ".skill-tools" / "manifest.json").read_text("utf-8"))
+    assert [entry["bundleName"] for entry in manifest["entries"]] == ["beta"]
+    assert (project / ".claude" / "skills" / "beta" / "SKILL.md").is_file()
+
+
+def test_update_refuses_a_missing_directory_and_reinstalls_it_with_force(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], make_repo, write_config
+) -> None:
+    source = make_repo(tmp_path / "source")
+    project = tmp_path / "project"
+    project.mkdir()
+    config = write_config(tmp_path / "cfg.yaml", source, tmp_path / "index.json")
+    assert main(["install-skills", "--config", str(config), "alpha"], cwd=project) == 0
+    capsys.readouterr()
+    alpha = project / ".claude" / "skills" / "alpha"
+    shutil.rmtree(alpha)
+
+    assert main(["update-skills", "--config", str(config), "alpha"], cwd=project) == 4
+    err = capsys.readouterr().err
+    assert "missing" in err
+    assert "update-skills --force" in err and "remove-skills" in err
+
+    assert main(["update-skills", "--config", str(config), "--force", "alpha"], cwd=project) == 0
+    assert "missing directory will be reinstalled" in capsys.readouterr().out
+    assert (alpha / "references" / "guide.md").is_file()
+    assert main(["update-skills", "--config", str(config), "alpha"], cwd=project) == 0
+    assert "unchanged" in capsys.readouterr().out

@@ -38,6 +38,7 @@ skill-tools store update --dry-run
 skill-tools store gc --dry-run
 skill-tools update-skills alpha --dry-run
 skill-tools remove-skills alpha --dry-run
+skill-tools remove-skills --keep-files alpha
 skill-tools sync-skills --dry-run
 skill-tools sync-skills
 skill-tools sync-skills --update --dry-run
@@ -129,6 +130,17 @@ skill-tools search --query "ローカルでベクトル検索したい" --top 5 
 - `update-skills [skill...]` はmanifest記録を起点に、同じsource identityのentryだけを更新します。GitHubは同じowner/repository/refを再解決します。選択したentryのsourceが設定と異なる場合は暗黙切替を拒否し、catalogから消えたskillは警告して配置を保持します。`remove-skills [skill...]` はsource・catalog・network不要で、manifest entryのみを対象にします。選択子はcanonical ID、bundle名またはproject-relative install pathです。
 - `update-skills` は、source のバンドル（[バンドルコピーの除外/包含ポリシー](bundle-policy.md)を通した後のファイル集合）の hash が manifest の記録（リンクの entry はストアの entry の記録）とすべて同じ entry を `unchanged` と出し、書き換えません（`--dry-run` も同じ。`hooks update` と同じ表示）。GitHub source で commit だけが進んで中身が同じときも書き換えないので、manifest の `commit` は前回の値のままです。`--force` で drift を戻すときは、中身が同じでも `update` になります。`unchanged` の entry でも、manifest に記録した版が source の版と違う（版を記録する前の skill-tools で入れた）ときは、ファイルに触らず manifest の版だけを書き足します（リンクの entry はストアの manifest にも。`--dry-run` では書きません）。版を埋めるためだけに `--force` は要りません。
 - `update-skills` / `remove-skills` は既定で manifest に記録したファイルの hash・欠落と、その経路上の symlink を検証し、driftがあれば変更を中止します。エラーは `managed installation has drifted: <path> (modified: SKILL.md; missing: ...)` のように、変更・欠落のファイルを配置先相対ですべて列挙します。manifest に無いファイル（`.venv/`・`__pycache__/` など）は drift として扱わず、ディレクトリと一緒に消える旨を `note: unmanaged files will be deleted ...` で表示します。`--force`は記録したファイルの変更を置換または削除し得る破壊的操作です。実行前に`--dry-run`で対象を確認してください。manifest外のdirectoryは`--force`でも探索・削除しません。
+- **配置先が丸ごと無い entry**（ディレクトリ・リンクを手で消した・改名した）は、drift の検査の例外です。
+  - `remove-skills` と `sync-skills` の「一覧から外れたスキルを消す」段階は、`--force` なしで manifest から entry だけを外します。表示は `forget<TAB><id><TAB><path> (directory missing)`（`--dry-run` では `would forget`）で、stderr に警告を出し、終了コードは `0` です。消すものが無いので失われるデータもありません。有る entry と無い entry を 1 回の操作で混ぜられ、途中で失敗すればどちらも manifest に戻ります。
+  - 判定はロックの中でもう一度行います。計画の後でディレクトリが現れた entry、計画の時点では有ったのに消えた entry は、表示と違う結果になるので何も変えずに止まります（終了コード `4`）。
+  - リンクの entry では、リンクが無いとストアの場所を逆引きできないため、ストアの参照の記録（`referrers.json`）は残します。リンクが無いので `store gc` が猶予の後に記録ごと回収します。
+  - 緩めるのは「配置先そのものが無い」場合だけです。途中のシンボリックリンク、リンクが実フォルダ・ファイルに置き換わっている場合、記録したファイルの改変・欠落は、今までどおり止まります。
+  - `update-skills`（と `sync-skills --update`）は、配置先が無い entry を今までどおりエラー（終了コード `4`）にし、直し方を案内します。copy 方式は `update-skills --force <skill>` でディレクトリごと入れ直せます（`(force: the missing directory will be reinstalled)`）。link 方式は `--force` でもリンクを作り直さないので、`install-skills --overwrite <skill>` で入れ直します。管理をやめるなら `remove-skills <skill>` です。
+  - `--update` なしの `sync-skills` は一覧に残っているスキルに触らないので、配置先が消えていても `(no changes)` と出します。代わりに stderr へ欠落の警告と直し方を出します。
+- `remove-skills --keep-files <skill>...` は、ファイルを残して manifest から entry だけを外します（`forget<TAB><id><TAB><path> (files kept)`）。**入れたスキルを改造・改名するときは、先にこれで管理から外します**（外さずに改名すると、上の「配置先が無い entry」になります）。
+  - drift の検査はしません（改造済みのものを外す操作なので）。スキル名の指定が必須で、省略すると終了コード `2` です（全件が管理から外れるのを防ぐため）。`--force` とは併用できません（終了コード `2`）。
+  - copy 方式だけが対象です。link 方式の entry は、残したリンクが共有ストアを指す管理外のリンクになるので、終了コード `2` で断ります。link 方式のスキルを改造するなら、先に `install-skills --mode copy --overwrite <skill>` で copy 方式に入れ直してから外します。リンクを手で改名すると、元の場所にリンクが無いので `store gc` が猶予の後にストアの実体を消し、改名したリンクが切れます。
+  - 外したスキルが設定の `install_skills` に残っていると、次の `sync-skills` が配置先の衝突（管理外のディレクトリがある）で止まります。一覧からも外してください。
 
 ## ストア
 

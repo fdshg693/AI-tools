@@ -477,6 +477,26 @@ def verify_managed_entry(
     return verify_entry(project_root, entry, force=force)
 
 
+def installation_missing(project_root: Path, entry: Mapping[str, Any]) -> bool:
+    """True when nothing at all is at an entry's install path (no directory, file or link).
+
+    This is the only drift that ``remove-skills`` / ``sync-skills`` accept without
+    ``--force``: there is nothing to delete, so the entry is just forgotten. A
+    symlink among the ancestors still raises ``InstallError`` as in
+    ``resolve_install_path`` / ``link_install_path``.
+    """
+
+    return not os.path.lexists(install_path_of(project_root, _validate_entry(dict(entry))))
+
+
+def install_path_of(project_root: Path, entry: Mapping[str, Any]) -> Path:
+    """The project path of an entry (the link itself for a link entry), unverified."""
+
+    if entry.get("mode", "copy") == "link":
+        return link_install_path(project_root, entry)
+    return resolve_install_path(project_root, entry)
+
+
 def resolve_install_path(project_root: Path, entry: Mapping[str, Any]) -> Path:
     relative = _safe_relative(entry.get("installPath"), "install")
     root = project_root.resolve()

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import json
 import os
 import sys
@@ -254,3 +255,12 @@ def test_ensure_outside_rejects_paths_inside_the_store(tmp_path: Path) -> None:
     create_dir_link(tmp_path / "via-link", store.root)
     with pytest.raises(ConfigError, match="inside the skill store"):
         store.ensure_outside(tmp_path / "via-link" / "x", "project root")
+
+
+def test_gc_still_stops_on_an_unused_entry_whose_directory_is_gone(setup) -> None:
+    _, source, bundles, store = setup
+    (alpha,) = store.ensure(source, [bundles["alpha"]])
+    shutil.rmtree(alpha.path)
+    with pytest.raises(InstallError, match="missing"):
+        store.collect_garbage(grace_seconds=0)
+    assert [entry.canonical_id for entry in store.list_entries()] == [alpha.canonical_id]

@@ -24,6 +24,8 @@ from ..install.installer import (
 )
 from ..install.manifest import (
     bundle_file_hashes,
+    install_path_of,
+    installation_missing,
     link_store_root,
     unmanaged_paths,
     verify_entry,
@@ -231,6 +233,12 @@ def _add_managed_commands(commands) -> None:
         "--force",
         action="store_true",
         help="delete drifted managed directories, including unrecorded files",
+    )
+    remove.add_argument(
+        "--keep-files",
+        action="store_true",
+        help="stop managing the named copy-mode skills but leave their files in place "
+        "(e.g. before modifying or renaming one); skills must be named",
     )
 
     adopt = commands.add_parser(
@@ -592,14 +600,29 @@ def _command_installed(
 
 def _command_remove(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> int:
     ensure_not_store_state(scope)
+    if args.keep_files and not args.skills:
+        raise ConfigError(
+            "--keep-files needs the skills to stop managing (without names it would apply "
+            "to every managed skill)"
+        )
+    if args.keep_files and args.force:
+        raise ConfigError("--keep-files cannot be used with --force (nothing is deleted)")
     entries = _managed_entries(scope)
     selected = _select_managed_entries(entries, args.skills)
     if not selected:
         print("(no managed skills)")
         return 0
-    stores = _plan_remove(scope, selected, args.force, args.dry_run)
+    if args.keep_files:
+        links = [entry["canonicalId"] for entry in selected if entry["mode"] == "link"]
+        if links:
+            raise ConfigError(
+                f"--keep-files cannot be used with link-mode skills ({', '.join(links)}): "
+                "the link would point into the shared store without being managed; "
+                "reinstall them with `install-skills --mode copy --overwrite` first"
+            )
+    plan = _plan_remove(scope, selected, args.force, args.dry_run, keep_files=args.keep_files)
     if not args.dry_run:
-        _apply_remove(scope, selected, stores, args.force)
+        _apply_remove(scope, selected, plan, args.force)
     return 0
 
 
@@ -621,33 +644,77 @@ def _print_unmanaged_notice(target: Path, entry: dict, verb: str) -> None:
     print(f"  note: unmanaged files will be {verb}: {shown}{more}")
 
 
-def _plan_remove(
-    scope: InstallScope, selected: Sequence[dict], force: bool, dry_run: bool
-) -> dict[Path, list[str]]:
-    """Check drift and print the removals; returns the store referrers to forget."""
+@dataclass
+class _RemovePlan:
+    """What a removal would do; built (and printed) before anything is written."""
 
-    stores: dict[Path, list[str]] = {}
+    # Store root -> install paths whose referrer records the store should forget.
+    stores: dict[Path, list[str]] = field(default_factory=dict)
+    # Install paths with nothing there: only their manifest entries go.
+    missing: list[str] = field(default_factory=list)
+    keep_files: bool = False
+
+
+def _plan_remove(
+    scope: InstallScope,
+    selected: Sequence[dict],
+    force: bool,
+    dry_run: bool,
+    *,
+    keep_files: bool = False,
+) -> _RemovePlan:
+    """Check drift and print the removals; nothing is written.
+
+    An entry whose install path is gone altogether is forgotten (dropped from
+    the manifest only) with a warning instead of stopping: there is nothing to
+    delete. A link entry's store referrer record is then left for `store gc`,
+    which drops it once no link exists. Every other drift still stops.
+    """
+
+    plan = _RemovePlan(keep_files=keep_files)
+    forget = "would forget" if dry_run else "forget"
     for entry in selected:
+        if keep_files:
+            path = install_path_of(scope.root, entry)
+            print(f"{forget}\t{entry['canonicalId']}\t{scope.display(path)} (files kept)")
+            continue
+        if installation_missing(scope.root, entry):
+            path = install_path_of(scope.root, entry)
+            plan.missing.append(entry["installPath"])
+            print(f"{forget}\t{entry['canonicalId']}\t{scope.display(path)} (directory missing)")
+            print(
+                f"warning: managed skill {entry['canonicalId']} is missing at "
+                f"{scope.display(path)}; dropping it from the manifest only",
+                file=sys.stderr,
+            )
+            continue
         path = verify_managed_entry(scope.root, entry, force=force)
         action = "would remove" if dry_run else "remove"
         if entry["mode"] == "link":
             suffix = " (link only; the shared store entry is kept)"
             store_root = link_store_root(path, entry)
             if store_root is not None:
-                stores.setdefault(store_root, []).append(entry["installPath"])
+                plan.stores.setdefault(store_root, []).append(entry["installPath"])
         else:
             suffix = " (force: modified managed files will be deleted)" if force else ""
         print(f"{action}\t{entry['canonicalId']}\t{scope.display(path)}{suffix}")
         if entry["mode"] != "link":
             _print_unmanaged_notice(path, entry, "deleted")
-    return stores
+    return plan
 
 
 def _apply_remove(
-    scope: InstallScope, selected: Sequence[dict], stores: dict[Path, list[str]], force: bool
+    scope: InstallScope, selected: Sequence[dict], plan: _RemovePlan, force: bool
 ) -> None:
-    execute_remove(scope.root, tuple(selected), force=force, state_dir=scope.state_dir)
-    for store_root, paths in stores.items():
+    execute_remove(
+        scope.root,
+        tuple(selected),
+        force=force,
+        missing=plan.missing,
+        keep_files=plan.keep_files,
+        state_dir=scope.state_dir,
+    )
+    for store_root, paths in plan.stores.items():
         _forget_referrers(Store(store_root), scope.root, paths)
     record_skill_changes(
         scope,
@@ -703,7 +770,7 @@ def _command_sync(
     if args.locked:
         _check_locked(scope, source, wanted, kept)
     # Every check (drift and conflicts of all stages) runs before anything changes.
-    stores = _plan_remove(scope, removals, args.force, args.dry_run)
+    removal = _plan_remove(scope, removals, args.force, args.dry_run)
     updates = _UpdatePlan()
     if update:
         matching = _entries_matching_source(kept, source, scope.root, explicit=False)
@@ -711,17 +778,46 @@ def _command_sync(
     plan: tuple[InstallPlan, ...] = ()
     if missing:
         plan = _plan_install(scope, config, source, missing, mode, args.overwrite, args.dry_run)
+    if not update:
+        _warn_missing_kept(scope, kept)
     if not removals and not missing and not updates.changes:
         print("(no changes)")
     if not args.dry_run:
         if removals:
-            _apply_remove(scope, removals, stores, args.force)
+            _apply_remove(scope, removals, removal, args.force)
         if update:
             _apply_update(scope, config, source, updates, args.force)
         if plan:
             _apply_install(scope, config, source, plan, mode, args.overwrite)
     print(f"source: {_source_description(source)}", file=sys.stderr)
     return 0
+
+
+def _missing_hint(entry: dict) -> str:
+    """How to put a vanished installation back, or stop managing it."""
+
+    name = entry["canonicalId"]
+    if entry["mode"] == "link":
+        restore = f"`skill-tools install-skills --overwrite {name}` re-creates the link"
+    else:
+        restore = f"`skill-tools update-skills --force {name}` reinstalls it"
+    return f"{restore}; `skill-tools remove-skills {name}` stops managing it"
+
+
+def _warn_missing_kept(scope: InstallScope, kept: Sequence[dict]) -> None:
+    """`sync-skills` without the update stage leaves listed skills alone; say which are gone."""
+
+    for entry in kept:
+        try:
+            gone = installation_missing(scope.root, entry)
+        except InstallError:
+            continue
+        if gone:
+            print(
+                f"warning: managed skill {entry['canonicalId']} is missing at "
+                f"{scope.display(install_path_of(scope.root, entry))}; {_missing_hint(entry)}",
+                file=sys.stderr,
+            )
 
 
 def _check_locked(scope: InstallScope, source, wanted, kept) -> None:
@@ -837,6 +933,13 @@ def _plan_update(
                 file=sys.stderr,
             )
             continue
+        gone = installation_missing(root, entry)
+        if gone and (entry["mode"] == "link" or not force):
+            what = "link" if entry["mode"] == "link" else "directory"
+            raise InstallError(
+                f"managed skill {what} is missing: {scope.display(install_path_of(root, entry))}; "
+                f"{_missing_hint(entry)}"
+            )
         if entry["mode"] == "link":
             link = verify_link_entry(root, entry, store_root=store.root, force=force)
             expected = entry_relative_path(source.descriptor, record.bundle)
@@ -867,8 +970,8 @@ def _plan_update(
             )
             plan.shown_links.append((entry, link, record.version))
             continue
-        target = verify_entry(root, entry, force=force)
-        if _unchanged(source, record.bundle, root, entry):
+        target = install_path_of(root, entry) if gone else verify_entry(root, entry, force=force)
+        if not gone and _unchanged(source, record.bundle, root, entry):
             print(
                 f"unchanged\t{entry['canonicalId']}\t{scope.display(target)}"
                 f"{_version_column(record.version)}"
@@ -885,12 +988,16 @@ def _plan_update(
             )
         )
         plan.copied.append(entry)
-        suffix = " (force: modified managed files will be replaced)" if force else ""
+        if gone:
+            suffix = " (force: the missing directory will be reinstalled)"
+        else:
+            suffix = " (force: modified managed files will be replaced)" if force else ""
         print(
             f"{action}\t{entry['canonicalId']}\t{scope.display(target)}"
             f"{_version_change(entry.get('version'), record.version)}{suffix}"
         )
-        _print_unmanaged_notice(target, entry, "deleted with the old directory")
+        if not gone:
+            _print_unmanaged_notice(target, entry, "deleted with the old directory")
     for entry, link, version in plan.shown_links:
         store_entry = store_entries.get(entry["store"].casefold())
         shared = len(store_entry.referrers) if store_entry is not None else 0

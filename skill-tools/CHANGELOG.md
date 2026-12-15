@@ -8,6 +8,18 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.17.0 - 2026-12-16
+
+### Added
+
+- `remove-skills --keep-files <skill>...` で、ファイルを残して管理だけを外す（copy 方式のみ）。入れたスキルを改造・改名する前に使う。
+
+### Changed
+
+- 配置先（ディレクトリ・リンク）が丸ごと無い entry を、`remove-skills` と `sync-skills` の削除の段階が `--force` なしで manifest から外す（`forget ... (directory missing)`。警告付き）。以前は `managed installation is missing` で止まり、`--force` でも外せなかった。
+- `update-skills` / `sync-skills --update` は配置先が無い entry で止まるとき、直し方（`update-skills --force`・`install-skills --overwrite`・`remove-skills`）を案内する。copy 方式は `update-skills --force` でディレクトリごと入れ直せる。
+- `--update` なしの `sync-skills` は、一覧に残るスキルの配置先が無いと stderr に警告を出す。
+
 ## 0.16.0 - 2026-12-16
 
 ### Added

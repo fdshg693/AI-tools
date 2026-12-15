@@ -599,3 +599,37 @@ def test_update_reports_an_unchanged_store_entry_without_refreshing_it(env, caps
     assert capsys.readouterr().out.startswith("update\t")
     guide = _skill(env["project"]) / "references" / "guide.md"
     assert guide.read_text(encoding="utf-8") == "new guide\n"
+
+
+def test_remove_forgets_a_missing_link_and_leaves_its_referrer_to_gc(env, capsys) -> None:
+    project, store = env["project"], env["store"]
+    (plan,) = _link(env, project, "alpha")
+    remove_link(_skill(project))
+
+    assert main(["remove-skills", "alpha"], cwd=project) == 0
+    assert "(directory missing)" in capsys.readouterr().out
+    assert _entries(project) == []
+    (store_entry,) = store.list_entries()
+    assert [item.install_path for item in store_entry.referrers] == [".claude/skills/alpha"]
+    result = store.collect_garbage(grace_seconds=0)
+    assert [item.store_path for item in result.removed] == [plan.store_path]
+
+
+def test_remove_keep_files_refuses_a_link_entry(env) -> None:
+    project = env["project"]
+    _link(env, project, "alpha")
+    assert main(["remove-skills", "--keep-files", "alpha"], cwd=project) == 2
+    assert is_link_like(_skill(project))
+    assert len(_entries(project)) == 1
+
+
+def test_update_points_a_missing_link_at_install_overwrite(env, capsys) -> None:
+    project = env["project"]
+    _link(env, project, "alpha")
+    remove_link(_skill(project))
+
+    assert _update(env, project, "--force") == 4
+    assert "install-skills --overwrite" in capsys.readouterr().err
+    assert _cli(env, project, "install-skills", "--overwrite", "alpha") == 0
+    assert (_skill(project) / "SKILL.md").is_file()
+    assert _update(env, project) == 0

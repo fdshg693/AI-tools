@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import json
 from pathlib import Path
 
@@ -235,3 +236,36 @@ def test_sync_config_must_be_a_mapping_with_a_boolean_update(env, value) -> None
     project, config, original = env
     _set_list(config, original, f"install_skills: [alpha]\nsync: {value}\n")
     assert _sync(project, config) == 2
+
+
+def test_sync_forgets_an_unlisted_skill_whose_directory_is_gone(env, capsys) -> None:
+    project, config, original = env
+    _set_list(config, original, "install_skills: [alpha, beta]\n")
+    assert _sync(project, config) == 0
+    shutil.rmtree(project / ".claude" / "skills" / "beta")
+    capsys.readouterr()
+
+    _set_list(config, original, "install_skills: [alpha]\n")
+    assert _sync(project, config, "--dry-run") == 0
+    captured = capsys.readouterr()
+    assert f"would forget\t{BETA}" in captured.out and "(directory missing)" in captured.out
+    assert _sync(project, config) == 0
+    assert _managed(project) == {ALPHA}
+
+
+def test_sync_warns_about_a_listed_skill_whose_directory_is_gone(env, capsys) -> None:
+    project, config, original = env
+    _set_list(config, original, "install_skills: [alpha]\n")
+    assert _sync(project, config) == 0
+    shutil.rmtree(project / ".claude" / "skills" / "alpha")
+    capsys.readouterr()
+
+    assert _sync(project, config) == 0
+    captured = capsys.readouterr()
+    assert "(no changes)" in captured.out
+    assert "missing" in captured.err and "update-skills --force" in captured.err
+    assert _managed(project) == {ALPHA}
+
+    assert _sync(project, config, "--update") == 4
+    assert _sync(project, config, "--update", "--force") == 0
+    assert (project / ".claude" / "skills" / "alpha" / "SKILL.md").is_file()

@@ -11,11 +11,12 @@ import json
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 
 from ..config import SkillToolsConfig
 from .manifest import (
     MANIFEST_RELATIVE_PATH,
+    installation_missing,
     load_manifest,
     make_entry,
     make_link_entry,
@@ -731,6 +732,9 @@ def execute_install_locked(
                 entry = by_path.get(expected["installPath"].casefold())
                 if entry != expected:
                     raise InstallError("managed manifest changed before update; refusing changes")
+                if force_managed and installation_missing(cwd, entry):
+                    # --force puts a copy whose directory is gone back in place.
+                    continue
                 verify_entry(cwd, entry, force=force_managed)
         for item in plan:
             _validate_plan_target(item, cwd, allow_overwrite)
@@ -746,6 +750,8 @@ def execute_remove(
     entries: tuple[dict, ...],
     *,
     force: bool = False,
+    missing: Collection[str] = (),
+    keep_files: bool = False,
     state_dir: Path | None = None,
 ) -> None:
     """Remove only verified manifest entries, recording a recoverable transaction."""
@@ -753,7 +759,14 @@ def execute_remove(
     root = project.resolve()
     try:
         with _project_install_lock(root, state_dir=state_dir):
-            execute_remove_locked(root, entries, force=force, state_dir=state_dir)
+            execute_remove_locked(
+                root,
+                entries,
+                force=force,
+                missing=missing,
+                keep_files=keep_files,
+                state_dir=state_dir,
+            )
     except InstallError:
         raise
     except OSError as exc:
@@ -765,9 +778,21 @@ def execute_remove_locked(
     entries: tuple[dict, ...],
     *,
     force: bool = False,
+    missing: Collection[str] = (),
+    keep_files: bool = False,
     state_dir: Path | None = None,
 ) -> None:
-    """``execute_remove`` for a caller that already holds ``_project_install_lock``."""
+    """``execute_remove`` for a caller that already holds ``_project_install_lock``.
+
+    ``missing`` names (by ``installPath``) the entries the caller planned as
+    "nothing is installed there": they are only dropped from the manifest, and
+    only if their install path is still absent now. Every other entry must still
+    be installed (an entry that vanished since the plan stops the removal, as the
+    result would differ from what was shown). With ``keep_files`` every entry is
+    dropped from the manifest and its files are left alone, unchecked; link
+    entries are refused (the link would point into the shared store unmanaged).
+    The default (no ``missing``) keeps the strict behaviour ``store gc`` relies on.
+    """
 
     root = project.resolve()
     try:
@@ -781,9 +806,25 @@ def execute_remove_locked(
         ]
         if len(current) != len(selected_paths):
             raise InstallError("managed manifest changed before remove; refusing changes")
+        forget = {path.casefold() for path in missing}
         operations: list[dict] = []
+        moved: list[dict] = []
         for entry in current:
+            if keep_files:
+                if entry["mode"] == "link":
+                    raise InstallError(
+                        f"--keep-files cannot be used with a link entry: {entry['installPath']}"
+                    )
+                continue
+            if entry["installPath"].casefold() in forget:
+                if not installation_missing(root, entry):
+                    raise InstallError(
+                        "managed installation reappeared after it was found missing; "
+                        f"refusing changes: {entry['installPath']}"
+                    )
+                continue
             target = verify_managed_entry(root, entry, force=force)
+            moved.append(entry)
             if entry["mode"] == "link":
                 operations.append(
                     {
@@ -829,7 +870,7 @@ def execute_remove_locked(
         }
         _write_journal(journal_file, journal)
         try:
-            for entry, operation in zip(current, operations, strict=True):
+            for entry, operation in zip(moved, operations, strict=True):
                 target = _safe_project_entry_path(root, operation["target"])
                 backup = _safe_project_entry_path(root, operation["backup"])
                 # Re-check after the lock and immediately before moving the directory
