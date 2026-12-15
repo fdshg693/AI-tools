@@ -28,7 +28,7 @@ from ..source import CatalogSource
 
 REPO_HOOKS_FILENAME = "repo-hooks.yaml"
 CATALOG_SCHEMA_VERSION = 1
-AGENTS = ("claude", "codex", "cursor", "antigravity", "kilo")
+AGENTS = ("claude", "codex", "cursor", "antigravity", "copilot", "kilo")
 RUNNERS = ("python", "uv-script", "uv-project")
 _HOOK_KEYS = {"id", "description", "distributable", "requiresTools", "agents"}
 _AGENT_KEYS = {"runner", "main", "files", "seedFiles", "dependencies", "registrations"}
@@ -40,6 +40,7 @@ _REGISTRATION_KEYS = {
     "codex": {"event", "matcher", "timeout", "statusMessage", "additionalContextLimit", "async"},
     "cursor": {"event", "matcher", "timeout"},
     "antigravity": {"event", "matcher", "timeout"},
+    "copilot": {"event", "matcher", "timeout"},
     "kilo": set(),
 }
 _HOOK_ID = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*")

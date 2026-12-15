@@ -93,7 +93,7 @@ class HookFile:
 
 @dataclass(frozen=True)
 class HookAgent:
-    """How one hook is delivered to one agent (claude, codex, cursor, antigravity, kilo)."""
+    """How one hook is delivered to one agent (claude, codex, cursor, antigravity, copilot, kilo)."""
 
     agent: str
     runner: str

@@ -185,6 +185,13 @@ def select_managed_hooks(
     return tuple(chosen)
 
 
+_COPILOT_PROJECT_NOTICE = (
+    "Copilot runs repository hooks only in a trusted folder (with -p, pass --trust-folder); "
+    "do not commit .github/hooks/agent-tooling.json or .github/hooks/agent-tooling/ "
+    "(Copilot cloud agent reads them too): add them to .gitignore"
+)
+
+
 def _sha256(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
@@ -373,6 +380,8 @@ class _Planner:
                 registrations.append(record)
                 where = f"{relative} {registration['event']}" + (f" [{matcher}]" if matcher else "")
                 self.result.actions.append(("register", *label, where))
+            if spec.agent == "copilot" and self.home is None:
+                self.result.warnings.append(_COPILOT_PROJECT_NOTICE)
         return {
             "hookId": target.hook.id,
             "agent": spec.agent,

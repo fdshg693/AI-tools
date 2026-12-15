@@ -155,3 +155,22 @@ def test_codex_registration_accepts_async(hook_catalog: dict) -> None:
         item["path"] = item["path"].replace("/claude/", "/codex/")
     hooks = parse_hook_catalog(catalog, PurePosixPath("hooks/generated/catalog.json"))
     assert hooks[0].agent("codex").registrations == ({"event": "Stop", "async": True},)
+
+
+def test_copilot_registration_accepts_matcher_and_timeout(hook_catalog: dict) -> None:
+    catalog = copy.deepcopy(hook_catalog)
+    agents = catalog["hooks"][0]["agents"]
+    agents["copilot"] = copy.deepcopy(agents["claude"])
+    agents["copilot"]["registrations"] = [
+        {"event": "notification", "matcher": "permission_prompt", "timeout": 5},
+        {"event": "sessionStart"},
+    ]
+    for item in agents["copilot"]["files"]:
+        item["path"] = item["path"].replace("/claude/", "/copilot/")
+    hooks = parse_hook_catalog(catalog, PurePosixPath("hooks/generated/catalog.json"))
+    assert [agent.agent for agent in hooks[0].agents] == ["claude", "copilot", "kilo"]
+    assert hooks[0].agent("copilot").registrations[0]["matcher"] == "permission_prompt"
+
+    agents["copilot"]["registrations"] = [{"event": "agentStop", "statusMessage": "x"}]
+    with pytest.raises(CatalogError, match="unknown keys: statusMessage"):
+        parse_hook_catalog(catalog, PurePosixPath("hooks/generated/catalog.json"))

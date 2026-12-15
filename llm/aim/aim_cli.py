@@ -33,6 +33,13 @@ _PRICING_EXPORTS = frozenset(
 
 
 def __getattr__(name: str):
+    # models.json は import 時には読まない（--version は設定なしで動かす契約。tool-conventions）。
+    if name == "MODELS_CONFIG":
+        return models_config()
+    if name == "MODELS":
+        return model_ids()
+    if name == "DEFAULT_MODEL":
+        return models_config().default
     if name not in _PRICING_EXPORTS:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     import aim_pricing as _aim_pricing
@@ -158,10 +165,36 @@ def load_models(path: Path) -> ModelsConfig:
     return ModelsConfig(default=default, models=models)
 
 
-# 利用可能なモデル一覧。キーはCLIで指定する略記。定義のSSOTは models.json。
-MODELS_CONFIG: ModelsConfig = load_models(MODELS_PATH)
-MODELS: dict[str, str] = MODELS_CONFIG.ids()
-DEFAULT_MODEL: str = MODELS_CONFIG.default
+# models.json の内容と、有効なモデルの略記 → ID（CLI 全体で同じ dict を使う）。初回利用時に読む。
+_models_cache: tuple[ModelsConfig, dict[str, str]] | None = None
+
+
+def _load_models_cache() -> tuple[ModelsConfig, dict[str, str]]:
+    global _models_cache
+    if _models_cache is None:
+        if not MODELS_PATH.is_file():
+            example = MODELS_PATH.with_name(MODELS_PATH.name + ".example")
+            raise ModelsConfigError(
+                f"モデル定義ファイルが見つかりません: {MODELS_PATH}\n"
+                f"{example} をコピーして作成してください。"
+            )
+        config = load_models(MODELS_PATH)
+        _models_cache = (config, config.ids())
+    return _models_cache
+
+
+def models_config() -> ModelsConfig:
+    """利用可能なモデル一覧（定義のSSOTは models.json）。
+
+    ``MODELS_CONFIG`` / ``MODELS``（略記 → ID）/ ``DEFAULT_MODEL`` はモジュール属性として遅延で出す。
+    """
+    return _load_models_cache()[0]
+
+
+def model_ids() -> dict[str, str]:
+    """有効なモデルの略記 → OpenRouter ID。"""
+    return _load_models_cache()[1]
+
 
 # --web指定時に有効化するOpenRouter Server Tools（モデルが必要と判断した場合のみ呼ばれる）。
 WEB_TOOLS: list[dict] = [
@@ -171,15 +204,17 @@ WEB_TOOLS: list[dict] = [
 
 
 def print_model_list() -> None:
-    width = max(len(alias) for alias in MODELS)
-    for alias, model_id in MODELS.items():
-        suffix = "  (default)" if alias == DEFAULT_MODEL else ""
+    config = models_config()
+    models = model_ids()
+    width = max(len(alias) for alias in models)
+    for alias, model_id in models.items():
+        suffix = "  (default)" if alias == config.default else ""
         print(f"{alias.ljust(width)}  {model_id}{suffix}")
 
 
 def resolve_model_id(model: str) -> str:
     """略記なら OpenRouter ID に変換する。未知の値はそのまま返す。"""
-    return MODELS.get(model, model).strip()
+    return model_ids().get(model, model).strip()
 
 
 def get_model_cost(model: str) -> ModelCost:
@@ -218,13 +253,14 @@ def print_ai_help(parser: argparse.ArgumentParser) -> None:
     """エージェント向けに使い方・モデル一覧・説明を標準出力へ出す。"""
     print(parser.format_help().rstrip())
     print()
-    print(f"デフォルトモデル: {DEFAULT_MODEL}")
+    config = models_config()
+    print(f"デフォルトモデル: {config.default}")
     print()
     print("利用可能なモデル:")
-    enabled = MODELS_CONFIG.enabled_models()
+    enabled = config.enabled_models()
     width = max(len(alias) for alias in enabled)
     for alias, spec in enabled.items():
-        marker = "  [default]" if alias == DEFAULT_MODEL else ""
+        marker = "  [default]" if alias == config.default else ""
         print(f"{alias.ljust(width)}  {spec.model_id}{marker}")
         print(f"  {spec.description}")
 
@@ -425,6 +461,7 @@ def _die(message: str) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    config = models_config()
     parser = argparse.ArgumentParser(
         prog="aim",
         description=(
@@ -455,8 +492,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action=_VersionAction)
     parser.add_argument(
         "--model",
-        choices=sorted(MODELS),
-        default=DEFAULT_MODEL,
+        choices=sorted(model_ids()),
+        default=config.default,
         help="利用するモデルの略記（省略時: %(default)s。--list-models で一覧表示）",
     )
     parser.add_argument(
@@ -646,7 +683,14 @@ def _run_parallel_prompt(
 
 
 def main() -> None:
-    parser = build_parser()
+    # build_parser は models.json を読む。--version は設定ファイルなしで答える（tool-conventions）。
+    if sys.argv[1:] == ["--version"]:
+        print(f"aim {tool_version()}")
+        sys.exit(0)
+    try:
+        parser = build_parser()
+    except ModelsConfigError as e:
+        _die(str(e))
     args = parser.parse_args()
 
     if args.ai_help:
@@ -661,7 +705,7 @@ def main() -> None:
         print_model_cost(args.model, args.format)
         sys.exit(0)
 
-    model_id = MODELS[args.model]
+    model_id = model_ids()[args.model]
 
     prompts = read_prompts(args.prompt)
     _run_prompt(args, model_id, prompts)
