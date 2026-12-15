@@ -187,6 +187,7 @@ skill-tools search --query "ローカルでベクトル検索したい" --top 5 
   - `uv tool install` で入れた環境（`uv-receipt.toml` がある）でなければ、終了コード `4` で中止します。`uv` が PATH に無い場合も同様です。
   - Windows では実行中の `skill-tools.exe` を自分自身で置換できないため、更新は本コマンド終了後に別プロセスで始まり、進捗は一時ディレクトリの `skill-tools-update.log` に出ます。完了後に `skill-tools --version` で確認してください。
   - `--dry-run` は実行予定のコマンドを表示するだけです。
+  - 更新で何が変わったかは [CHANGELOG.md](../CHANGELOG.md) を見てください。
 
 ## フィードバック（`--fb`）
 

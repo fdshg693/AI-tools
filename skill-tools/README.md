@@ -28,7 +28,7 @@ clone なしで GitHub `main` から導入・更新する場合:
 uv tool install --force "git+https://github.com/fdshg693/AI-tools.git#subdirectory=skill-tools"
 ```
 
-`uv tool install` 済みの CLI は `skill-tools self-update` で最新の GitHub 版へ更新できます（[`self-update`](docs/commands.md#self-update) 参照）。
+`uv tool install` 済みの CLI は `skill-tools self-update` で最新の GitHub 版へ更新できます（[`self-update`](docs/commands.md#self-update) 参照）。版ごとに何が変わったかは [CHANGELOG.md](CHANGELOG.md) にあります。
 
 インストール後、グローバル設定ファイルを作成します。設定ファイルには埋め込み既定値が明記されるため、以後はこのファイルだけを編集すれば全プロジェクトの既定動作を変更できます。
 
@@ -92,6 +92,7 @@ skill-tools self-update
 
 ## ドキュメント
 
+- [CHANGELOG.md](CHANGELOG.md) — 版ごとの利用者向けの変更（0.8.4 以降）
 - [docs/configuration.md](docs/configuration.md) — 設定の層・source・index・targets・`--global` の配置先・`install_skills`・fb・`repo-tools.yaml` の `description` locator
 - [docs/commands.md](docs/commands.md) — コマンドごとの詳細な挙動（スキル・ストア・workflow・ツール・検索・状態（`status`）・設定・`projects`・`--fb`）
 - [docs/hooks.md](docs/hooks.md) — フックの配置先・登録ファイル・runner と `hooks` サブコマンド

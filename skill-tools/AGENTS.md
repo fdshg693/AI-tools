@@ -15,3 +15,5 @@ README は入口だけで、詳細は `docs/` にある。transaction・journal�
 - バンドルコピーの除外/包含ポリシー → [docs/bundle-policy.md](docs/bundle-policy.md)
 - インデックスと検索 → [docs/index-and-search.md](docs/index-and-search.md)
 - lockfile（`skill-tools.lock`・`--locked`・`--check-lock`） → [docs/lockfile.md](docs/lockfile.md)
+
+挙動を変えるコミットでは、`pyproject.toml` の `version` を手で上げ（新機能はマイナー、修正はパッチ。`HEAD` の次の版）、同じ版の見出しを [CHANGELOG.md](CHANGELOG.md) に足す。手で上げた版は pre-commit の自動パッチバンプが尊重する。docs・テスト・内部のリファクタリングだけのコミットは CHANGELOG に書かず、版はフック任せでよい。形式は CHANGELOG の冒頭と `tests/test_changelog.py`。

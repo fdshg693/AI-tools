@@ -1,0 +1,67 @@
+# Changelog
+
+skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に合わせ、新しい版を上に書く。
+
+- 見出しは `## <版> - <YYYY-MM-DD>`。版は `pyproject.toml` の `version` と同じ値で、日付はその版をコミットした日。
+- 挙動を変えるコミットでは `pyproject.toml` の版を手で上げ（新機能はマイナー、修正はパッチ）、同じコミットでその版の見出しを足す。
+- docs・テストだけのコミットでも pre-commit がパッチを自動で上げる。そうした版はここに載せないので、**載っていない版があるのは正常**。
+- 内部のリファクタリングは載せない。
+- 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
+
+## 0.15.0 - 2026-12-04
+
+### Added
+
+- `hooks install` が GitHub Copilot 向けのフック（`agent_sessions`・`notify`）を配置し、登録ファイルへエントリを足せるようになった。
+
+## 0.14.0 - 2026-11-28
+
+### Added
+
+- `config explain <skill>` で、スキルの配置先がどの設定キー・層から決まったかを表示する。
+- `--dry-run` の表示に、配置先を決めた設定キーの注記を付ける。
+
+## 0.13.0 - 2026-11-27
+
+### Added
+
+- `report` で、スキルごとのインストール数をプロジェクト台帳・manifest・操作の記録から集計する。
+- `list-skills --with-counts` で、一覧にインストール数を添える。
+
+## 0.12.0 - 2026-11-27
+
+### Added
+
+- `installed-skills --unmanaged` で、手でコピーした・古い版で入れたなど、manifest に載っていないスキルを一覧する。
+- `adopt` で、source と同一のコピーをファイルを動かさずに manifest へ登録する。
+
+## 0.11.0 - 2026-11-27
+
+### Added
+
+- `status` で、プロジェクトに入っているスキル・フックが source より古いかを読み取り専用で表示する。
+- `update-skills` などに `--all-projects` を付けると、台帳にある全プロジェクトへまとめて適用する。
+- `sync-skills --update`（設定では `sync.update`）で、同期のついでに既に入っているスキル・フックも更新する。
+
+## 0.10.0 - 2026-11-27
+
+### Added
+
+- コミットできる lockfile `skill-tools.lock` と、それを書く `lock`、従って入れる `sync-skills --locked`、ずれを検査する `installed-skills --check-lock`。
+
+### Changed
+
+- manifest が各スキルの `meta.version` を記録する（schema v4）。`update-skills` は版の変化を表示する。
+
+## 0.9.0 - 2026-11-27
+
+### Added
+
+- スキル・フックを入れたプロジェクトを台帳に記録し、操作の履歴を残す。`projects` サブコマンドで一覧・確認する。
+
+## 0.8.4 - 2026-11-27
+
+### Changed
+
+- `skill-tools --help` のサブコマンドを「skills」「hooks」「tools」「search」「status & config」のまとまりで表示する。
+- README の詳細を `docs/` のページに分けた。
