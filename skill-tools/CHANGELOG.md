@@ -8,6 +8,13 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.17.2 - 2026-12-16
+
+### Fixed
+
+- 複数の target に入れたスキルの一部の target だけを `remove-skills` で外したとき、`remove` イベントを記録しない。`report` の `removes` が多く数えられていた。そのスコープの manifest からスキルが無くなったときだけ `remove` を記録する。
+- `events.jsonl` への追記の間、専用のロック（`events.lock`）を取る。Windows で同時に実行したコマンドの記録が消える・壊れることがあった。
+
 ## 0.17.1 - 2026-12-16
 
 ### Fixed

@@ -7,12 +7,13 @@
 どちらも状態ディレクトリにあります。`SKILL_TOOLS_HOME`、無ければ Windows は `%LOCALAPPDATA%\skill-tools`、それ以外は `$XDG_STATE_HOME/skill-tools`（既定 `~/.local/state/skill-tools`）です。`global/`・`store/` と同じく、キャッシュ領域には置きません（キャッシュを消しても記録は残ります）。
 
 - `projects.json` — skill-tools が管理するスコープの一覧です。プロジェクトはルートの絶対パス、`--global` は `global` として 1 件ずつ持ち、最初と最後に確認した時刻だけを記録します。**何が入っているかは記録しません**。`projects list` が毎回各スコープの manifest を読みます（manifest が正本）。
-- `events.jsonl` — スキル・フックの `install` / `reinstall` / `update` / `remove`（スキルは `adopt` も）を 1 行 1 件の JSON で追記します。時刻・種別（`skill` / `hook`）・スキルの canonical ID かフック ID・スコープ（`project` / `global` / `store`）・プロジェクトのルート・方式（`copy` / `link`）・フックのエージェント・source（local は `local` とだけ、GitHub は `owner/repository`）を持ちます。ファイルの中身や local source のパスは記録しません。行は追記するだけで、`projects prune` / `forget` でも消しません。
+- `events.jsonl` — スキル・フックの `install` / `reinstall` / `update` / `remove`（スキルは `adopt` も）を 1 行 1 件の JSON で追記します。時刻・種別（`skill` / `hook`）・スキルの canonical ID かフック ID・スコープ（`project` / `global` / `store`）・プロジェクトのルート・方式（`copy` / `link`）・フックのエージェント・source（local は `local` とだけ、GitHub は `owner/repository`）を持ちます。ファイルの中身や local source のパスは記録しません。行は追記するだけで、`projects prune` / `forget` でも消さず、圧縮もしません（累計の回数が失われるため）。追記の間は同じフォルダの `events.lock` を取ります（台帳の `projects.lock` とは別）。他のプロセスが 2 秒ほど持ったままなら、その 1 件は記録せず警告だけを出します。
 
 ## 自動で記録するもの
 
 - manifest を書き換える管理操作が成功したとき: `install-skills` / `update-skills` / `remove-skills` / `sync-skills` / `adopt`、`hooks install|update|remove|sync`、`store update`。プロジェクトのスコープも `--global` も記録します。
 - 同じスコープへの入れ直し（`install-skills --overwrite` で管理中のスキルを入れ直す）は `reinstall` で、`install` の回数には数えません。`update-skills` で中身が変わらなかった（`unchanged`）スキルは記録しません。
+- `remove` は、そのスコープの manifest からスキル（canonical ID）が無くなったときだけ記録します。複数の target に入れたスキルの一部の target だけを外したときは記録しません（追加の target への install が `reinstall` なのと対になります）。配置先が無く manifest から外しただけのとき（`forget ... (directory missing)`）も、同じ規則で `remove` です。
 - `adopt`（配置先に手で置いた・旧版で入れた、カタログと同一のスキルを manifest に記録する）は `adopt` で、新しく入れた操作ではないので `install` の回数には数えません。
 - `store update` はストアの操作として 1 件（スコープ `store`）だけ記録し、リンクしている各プロジェクトの `update` にはしません。
 - `installed-skills` / `hooks installed` も、成功すれば台帳の最終確認時刻を更新します（イベントは記録しません）。

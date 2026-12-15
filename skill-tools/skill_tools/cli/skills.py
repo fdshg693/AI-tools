@@ -717,11 +717,31 @@ def _apply_remove(
     )
     for store_root, paths in plan.stores.items():
         _forget_referrers(Store(store_root), scope.root, paths)
+    _record_removals(scope, selected)
+
+
+def _record_removals(scope: InstallScope, selected: Sequence[dict]) -> None:
+    """A ``remove`` event only for skills the scope's manifest no longer has at all.
+
+    Dropping one of several targets is no removal (an extra target is recorded
+    as ``reinstall``, not ``install``), so nothing is recorded for it. A manifest
+    that cannot be read back only warns: the removal itself succeeded.
+    """
+
+    try:
+        remaining = {entry["canonicalId"] for entry in _managed_entries(scope)}
+    except (InstallError, OSError) as exc:
+        print(
+            f"warning: removal was not recorded (could not read the manifest back: {exc})",
+            file=sys.stderr,
+        )
+        return
     record_skill_changes(
         scope,
         (
             SkillChange("remove", entry["canonicalId"], entry["mode"], entry["source"])
             for entry in selected
+            if entry["canonicalId"] not in remaining
         ),
     )
 

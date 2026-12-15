@@ -112,6 +112,33 @@ def test_update_records_only_changed_skills_and_remove_records_removals(env) -> 
     assert _events(operation="remove") == [("remove", ALPHA)]
 
 
+def test_removing_one_of_several_targets_records_no_removal(env) -> None:
+    _, project, config = env
+    with config.open("a", encoding="utf-8") as stream:
+        stream.write(
+            "targets:\n  a:\n    destination: .a/skills\n  b:\n    destination: .b/skills\n"
+        )
+    assert _skills("install-skills", project, config, "alpha", "--target", "a,b") == 0
+    assert _events(kind="skill") == [("install", ALPHA)]
+
+    assert _skills("remove-skills", project, None, ".a/skills/alpha") == 0
+    assert _events(operation="remove") == []
+
+    assert _skills("remove-skills", project, None, "alpha") == 0
+    assert _events(operation="remove") == [("remove", ALPHA)]
+
+
+def test_removing_every_target_at_once_records_one_removal(env) -> None:
+    _, project, config = env
+    with config.open("a", encoding="utf-8") as stream:
+        stream.write(
+            "targets:\n  a:\n    destination: .a/skills\n  b:\n    destination: .b/skills\n"
+        )
+    assert _skills("install-skills", project, config, "alpha", "--target", "a,b") == 0
+    assert _skills("remove-skills", project, None, "alpha") == 0
+    assert _events(operation="remove") == [("remove", ALPHA)]
+
+
 def test_sync_records_its_installs_and_removals(env) -> None:
     _, project, config = env
     original = config.read_text(encoding="utf-8")
