@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -280,3 +281,56 @@ def test_config_init_writes_projects_record(tmp_path: Path) -> None:
     assert main(["config", "init"], cwd=tmp_path) == 0
     text = user_config_path().read_text(encoding="utf-8")
     assert "projects:\n  record: true\n" in text
+
+
+def _home_manifest(project: Path, home: Path) -> None:
+    """The per-home manifest an older skill-tools (before 0.6.0) left behind."""
+
+    (home / ".skill-tools").mkdir(parents=True, exist_ok=True)
+    (home / ".skill-tools" / "manifest.json").write_bytes(
+        (project / ".skill-tools" / "manifest.json").read_bytes()
+    )
+
+
+def test_the_old_home_manifest_is_never_recorded(env, isolated_home) -> None:
+    _, project, config = env
+    home = isolated_home["home"]
+    assert _skills("install-skills", project, config, "alpha") == 0
+    _home_manifest(project, home)
+    before = read_events()
+
+    assert _skills("installed-skills", home, None) == 0
+    assert _skills("remove-skills", home, None, "--keep-files", "alpha") == 0
+
+    assert _roots() == [project.resolve()]
+    assert read_events() == before
+
+
+def test_fleet_commands_skip_a_home_row_already_in_the_ledger(env, isolated_home, capsys) -> None:
+    from skill_tools.projects import touch_scopes
+
+    _, project, config = env
+    home = isolated_home["home"]
+    assert _skills("install-skills", project, config, "alpha") == 0
+    _home_manifest(project, home)
+    touch_scopes([home])  # recorded by an older skill-tools
+    capsys.readouterr()
+
+    assert main(["report", "--json", "--offline", "--config", str(config)], cwd=project) == 0
+    captured = capsys.readouterr()
+    assert "(1 home)" in captured.err
+    [item] = [i for i in json.loads(captured.out)["items"] if i["id"] == ALPHA]
+    assert item["current"]["total"] == 1
+
+    assert main(["status", "--all-projects", "--offline"], cwd=project) == 0
+    assert f"{home}\tscope\t-\t-\thome" in capsys.readouterr().out
+
+    assert (
+        main(["installed-skills", "--unmanaged", "--all-projects", "--offline"], cwd=project) == 0
+    )
+    assert f"{home}\t-\t-\thome" in capsys.readouterr().out
+
+    main(["update-skills", "--all-projects"], cwd=project)
+    assert "(skipped: the home directory" in capsys.readouterr().out
+    # Not dropped automatically.
+    assert home in _roots()

@@ -203,7 +203,8 @@ def directory_hashes(directory: Path, policy: BundlePolicy) -> tuple[dict[str, s
 
     Paths are directory-relative POSIX, filtered by ``policy`` like a bundle;
     dependency/cache directories (``.venv/``, ``__pycache__/`` ...) are pruned
-    when the policy has no include list. Links are listed, never followed.
+    when the policy has no include list. Links are listed, never followed; a
+    link with one of those names (even a broken one) is ignored altogether.
     """
 
     hashes: dict[str, str] = {}
@@ -215,6 +216,9 @@ def directory_hashes(directory: Path, policy: BundlePolicy) -> tuple[dict[str, s
         for name in sorted(dirs):
             relative = (base / name).as_posix()
             if is_link_like(current_path / name):
+                # A linked .venv / node_modules is as much a by-product as a real one.
+                if name in DEFAULT_EXCLUDED_DIRECTORIES:
+                    continue
                 if policy.keep(relative):
                     links.append(relative)
                 continue
@@ -230,7 +234,9 @@ def directory_hashes(directory: Path, policy: BundlePolicy) -> tuple[dict[str, s
                 continue
             file_path = current_path / name
             if is_link_like(file_path):
-                links.append(relative)
+                # A broken link is listed among the files; the same names are ignored.
+                if name not in DEFAULT_EXCLUDED_DIRECTORIES:
+                    links.append(relative)
                 continue
             hashes[relative] = hashlib.sha256(file_path.read_bytes()).hexdigest()
     return hashes, links

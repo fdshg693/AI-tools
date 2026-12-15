@@ -259,3 +259,23 @@ def load_config_for(config: Path, cwd: Path):
     from skill_tools.config import load_config
 
     return load_config(config_path=config, cwd=cwd)
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_a_linked_venv_does_not_make_the_copy_modified(env, tmp_path, capsys, broken) -> None:
+    source, project, config = env
+    target = _copy_alpha(source, project / ".claude" / "skills")
+    environment = tmp_path / "real-venv"
+    if not broken:
+        environment.mkdir()
+        (environment / "pyvenv.cfg").write_text("home = x\n", encoding="utf-8")
+    try:
+        (target / ".venv").symlink_to(environment, target_is_directory=True)
+        (target / "node_modules").symlink_to(tmp_path / "gone", target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks are not available")
+
+    assert _adopt(config, project, "alpha") == 0
+    assert f"adopt\t{ALPHA_ID}\t" in capsys.readouterr().out
+    [entry] = _entries(project)
+    assert set(entry["files"]) == {"SKILL.md", "references/guide.md"}

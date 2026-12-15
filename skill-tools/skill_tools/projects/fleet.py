@@ -35,6 +35,7 @@ from .ledger import LedgerEntry, load_ledger
 SCOPE_OK = "ok"
 SCOPE_MISSING = "missing"
 SCOPE_NO_MANIFEST = "no-manifest"
+SCOPE_HOME = "home"
 
 
 @dataclass(frozen=True)
@@ -62,7 +63,10 @@ def ledger_scopes(path: Path | None = None) -> list[FleetScope]:
 
     A project whose directory is gone is ``missing``; a scope without a
     manifest is ``no-manifest``. Cleaning the ledger is ``projects prune``'s job,
-    so these are reported, not dropped. ``LedgerError`` propagates.
+    so these are reported, not dropped. A project rooted at the home directory
+    (or above it; recorded by an older skill-tools) is ``home`` and has no
+    scope: it is the old per-home manifest, not a project, so every fleet
+    command skips it and ``report`` does not count it. ``LedgerError`` propagates.
     """
 
     result: list[FleetScope] = []
@@ -76,6 +80,9 @@ def ledger_scopes(path: Path | None = None) -> list[FleetScope]:
                 exists = False
             if not exists:
                 result.append(FleetScope(entry, None, SCOPE_MISSING))
+                continue
+            if is_home_or_ancestor(entry.root):
+                result.append(FleetScope(entry, None, SCOPE_HOME))
                 continue
             scope = InstallScope.project(entry.root, explicit=True)
         try:
@@ -178,6 +185,7 @@ class FleetTally:
 _SKIP_REASONS = {
     SCOPE_MISSING: "the directory is gone (`skill-tools projects prune` drops it)",
     SCOPE_NO_MANIFEST: "no managed manifest (`skill-tools projects prune` drops it)",
+    SCOPE_HOME: "the home directory (or an ancestor) is not a project; see --global",
 }
 
 
@@ -185,8 +193,7 @@ def run_each(items: Iterable[FleetScope], handler: Callable[[FleetScope], int]) 
     """Run ``handler`` on every usable scope in order; one failure never stops the walk.
 
     Each scope gets a ``== <label> ==`` heading on stdout before its own output.
-    ``missing`` / ``no-manifest`` scopes, projects rooted at the home directory
-    (or above it), and scopes whose handler raises ``ScopeSkipped`` are skipped.
+    ``missing`` / ``no-manifest`` / ``home`` scopes, and scopes whose handler raises ``ScopeSkipped`` are skipped.
     A failing scope (an error, or a non-zero return) is reported on stderr; the
     tally's exit code is the largest failing code.
     """
@@ -195,9 +202,6 @@ def run_each(items: Iterable[FleetScope], handler: Callable[[FleetScope], int]) 
     for item in items:
         print(f"== {item.label} ==", flush=True)
         reason = _SKIP_REASONS.get(item.status)
-        if reason is None and item.scope is not None and not item.scope.is_global:
-            if is_home_or_ancestor(item.scope.root):
-                reason = "the home directory (or an ancestor) is not a project; see --global"
         if reason is None and item.scope is None:
             reason = _SKIP_REASONS[SCOPE_MISSING]
         if reason is None:

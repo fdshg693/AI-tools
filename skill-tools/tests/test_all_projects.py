@@ -257,3 +257,25 @@ def test_option_conflicts_and_force_warning(env, tmp_path, capsys) -> None:
 def test_empty_ledger(tmp_path, capsys) -> None:
     assert main(["update-skills", "--all-projects"], cwd=tmp_path) == 0
     assert "(no recorded projects" in capsys.readouterr().out
+
+
+def test_sync_skills_does_not_recover_scopes_it_skips(env, tmp_path, capsys, monkeypatch) -> None:
+    _, config, roots = env
+    for root in roots:
+        assert _cli(config, root, "install-skills", "alpha") == 0
+    _own_config(config, roots[0], extra="install_skills: [alpha]\n")
+    _own_config(config, roots[1])
+    recovered: list[Path] = []
+    original = cli.skills.recover_transaction
+
+    def spy(root, **kwargs):
+        recovered.append(Path(root).resolve())
+        return original(root, **kwargs)
+
+    monkeypatch.setattr(cli.skills, "recover_transaction", spy)
+    capsys.readouterr()
+
+    assert main(["sync-skills", "--all-projects"], cwd=tmp_path) == 0
+    assert "(skipped: install_skills is empty" in capsys.readouterr().out
+    assert roots[0] in recovered
+    assert roots[1] not in recovered

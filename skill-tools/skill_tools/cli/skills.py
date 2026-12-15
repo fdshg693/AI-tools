@@ -768,8 +768,6 @@ def _command_sync(
             raise ConfigError(
                 "--update cannot be used with --locked: the lockfile pins the installed contents"
             )
-    with _project_install_lock(scope.root, state_dir=scope.state_dir):
-        recover_transaction(scope.root, state_dir=scope.state_dir)
     config = _load_runtime_config(args, cwd, scope=scope)
     if not config.install_skills:
         where = config.config_path or "skill-tools.yaml"
@@ -777,6 +775,9 @@ def _command_sync(
             f"install_skills is empty in {where}; list the skills to install "
             "(canonical ID, unique name, or self)"
         )
+    # Only now: a scope skipped for an empty install_skills is left untouched.
+    with _project_install_lock(scope.root, state_dir=scope.state_dir):
+        recover_transaction(scope.root, state_dir=scope.state_dir)
     mode = _resolve_install_mode(None, config.install_mode, scope)
     ensure_outside_store(scope, config.store.path)
     update = resolve_sync_update(args, config)

@@ -8,6 +8,14 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.17.3 - 2026-12-16
+
+### Fixed
+
+- ホームで `installed-skills` などを実行したとき、ホームを project として台帳に載せない（0.6.0 より前の版がホームに残した manifest）。そこでの操作はイベントにも記録しない。すでに台帳に載っているホームの行は、`report`・`status --all-projects`・`installed-skills --unmanaged --all-projects` も `home` として飛ばし、`report` で数えない。
+- `sync-skills --all-projects` は、`install_skills` が空で飛ばすスコープの journal を復旧しない。
+- `installed-skills --unmanaged` と `adopt` は、リンクになっている `.venv`・`node_modules` など（リンク切れを含む）を、実フォルダと同じく無視する。以前はそれだけで `modified` になっていた。
+
 ## 0.17.2 - 2026-12-16
 
 ### Fixed
