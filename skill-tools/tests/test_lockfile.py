@@ -279,3 +279,103 @@ def test_sync_locked_without_a_lockfile_stops(env, capsys) -> None:
     assert _run(env, "sync-skills", "--locked") == 4
     assert "does not exist" in capsys.readouterr().err
     assert not (env["project"] / ".claude").exists()
+
+
+def _edit_lock(project: Path, edit) -> None:
+    path = project / LOCKFILE_NAME
+    data = _lock(project)
+    edit(data)
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+
+def _relocate_alpha(data: dict) -> None:
+    data["skills"][0]["installPath"] = ".agents/skills/alpha"
+
+
+def test_sync_locked_checks_where_kept_skills_are_installed(env, capsys) -> None:
+    _append(env["config"], "install_skills: [alpha]\n")
+    assert _run(env, "sync-skills") == 0
+    assert _run(env, "lock") == 0
+    _edit_lock(env["project"], _relocate_alpha)
+    capsys.readouterr()
+    assert _run(env, "sync-skills", "--locked") == 4
+    out = capsys.readouterr().out
+    assert f"not installed\t{ALPHA}\t.agents/skills/alpha" in out
+    assert f"not in lockfile\t{ALPHA}\t.claude/skills/alpha" in out
+    # --check-lock agrees with --locked.
+    assert _run(env, "installed-skills", "--check-lock") == 4
+
+
+def test_sync_locked_checks_where_new_skills_would_go(env, capsys) -> None:
+    _append(env["config"], "install_skills: [alpha]\n")
+    assert _run(env, "sync-skills") == 0
+    assert _run(env, "lock") == 0
+    clone = _clone(env, "clone")
+    _edit_lock(clone, _relocate_alpha)
+    capsys.readouterr()
+    assert _run(env, "sync-skills", "--locked", project=clone) == 4
+    out = capsys.readouterr().out
+    assert f"not installed\t{ALPHA}\t.agents/skills/alpha" in out
+    assert f"not in lockfile\t{ALPHA}\t.claude/skills/alpha" in out
+    assert not (clone / ".claude").exists()
+
+
+def test_sync_locked_reports_a_locked_target_it_cannot_add(env, capsys) -> None:
+    _append(env["config"], "install_skills: [alpha]\n")
+    assert _run(env, "sync-skills") == 0
+    assert _run(env, "lock") == 0
+
+    def add_target(data: dict) -> None:
+        extra = dict(data["skills"][0], target="codex", installPath=".agents/skills/alpha")
+        data["skills"].append(extra)
+
+    _edit_lock(env["project"], add_target)
+    capsys.readouterr()
+    assert _run(env, "sync-skills", "--locked") == 4
+    out = capsys.readouterr().out
+    assert f"not installed\t{ALPHA}\t.agents/skills/alpha" in out
+    assert f"install-skills --target codex {ALPHA}" in out
+
+
+def test_mode_and_source_differences_are_only_noted(env, capsys) -> None:
+    _append(env["config"], "install_skills: [alpha]\n")
+    assert _run(env, "sync-skills") == 0
+    assert _run(env, "lock") == 0
+
+    def other_machine(data: dict) -> None:
+        data["skills"][0]["mode"] = "link"
+        data["skills"][0]["source"] = {
+            "type": "github",
+            "owner": "o",
+            "repository": "r",
+            "ref": "main",
+            "commit": "abc",
+        }
+
+    _edit_lock(env["project"], other_machine)
+    capsys.readouterr()
+    assert _run(env, "installed-skills", "--check-lock") == 0
+    out = capsys.readouterr().out
+    assert f"note\tskill {ALPHA} (.claude/skills/alpha)\tmode: link -> copy" in out
+    assert "ok\t" in out
+    assert _run(env, "sync-skills", "--locked") == 0
+    assert "mode: link -> copy" in capsys.readouterr().err
+
+    clone = _clone(env, "clone")
+    assert _run(env, "sync-skills", "--locked", project=clone) == 0
+    assert (clone / ".claude" / "skills" / "alpha" / "SKILL.md").is_file()
+
+
+def test_a_hash_difference_still_fails_beside_a_mode_difference(env, capsys) -> None:
+    _append(env["config"], "install_skills: [alpha]\n")
+    assert _run(env, "sync-skills") == 0
+    assert _run(env, "lock") == 0
+
+    def changed(data: dict) -> None:
+        data["skills"][0]["mode"] = "link"
+        data["skills"][0]["hash"] = "sha256:" + "0" * 64
+
+    _edit_lock(env["project"], changed)
+    capsys.readouterr()
+    assert _run(env, "installed-skills", "--check-lock") == 4
+    assert "differs\tskill" in capsys.readouterr().out

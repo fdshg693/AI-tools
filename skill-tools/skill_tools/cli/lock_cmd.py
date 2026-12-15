@@ -65,10 +65,12 @@ def check_lock(scope: InstallScope) -> int:
     locked = load_lockfile(lockfile_path(scope.root))
     actual, _ = _manifest_lockfile(scope, write=False)
     differences = compare_lockfiles(locked, actual)
-    if not differences:
+    for line in differences.notes:
+        print(line)
+    if not differences.problems:
         print(f"ok\t{lockfile_path(scope.root)}")
         return 0
-    for line in differences:
+    for line in differences.problems:
         print(line)
     print(
         f"skill-tools: the managed skills and hooks do not match {lockfile_path(scope.root)} "

@@ -8,6 +8,17 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.17.1 - 2026-12-16
+
+### Fixed
+
+- `sync-skills --locked` が配置先を比べるようになった。すでに入っているスキルは `installed-skills --check-lock` と同じく比べ、これから入れるスキルは hash に加えて配置先も比べる。**これまで配置先がずれていても通っていた CI の `--locked` が、終了コード 4 で止まるようになる**（誤って通っていたもの）。
+- lockfile が 2 つの target に記録しているスキルが片方にしか入っていないとき、`--locked` が `install-skills --target <名前>` を案内する。
+
+### Changed
+
+- `--check-lock` と `--locked` は、スキルの `mode` と `source`（GitHub の ref・commit）だけの違いを `note` の行にとどめ、失敗にしない。
+
 ## 0.17.0 - 2026-12-16
 
 ### Added

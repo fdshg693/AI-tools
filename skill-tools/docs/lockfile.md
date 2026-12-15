@@ -60,13 +60,19 @@ skill-tools installed-skills --check-lock
 
 `install_skills` を解決した後、何かを変える前に lockfile と比べ、次のどれかがあれば一覧を標準出力に出し、何も変えずに終了コード `4` で止まります。一致すれば通常の `sync-skills` と同じく入れます。
 
-| 出力                  | 意味                                                                                             |
-| --------------------- | ------------------------------------------------------------------------------------------------ |
-| `not in lockfile`     | `install_skills` にあるが lockfile に無い                                                        |
-| `no longer wanted`    | lockfile にあるが `install_skills` に無い                                                        |
-| `source differs`      | これから入れるスキルについて、今の source から作ったバンドルの hash が lockfile と違う           |
-| `installed differs`   | すでに入っていて sync がそのまま残すスキルの hash が lockfile と違う（`update-skills` 済みなど） |
-| `no hash in lockfile` | lockfile の hash が `null`（ストアの entry が見つからなかった）                                  |
+| 出力                                  | 意味                                                                                                               |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `not in lockfile<TAB><id>`            | `install_skills` にあるが lockfile に無い                                                                          |
+| `no longer wanted`                    | lockfile にあるが `install_skills` に無い                                                                          |
+| `not installed<TAB><id><TAB><path>`   | lockfile にある配置先に、sync の後も入っていない（すでに別の配置先に入っている、これから入れる配置先が違う、など） |
+| `not in lockfile<TAB><id><TAB><path>` | sync の後に入っている配置先が lockfile に無い                                                                      |
+| `source differs`                      | これから入れるスキルについて、今の source から作ったバンドルの hash が lockfile と違う                             |
+| `installed differs`                   | すでに入っていて sync がそのまま残すスキルの hash・版などが lockfile と違う（`update-skills` 済みなど）            |
+| `no hash in lockfile`                 | lockfile の hash が `null`（ストアの entry が見つからなかった）                                                    |
+
+すでに入っているスキルは `installed-skills --check-lock` と同じ比較をし、これから入れるスキルは配置先と hash を比べます。`--locked` が通れば、スキルの配置先と hash について `--check-lock` も差分を出しません。フックは `sync-skills` が触らないので比べません（`--check-lock` は比べます）。0.17.1 より前は配置先を比べておらず、配置先がずれていても通っていました。
+
+`sync-skills` は入れる・入れないを canonical ID 単位で決めるので、lockfile が 2 つの target に記録しているスキルが片方にしか入っていないとき、残りを足しません。その行には `skill-tools install-skills --target <名前> <id>` を案内します。
 
 lockfile の commit へ source を巻き戻して入れることはしません（local source は作業ツリーで巻き戻せず、GitHub の commit 固定取得は source の大きな変更になるため）。止まったときは source を lockfile の状態に合わせるか、今の状態を受け入れるなら `skill-tools lock` で書き直してコミットします。lockfile が無いときも終了コード `4` です。
 
@@ -79,3 +85,14 @@ manifest（とリンク先のストアの manifest）から作った内容と lo
 - `differs<TAB>skill <id> (<installPath>)<TAB>version: 1.0.0 -> 1.1.0, hash: ...` — 項目ごとに「lockfile の値 -> 入っている値」
 
 フックは `hook <hookId> (<agent>)` と出します。
+
+## mode と source の違いは失敗にしない
+
+`--check-lock` と `--locked` の両方で、スキルの `mode` と `source`（GitHub の ref・commit）**だけ**が違うときは、`note<TAB>...<TAB>mode: copy -> link` のような行を出すだけで失敗にしません（`--check-lock` は標準出力、`--locked` は標準エラー）。`install_mode` は端末ごとのグローバル設定で、GitHub source の commit も中身と関係なく進むためです。hash など他の項目も違うときは、`mode`・`source` も含めて `differs` の行に出します。lockfile に記録する項目は変わりません。
+
+## 限界
+
+lockfile はバンドルの中身をバイト列のまま固定します。次は仕様で、直しません。
+
+- source を CRLF で checkout すると、中身が同じでも hash が変わります（`.gitattributes` で改行を固定してください）。
+- link 方式で共有ストアのスキルを更新しても、同じストアを指す他のプロジェクトの lockfile は書き直されません。そのプロジェクトで `skill-tools lock` を実行し直します。

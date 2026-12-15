@@ -16,6 +16,7 @@ from ..install.installer import (
     InstallPlan,
     _project_install_lock,
     build_plan,
+    resolve_install_target,
     execute_install,
     execute_remove,
     load_project_manifest,
@@ -768,7 +769,7 @@ def _command_sync(
     missing = [bundle for bundle in wanted if bundle.canonical_id not in managed_ids]
     kept = [entry for entry in managed if entry["canonicalId"] in wanted_ids]
     if args.locked:
-        _check_locked(scope, source, wanted, kept)
+        _check_locked(scope, config, source, wanted, kept, missing)
     # Every check (drift and conflicts of all stages) runs before anything changes.
     removal = _plan_remove(scope, removals, args.force, args.dry_run)
     updates = _UpdatePlan()
@@ -820,15 +821,24 @@ def _warn_missing_kept(scope: InstallScope, kept: Sequence[dict]) -> None:
             )
 
 
-def _check_locked(scope: InstallScope, source, wanted, kept) -> None:
+def _check_locked(scope: InstallScope, config, source, wanted, kept, missing) -> None:
     """`sync-skills --locked`: stop before any change unless skill-tools.lock agrees."""
 
     locked = load_lockfile(lockfile_path(scope.root))
-    problems = check_sync_against_lock(
-        locked, source, wanted, kept, lambda entry: link_entry_files(scope.root, entry)
+    # Only the destinations; `_plan_install` validates and prints the plan later.
+    planned: dict[str, list[str]] = {}
+    for bundle in missing:
+        target = resolve_install_target(scope.root, bundle, config)
+        planned.setdefault(bundle.canonical_id, []).append(
+            target.relative_to(scope.root.resolve()).as_posix()
+        )
+    result = check_sync_against_lock(
+        locked, source, wanted, kept, planned, lambda entry: link_entry_files(scope.root, entry)
     )
-    if problems:
-        for line in problems:
+    for line in result.notes:
+        print(f"{line}\t(not checked)", file=sys.stderr)
+    if result.problems:
+        for line in result.problems:
             print(line)
         raise InstallError(
             f"{lockfile_path(scope.root)} does not match; nothing was changed "
