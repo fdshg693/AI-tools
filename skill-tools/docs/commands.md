@@ -192,6 +192,27 @@ skill-tools search --query "ローカルでベクトル検索したい" --top 5 
 ## フィードバック（`--fb`）
 
 - `--fb <name>` はサブコマンドと併用しない、書き込み専用の入口です。`<name>` はスキル名または canonical ID、`repo-tools.yaml` の登録キーまたはリポジトリ相対 path、`repo-workflows.yaml` の id です。`--fb-kind skill|tool|workflow` を省略すると3種すべてから探し、2件以上一致したら保存せず終了コード `2` で候補を `kind: id`（skill は canonical ID）として出します。0件も終了コード `2` で、`list-skills` / `list-tools` / `workflow list` を案内します。`--fb-text` を省略すると本文は標準入力です。本文が空なら終了コード `1` で保存しません。成功時は保存したファイルの絶対パスだけを標準出力に出します。`--config` / `--source` / `--repo` / `--github-*` は `list-skills` と同じようにカタログを選びます。`OPENROUTER_API_KEY` は不要です。`workflow` コマンドは local source 限定ですが、`--fb` の workflow 名は `repo-workflows.yaml` の id だけを読むので GitHub source でも解決できます。
-  - 保存先は `<fbルート>/skills|tools|workflows/<対象名>/<YYYYMMDD-HHMMSS>-fb.md` です。対象名はスキル名、ツールの登録キー、workflow id です。時刻は UTC で、同一秒の衝突は `-2`, `-3` を id 側に付けます（`20260913-123456-2-fb.md`）。本文はそのまま書き、frontmatter は足しません。作成は排他的で、既存ファイルは上書きしません。
+  - 保存先は `<fbルート>/skills|tools|workflows/<対象名>/<YYYYMMDD-HHMMSS>-fb.md` です。対象名はスキル名、ツールの登録キー、workflow id です。時刻は UTC で、同一秒の衝突は `-2`, `-3` を id 側に付けます（`20260913-123456-2-fb.md`）。ファイルの先頭に YAML frontmatter を付け、その後に本文を受け取ったまま書きます（0.16.0 から。それより前のファイルは本文だけです）。作成は排他的で、既存ファイルは上書きしません。
+  - frontmatter のキーは `id`（UUID）・`status`（`open`、対応後は `resolved`）・`kind`（`skill` / `tool` / `workflow`）・`target`（skill は canonical ID、tool は登録キー、workflow は id）・`version`・`installed_version`・`cli_version`（skill-tools 自身の版）・`created`（UTC の `2026-09-13T12:34:56Z`）・`title` です。`--fb-title` を省略すると、題名は本文の最初の空でない行（見出しの `#` を除き 80 文字まで）です。
+  - `version` は FB を書いた時点の source の版です。skill は SKILL.md の `meta.version`、tool は `pyproject.toml` / `package.json` の版、workflow は `null` です。
+  - `installed_version` は実際に入っていた版です。skill は CWD のプロジェクトの manifest、そこに無ければグローバルの manifest の版で、link 方式ではストアの entry の版を優先します。配置先が複数あって版が違えば `1.2.21, 1.2.22` のように重複を除いて全部書きます。tool は `pyproject.toml` の `[project.scripts]`（`package.json` は `bin`）のコマンドを `--version` 付きで 5 秒まで待って実行し、出力の版を取ります。管理外のコピー・プラグインとして読み込まれたスキル・取得に失敗したときは `null` で、FB は保存し終了コードも変えません。
   - パスに使う対象名はカタログで解決できた値だけです。`[A-Za-z0-9._-]` 以外や `..` を含む名前は保存せず終了コード `2` です。
   - 種別を省略したとき、1種別のカタログが壊れていても他種別の一致は保存できます。`--fb-kind` で指定した種別が壊れているときはそのエラーで止まります。
+
+### `fb list` / `fb resolve`
+
+```powershell
+skill-tools fb list
+skill-tools fb list alpha --all
+skill-tools fb list --fb-kind tool --since 2026-12-01 --json
+skill-tools fb resolve <path>... --as fixed --fixed-in 0.16.0 --note "並び順を修正"
+skill-tools fb resolve <path> --as wontfix --note "仕様どおり"
+```
+
+- `fb list [<name>] [--fb-kind K] [--since YYYY-MM-DD] [--all] [--json]` は FB ルートのファイルを一覧します。既定は `status: open` だけを新しい順に出し、`--all` で対応済みも含めます。`<name>` はフォルダ名（スキル名・登録キー・workflow id）か `target` と一致させます。`--since` は `created` の UTC の日付で絞ります。
+- 列は `created`・`kind`・`target`・`version`（記録した版）・`current`（**今の source の版**）・`status`（対応済みは `resolved:<resolution>`）・`title`・`path` です。記録した版と今の版が違うときは `current` に ` *` を付けます（その後に変更があった印）。`--json` では `current_version`・旧形式かどうかの `legacy` も出します。
+- source が読めなくても一覧は出し、`current` だけを空にして stderr に警告します。
+- `fb resolve <path>... --as fixed|wontfix|invalid|duplicate [--fixed-in <版>] [--note "..."]` は frontmatter に `status: resolved`・`resolution`・`fixed_in`・`note`・`resolved_at` を書きます。本文は変えません。`--as fixed` では `--fixed-in` が必須です。成功したファイルのパスを 1 行ずつ出します。
+- `resolve` は FB ルートの外のパス・`<ルート>/skills|tools|workflows/<名前>/<時刻>-fb.md` の形でないパス・シンボリックリンク（Junction を含む）を経由するパスを、どれも書き換える前に終了コード `2` で拒否します。書き込みは同じフォルダの一時ファイルからの置き換えです。
+- frontmatter の無い旧形式も読みます。種別・対象はパス、`created` はファイル名、題名は本文の先頭行から決めます。旧形式を `resolve` すると frontmatter を足し、`id` を振り、`version`・`installed_version`・`cli_version` は `null` にします。本文が `---` で始まっていても、必須キー（`id`・`status`・`kind`・`target`・`created`）が揃っていなければ frontmatter とはみなしません。`id:` を含む壊れた frontmatter は stderr に警告して旧形式として扱い、一覧は止めません。
+- ここの `status` は、`maintenance/scripts/skill/query/rank_skill_risk.py` の「open fb」（最後の dogfood より新しいファイルの数）とは別物です。

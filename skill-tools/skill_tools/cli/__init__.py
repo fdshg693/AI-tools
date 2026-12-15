@@ -30,6 +30,7 @@ from .config_cmd import (
     _command_config_show,
 )
 from .fb_cmd import execute_fb, fb_requested
+from .fb_records_cmd import _add_fb_command, _command_fb
 from ..projects.fleet import (
     FleetScope,
     ScopeSkipped,
@@ -121,6 +122,7 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("tools", ("list-tools", "install-tools")),
     ("search", ("search", "build-index")),
     ("status & config", ("status", "report", "projects", "config", "self-update")),
+    ("feedback", ("fb",)),
 )
 """Display groups for `skill-tools --help`. A new subcommand goes into one of these;
 any subcommand left out is still listed, after the groups."""
@@ -161,7 +163,8 @@ def build_parser(*, prog: str = "skill-tools") -> argparse.ArgumentParser:
         ),
         epilog=(
             "Save feedback without a subcommand: "
-            "skill-tools --fb NAME [--fb-kind {skill,tool,workflow}] [--fb-text TEXT]. "
+            "skill-tools --fb NAME [--fb-kind {skill,tool,workflow}] [--fb-text TEXT] "
+            "[--fb-title TITLE]. "
             "Omit --fb-text to read the body from stdin. "
             "--config, --source, --repo, and --github-* select the catalog the same way as "
             "list-skills."
@@ -184,6 +187,7 @@ def build_parser(*, prog: str = "skill-tools") -> argparse.ArgumentParser:
     _add_projects_command(commands)
     _add_config_command(commands)
     _add_self_update_command(commands)
+    _add_fb_command(commands)
     return parser
 
 
@@ -343,6 +347,8 @@ def run(
         return _command_build_index(args, working_directory, embedder)
     if args.command == "self-update":
         return _command_self_update(args, working_directory)
+    if args.command == "fb":
+        return _command_fb(args, working_directory)
     if args.command == "config" and getattr(args, "config_command", None) == "show":
         return _command_config_show(args, working_directory, resolve_scope(args, working_directory))
     if args.command == "config" and getattr(args, "config_command", None) == "explain":
@@ -354,8 +360,11 @@ def run(
     raise SkillToolsError(f"unknown command: {args.command}")
 
 
+_REDACTED_FB_OPTIONS = ("--fb-text", "--fb-title", "--note")
+
+
 def _redact_fb_text(argv: Sequence[str]) -> list[str]:
-    """Hide `--fb-text` values in the copy written to the run log."""
+    """Hide `--fb-text`, `--fb-title` and `--note` values in the copy written to the run log."""
 
     redacted: list[str] = []
     hide_next = False
@@ -364,15 +373,28 @@ def _redact_fb_text(argv: Sequence[str]) -> list[str]:
             redacted.append("[fb text redacted]")
             hide_next = False
             continue
-        if arg == "--fb-text":
+        if arg in _REDACTED_FB_OPTIONS:
             redacted.append(arg)
             hide_next = True
             continue
-        if arg.startswith("--fb-text="):
-            redacted.append("--fb-text=[fb text redacted]")
+        option = next((name for name in _REDACTED_FB_OPTIONS if arg.startswith(f"{name}=")), None)
+        if option is not None:
+            redacted.append(f"{option}=[fb text redacted]")
             continue
         redacted.append(arg)
     return redacted
+
+
+def _redacted_stdout(raw: Sequence[str], stdout: str) -> str:
+    """`search` and `fb list` print text taken from documents or feedback bodies."""
+
+    if not stdout:
+        return stdout
+    if raw and raw[0] == "search":
+        return "[search output redacted]\n"
+    if len(raw) >= 2 and raw[0] == "fb" and raw[1] == "list":
+        return "[fb list output redacted]\n"
+    return stdout
 
 
 def _exit_code(exc: SkillToolsError, *, compat_search: bool = False) -> int:
@@ -480,9 +502,7 @@ def main(
     ):
         code = _execute(raw, working_directory, embedder)
     try:
-        logged_stdout = stdout_buffer.getvalue()
-        if raw and raw[0] == "search" and logged_stdout:
-            logged_stdout = "[search output redacted]\n"
+        logged_stdout = _redacted_stdout(raw, stdout_buffer.getvalue())
         session.record(
             argv=_redact_fb_text(raw),
             cwd=working_directory,

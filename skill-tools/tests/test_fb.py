@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from skill_tools.cli import main
+from skill_tools.feedback.records import split_frontmatter
 
 FIXED_NOW = datetime(2026, 9, 13, 12, 34, 56, tzinfo=timezone.utc)
 
@@ -47,13 +48,21 @@ def _prepare(
     return source, config, fb_dir
 
 
+def _body(path: Path) -> str:
+    """The body below the frontmatter; it must be saved exactly as given."""
+
+    frontmatter, body = split_frontmatter(path.read_text(encoding="utf-8"), path)
+    assert frontmatter is not None
+    return body
+
+
 def _saved(fb_dir: Path) -> Path:
     files = list(fb_dir.rglob("*-fb.md"))
     assert len(files) == 1
     return files[0]
 
 
-def test_skill_name_saves_body_unchanged(
+def test_skill_name_saves_body_after_frontmatter(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, make_repo, write_config
 ) -> None:
     _source, config, fb_dir = _prepare(tmp_path, monkeypatch, make_repo, write_config)
@@ -67,7 +76,7 @@ def test_skill_name_saves_body_unchanged(
     assert code == 0
     saved = Path(capsys.readouterr().out.strip())
     assert saved == (fb_dir / "skills" / "alpha" / "20260913-123456-fb.md").resolve()
-    assert saved.read_text(encoding="utf-8") == body
+    assert _body(saved) == body
 
 
 def test_tool_and_workflow_targets(
@@ -84,7 +93,7 @@ def test_tool_and_workflow_targets(
     )
     tool_path = Path(capsys.readouterr().out.strip())
     assert tool_path.parent == fb_dir / "tools" / "alpha-tool"
-    assert tool_path.read_text(encoding="utf-8") == "tool body"
+    assert _body(tool_path) == "tool body"
 
     assert (
         main(
@@ -95,7 +104,7 @@ def test_tool_and_workflow_targets(
     )
     flow_path = Path(capsys.readouterr().out.strip())
     assert flow_path.parent == fb_dir / "workflows" / "sample-flow"
-    assert flow_path.read_text(encoding="utf-8") == "flow body"
+    assert _body(flow_path) == "flow body"
     assert source.is_dir()
 
 
@@ -122,7 +131,7 @@ def test_fb_kind_selects_one_catalog(
     assert code == 0
     saved = Path(capsys.readouterr().out.strip())
     assert saved.parent == fb_dir / "skills" / "alpha"
-    assert saved.read_text(encoding="utf-8") == "by id"
+    assert _body(saved) == "by id"
 
 
 def test_ambiguous_skill_and_tool_does_not_save(
@@ -174,7 +183,7 @@ def test_stdin_body(
 
     assert code == 0
     saved = Path(capsys.readouterr().out.strip())
-    assert saved.read_text(encoding="utf-8") == "from stdin\n"
+    assert _body(saved) == "from stdin\n"
     assert saved.parent == fb_dir / "skills" / "alpha"
 
 
@@ -208,8 +217,8 @@ def test_same_second_collision_adds_suffix_without_overwrite(
 
     assert first.name == "20260913-123456-fb.md"
     assert second.name == "20260913-123456-2-fb.md"
-    assert first.read_text(encoding="utf-8") == "one"
-    assert second.read_text(encoding="utf-8") == "two"
+    assert _body(first) == "one"
+    assert _body(second) == "two"
 
 
 def test_fb_root_priority_is_env_then_config_then_default(
@@ -283,7 +292,7 @@ def test_broken_workflows_file_still_saves_skill_feedback(
     assert code == 0
     saved = Path(capsys.readouterr().out.strip())
     assert saved.parent == fb_dir / "skills" / "alpha"
-    assert saved.read_text(encoding="utf-8") == "still saved"
+    assert _body(saved) == "still saved"
 
 
 def _add_tool_named_alpha(source: Path) -> None:

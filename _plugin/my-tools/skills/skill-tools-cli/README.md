@@ -63,7 +63,11 @@ Claudeが会話の中からすぐ使えるようにするためのコンパニ�
 直す対象がスキル本文ならスキル名宛て、とSKILL.mdで分けている。個別スキルは`--fb`に言及しない。
 FB導線はこのスキルだけが持つ。
 
-いつ残すか・自動改稿しないこと・種別が曖昧なときの`--fb-kind`はSKILL.mdの判断。
+FBファイルにはskill-toolsが書いた時点のsource・入っていたコピー・CLI自身の版をfrontmatterで記録する。
+エージェントには版を本文に書かせず、`fb list`で重複と「その後に変わったか」を確かめさせ、
+直した後は`fb resolve`で対応済みにさせる（ファイルの削除はさせない）。
+
+いつ残すか・自動改稿しないこと・種別が曖昧なときの`--fb-kind`・`fb list`/`fb resolve`の使いどころはSKILL.mdの判断。
 フラグ・保存レイアウト・終了コードの正本は`tools/skill-tools/docs/commands.md`・`docs/safety.md`と
 [tool-companion-skills](../../../../../maintenance/docs/tool-companion-skills.md)。
 

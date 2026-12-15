@@ -14,7 +14,7 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・使い方FBの判断基準
-  version: 1.2.22
+  version: 1.2.23
 ---
 
 # skill-tools の使い方
@@ -305,14 +305,20 @@ skill-tools search --query "ローカルでベクトル検索したい" --top 5 
 スキル・ツール・workflowの使い方への不満、誤案内、抜け、紛らわしいエラーをユーザーが指摘したとき、またはエージェント自身がスキルの判断基準と実挙動のずれに気づいたときに使う。チャットに残すだけで終わらせず、次で保存する。
 
 ```powershell
-skill-tools --fb <name> --fb-text "..."
-echo "..." | skill-tools --fb <name>
+skill-tools fb list <name>          # 書く前に、同じ指摘が open で残っていないか確かめる
+skill-tools --fb <name> --fb-title "<要点を1行>" --fb-text "..."
+echo "..." | skill-tools --fb <name> --fb-title "<要点を1行>"
 ```
+
+- **書く前に`fb list <name>`で重複を確かめる**。同じ指摘が`open`で残っていれば新しく書かない。`current`列に` *`が付いた行は、その後にsourceが変わった（直っているかもしれない）印なので、今の版で再現するかを先に確かめる
+- `--fb-title`は「何が・どう困るか」を1行で（例: `fb list の --since が UTC 基準だと書かれていない`）。省略すると本文の最初の行が題名になり、`fb list`で見分けにくくなる
+- 書いた時点のsourceの版・実際に入っていた版・skill-tools自身の版は自動で記録される。本文に書き写さなくてよい
 
 - `<name>`はスキル名・ツール名・workflow ID。`--fb-kind`を省略すると3種すべてから探す。同名で曖昧なら保存せず終了コード`2`で候補が出るので、`--fb-kind skill|tool|workflow`か、スキルならcanonical IDで指定し直す
 - ツールを使って出た不満は、スキルではなく**ツール名**宛てにする。スキルとツールのどちらの問題か迷ったら、直す対象のほうに残す
 - 本文は`--fb-text`、またはパイプ（標準入力）。成功すると保存したファイルの絶対パスだけが出る
-- 保存したFBを材料に、その場でスキル・ツールを自動改稿しない。残すことが先。FBフォルダの掃除・整理もこのスキルの仕事ではない
+- 保存したFBを材料に、その場でスキル・ツールを自動改稿しない。残すことが先。FBファイルの削除・移動もこのスキルの仕事ではない
+- FBの指摘を直すよう頼まれて直したら、そのコミットの後に`skill-tools fb resolve <path> --as fixed --fixed-in <直した版>`で対応済みにする。直さないと決めたものは`--as wontfix|invalid|duplicate --note "<理由>"`。`fixed`では`--fixed-in`が必須
 - 保存先は`skill-tools config show`の`fb.path`で確認できる。変えるときは設定の`fb.path`、または環境変数`SKILL_TOOLS_FB_DIR`（こちらが優先）
 
 ## やらないこと

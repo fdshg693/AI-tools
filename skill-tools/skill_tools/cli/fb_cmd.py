@@ -8,7 +8,13 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from ..config import create_source
-from ..feedback import resolve_fb_root, resolve_fb_target, save_feedback
+from ..feedback import FbTarget, resolve_fb_root, resolve_fb_target, save_feedback
+from ..feedback.versions import (
+    SourceVersions,
+    cli_version,
+    installed_skill_version,
+    installed_tool_version,
+)
 from ..models import SkillToolsError
 from .arguments import _add_runtime_arguments, _load_runtime_config
 
@@ -18,15 +24,23 @@ _SUBCOMMANDS = frozenset(
         "install-skills",
         "installed-skills",
         "update-skills",
+        "sync-skills",
         "remove-skills",
+        "adopt",
+        "lock",
+        "store",
         "list-tools",
         "install-tools",
         "workflow",
         "hooks",
         "search",
         "build-index",
+        "status",
+        "report",
+        "projects",
         "config",
         "self-update",
+        "fb",
     }
 )
 _OPTIONS_WITH_VALUE = frozenset(
@@ -41,6 +55,7 @@ _OPTIONS_WITH_VALUE = frozenset(
         "--fb",
         "--fb-kind",
         "--fb-text",
+        "--fb-title",
     }
 )
 
@@ -77,6 +92,11 @@ def build_fb_parser() -> argparse.ArgumentParser:
         default=None,
         help="feedback body; read stdin when omitted",
     )
+    parser.add_argument(
+        "--fb-title",
+        default=None,
+        help="one-line title for `fb list`; defaults to the body's first non-empty line",
+    )
     _add_runtime_arguments(parser, index_path=False)
     return parser
 
@@ -85,9 +105,38 @@ def execute_fb(argv: Sequence[str], cwd: Path) -> int:
     args = build_fb_parser().parse_args(list(argv))
     text = read_feedback_text(args.fb_text)
     config = _load_runtime_config(args, cwd)
-    target = resolve_fb_target(create_source(config), args.fb, args.fb_kind)
-    print(save_feedback(resolve_fb_root(config), target, text))
+    source = create_source(config)
+    target = resolve_fb_target(source, args.fb, args.fb_kind)
+    version, installed = target_versions(source, target, cwd)
+    print(
+        save_feedback(
+            resolve_fb_root(config),
+            target,
+            text,
+            title=args.fb_title,
+            version=version,
+            installed_version=installed,
+            cli_version=cli_version(),
+        )
+    )
     return 0
+
+
+def target_versions(source, target: FbTarget, cwd: Path) -> tuple[str | None, str | None]:
+    """``(source version, installed version)``; workflows have neither."""
+
+    if target.kind == "workflow":
+        return None, None
+    versions = SourceVersions(source)
+    if target.kind == "skill":
+        return (
+            versions.version("skill", target.display_id),
+            installed_skill_version(target.display_id, cwd),
+        )
+    return (
+        versions.version("tool", target.folder_name),
+        installed_tool_version(versions.tool_commands(target.folder_name)),
+    )
 
 
 def read_feedback_text(explicit: str | None) -> str:

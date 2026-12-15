@@ -8,6 +8,19 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.16.0 - 2026-12-16
+
+### Added
+
+- `--fb` が保存するファイルの先頭に frontmatter（`id`・`status`・`kind`・`target`・`version`・`installed_version`・`cli_version`・`created`・`title`）を付ける。FB を書いた時点の source の版と、実際に入っていた版が分かる。
+- `--fb-title` で FB の題名を付ける（省略時は本文の最初の行）。
+- `fb list` で、未対応の FB を記録した版・今の source の版と並べて一覧する。
+- `fb resolve --as fixed|wontfix|invalid|duplicate [--fixed-in <版>]` で、FB を対応済みにする。
+
+### Changed
+
+- 実行ログで `--fb-title`・`--note` の値と `fb list` の出力を伏せる。
+
 ## 0.15.0 - 2026-12-04
 
 ### Added

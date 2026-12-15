@@ -22,7 +22,7 @@
 
 ## 終了コード
 
-終了コードは `0`（成功）、`2`（catalog / configuration / index、プロジェクト台帳・イベント記録が読めない・不正、`projects forget` の対象が台帳に無い、および `--fb` の名前不一致・曖昧・使用法エラー）、`3`（source）、`4`（install: skill・フックの配置と drift・tool install コマンド）、`1`（API key、`--fb` の空本文、FB ファイルの書き込み失敗などその他）です。`5` は `status --exit-code` だけが返し、要対応の entry（最新でない・drift・欠落など）があることを表します（[commands.md](commands.md#status)）。`--all-projects` を付けた変更系コマンドは、全スコープを処理し終えてから、失敗したスコープの終了コードのうち最大の値で終わります（[projects.md](projects.md#全スコープへの操作--all-projects)）。
+終了コードは `0`（成功）、`2`（catalog / configuration / index、プロジェクト台帳・イベント記録が読めない・不正、`projects forget` の対象が台帳に無い、`fb resolve` の対象が FB ルートの外・FB ファイルの形でない・リンクを経由する、`fb list --since` の書式誤り、および `--fb` の名前不一致・曖昧・使用法エラー）、`3`（source）、`4`（install: skill・フックの配置と drift・tool install コマンド）、`1`（API key、`--fb` の空本文、FB ファイルの書き込み失敗などその他）です。`5` は `status --exit-code` だけが返し、要対応の entry（最新でない・drift・欠落など）があることを表します（[commands.md](commands.md#status)）。`--all-projects` を付けた変更系コマンドは、全スコープを処理し終えてから、失敗したスコープの終了コードのうち最大の値で終わります（[projects.md](projects.md#全スコープへの操作--all-projects)）。
 
 ## Run logs
 
@@ -37,7 +37,7 @@ logs/
 
 - 入力と出力は別ファイルに分かれ、同じ連番（`0001.log` 同士）と各アイテムの `run` マーカーで紐づきます。通常は `logs/input/` だけを眺めれば十分で、対応する出力が必要なときだけ同じ番号の `logs/output/` を開きます。
 - `search`結果のstdoutはライブ表示しますが、本文snippetを保存しないようrun logでは`[search output redacted]`に置き換えます。
-- `--fb` も実行ログの対象です。`--fb-text` の値は input ログでは `[fb text redacted]` に置き換えます。標準入力で渡した本文は引数に出ません。保存パス（stdout）は通常どおり残します。本文の正本は FB ファイルです。
+- `--fb` も実行ログの対象です。`--fb-text`・`--fb-title`・`--note` の値は input ログでは `[fb text redacted]` に置き換えます。`fb list` の stdout は題名（本文の先頭行）を含むので、output ログでは `[fb list output redacted]` に置き換えます。標準入力で渡した本文は引数に出ません。保存パス（stdout）は通常どおり残します。本文の正本は FB ファイルです。
 - ローテーションはサイズのみで判定し、アイテム（1 回の実行）の途中では切りません。閾値を超える大きなアイテムは 1 件だけそのまま書き切ります。
 - ログの書き込みに失敗してもコマンドの結果や終了コードには影響しません。
 
