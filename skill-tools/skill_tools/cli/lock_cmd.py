@@ -19,7 +19,7 @@ from ..install.lockfile import (
 from ..install.scope import InstallScope
 from ..install.store_links import link_entry_files
 from ..models import ConfigError, SkillToolsError
-from .arguments import _add_scope_arguments, command_key
+from .arguments import _examples, _add_scope_arguments, command_key
 
 
 def _add_lock_command(commands) -> None:
@@ -27,6 +27,14 @@ def _add_lock_command(commands) -> None:
         "lock",
         help="write skill-tools.lock (the skills and hooks this project manages, with versions "
         "and hashes) from the managed manifest",
+        description=(
+            "Write skill-tools.lock from the manifest (`unchanged` when the content is the "
+            "same). With `lockfile: true` in the config it is rewritten after every command "
+            "that changes the manifest (not --dry-run or --global). Check it with `skills "
+            "installed --check-lock`; install from it with `skills sync --locked`. Details: "
+            "docs/lockfile.md."
+        ),
+        epilog=_examples("skill-tools lock", "skill-tools lock --project-dir ../other-project"),
     )
     _add_scope_arguments(parser)
 

@@ -64,6 +64,7 @@ from ..projects.fleet import (
     refuse_global_overrides,
 )
 from .arguments import (
+    _examples,
     _add_runtime_arguments,
     _add_scope_arguments,
     _entry_matches_source,
@@ -89,6 +90,25 @@ def _add_status_command(commands) -> None:
         "status",
         help="show whether managed skills and hooks are up to date, drifted, or gone "
         "(changes nothing)",
+        description=(
+            "List every managed skill and hook with its state, using the checks of `skills "
+            "update` / `hooks update` without applying them. Changes nothing: no journal "
+            "recovery, no lock, no ledger update.\n\n"
+            "States: up-to-date; outdated (`1.0.0 -> 1.1.0`, or `content changed`); drifted "
+            "(files differ from the manifest, a link points elsewhere, or a hook registration "
+            "was edited); missing; not-in-catalog; source-mismatch (`skills update` skips it); "
+            "intact (with --offline, which only checks files against the manifest). A scope "
+            "with an interrupted transaction shows `interrupted`.\n\n"
+            "Output is TSV (kind, id, path, state, detail) with a `summary:` on stderr; "
+            "--all-projects adds a scope column and refuses --config / --source / --repo / "
+            "--github-* (each project reads its own config). Exit 0 whenever the list is "
+            "printed; with --exit-code, 5 when anything needs attention."
+        ),
+        epilog=_examples(
+            "skill-tools status",
+            "skill-tools status --offline",
+            "skill-tools status --all-projects --exit-code",
+        ),
     )
     _add_runtime_arguments(parser)
     _add_scope_arguments(parser, global_option=True, all_projects=True)

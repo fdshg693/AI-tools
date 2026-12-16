@@ -1,6 +1,6 @@
 # リンク方式（`--mode link`）とストア
 
-[README](../README.md) に戻る。`store` サブコマンドの挙動は [commands.md](commands.md#ストア)。
+[README](../README.md) に戻る。`store` サブコマンドの挙動は `skill-tools store --help`（[cli-reference.md](cli-reference.md#skill-tools-store)）。
 
 `skills install` の配置方式は `copy`（既定。プロジェクトにスキルをコピーする）と `link` の 2 つです。`link` では、skill-tools が管理するグローバルな置き場（ストア）にスキルを 1 回だけコピーし、プロジェクトの配置先（`.claude/skills/<name>` など）にはストアを指すリンクを置きます。リンクは Windows では Junction（管理者権限も開発者モードも不要）、それ以外ではディレクトリの symlink です。ストアを更新すると、そこを指す全プロジェクトが最新に追従します。ユーザー全体（`--global`）には入れたくないが多くのプロジェクトで使うスキルを、常に最新のまま配るための方式です。
 

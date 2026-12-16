@@ -17,6 +17,7 @@ from ..repo_tools.load import (
 )
 from ..source import display_skill_path
 from .arguments import (
+    _examples,
     _add_runtime_arguments,
     _load_runtime_config,
     _source_description,
@@ -25,7 +26,12 @@ from .arguments import (
 
 def _add_tools_command(commands) -> None:
     tools = commands.add_parser(
-        "tools", help="list and install the tools registered in repo-tools.yaml"
+        "tools",
+        help="list and install the tools registered in repo-tools.yaml",
+        description=(
+            "CLI tools registered in the source's repo-tools.yaml. Every entry is listed and "
+            "installable; `release` is not consulted."
+        ),
     )
     sub = tools.add_subparsers(dest="tools_command", required=True, metavar="<tools command>")
     _add_list_tools_command(sub)
@@ -39,6 +45,13 @@ def _add_list_tools_command(sub) -> None:
             "list the tools registered in repo-tools.yaml as name, path, install command, "
             "and summary"
         ),
+        description=(
+            "Print `tool name<TAB>path<TAB>install command<TAB>summary`; the resolved source "
+            "goes to stderr. path is absolute for a local source and a blob URL for GitHub. "
+            "summary comes from the entry's `description` locator (empty when unset); a "
+            "broken locator exits 2."
+        ),
+        epilog=_examples("skill-tools tools list", "skill-tools tools list --json"),
     )
     _add_runtime_arguments(parser)
     parser.add_argument("--json", action="store_true", help="write the tools as JSON")
@@ -48,6 +61,14 @@ def _add_install_tools_command(sub) -> None:
     parser = sub.add_parser(
         "install",
         help="run the install command of repo-tools.yaml entries (all tools when none are named)",
+        description=(
+            "Run each selected tool's `install` command in the source root. Needs a local "
+            "source (the commands are repo-relative); a GitHub source is refused. Stops at "
+            "the first command that fails and reports the tool and its exit code (exit 4)."
+        ),
+        epilog=_examples(
+            "skill-tools tools install --dry-run", "skill-tools tools install aim tav"
+        ),
     )
     _add_runtime_arguments(parser)
     parser.add_argument(

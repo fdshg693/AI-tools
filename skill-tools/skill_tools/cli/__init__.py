@@ -23,7 +23,7 @@ from ..models import (
 )
 from ..projects.fleet import exit_code_for
 from ..runlog import SessionLog, timestamp
-from .arguments import command_key
+from .arguments import HelpFormatter, SkillToolsParser, command_key
 from .config_cmd import (
     _add_config_command,
     _command_config_explain,
@@ -77,7 +77,7 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 any command left out is still listed, after the groups."""
 
 
-class _GroupedCommandsHelpFormatter(argparse.HelpFormatter):
+class _GroupedCommandsHelpFormatter(HelpFormatter):
     """List the top-level subcommands under COMMAND_GROUPS headings (display only)."""
 
     def _iter_indented_subactions(self, action: argparse.Action):
@@ -99,7 +99,7 @@ class _GroupedCommandsHelpFormatter(argparse.HelpFormatter):
 
 
 def build_parser(*, prog: str = "skill-tools") -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = SkillToolsParser(
         prog=prog,
         formatter_class=_GroupedCommandsHelpFormatter,
         description=(

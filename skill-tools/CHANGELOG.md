@@ -31,6 +31,7 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
   `hooks ...`・`store ...`・`projects list|scan|prune|forget`・`config ...`・`status`・`lock`・`self-update` は変わらない。
 
 - `skill-tools.lock` のヘッダーのコメントが新しいコマンド名になった。既存の lock ファイルは、次に `lock`（または `lockfile: true` での自動書き直し）が走ったときにヘッダーの 3 行だけ書き換わる。`skills installed --check-lock`・`skills sync --locked` はヘッダーを比べないので、古いヘッダーのままでも通る。
+- `docs/commands.md` を廃止し、コマンドごとの挙動と例を `--help`（各コマンドの説明と `examples:`）に移した。全コマンドの `--help` を 1 枚にした [docs/cli-reference.md](docs/cli-reference.md) は生成物。
 - 実行ログで伏せる値の表記を `[feedback text redacted]`・`[feedback list output redacted]` に改めた（伏せる対象は `feedback add --text/--title`・`feedback resolve --note` と `feedback list` の出力）。
 
 ## 0.17.3 - 2026-12-16

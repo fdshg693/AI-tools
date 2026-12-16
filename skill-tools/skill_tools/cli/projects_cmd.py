@@ -28,6 +28,7 @@ from ..install.store import Store
 from ..models import ConfigError, InstallError
 from ..projects import LedgerEntry, forget_scopes, load_ledger, normalize_root, touch_scopes
 from .arguments import _load_runtime_config
+from .arguments import _examples
 from .report_cmd import _add_report_command, _command_report
 
 DEFAULT_SCAN_DEPTH = 3
@@ -41,20 +42,32 @@ _STATE_DIR_NAME = MANIFEST_RELATIVE_PATH.parent.name
 
 def _add_projects_command(commands) -> None:
     projects = commands.add_parser(
-        "projects", help="show and maintain the ledger of projects skill-tools manages"
+        "projects",
+        help="show and maintain the ledger of projects skill-tools manages",
+        description=(
+            "The ledger (projects.json) records every scope where skill-tools manages skills "
+            "or hooks; --all-projects commands walk it. These commands change only the "
+            "ledger, never the projects. What is recorded and how to turn it off: "
+            "docs/projects.md."
+        ),
     )
     subcommands = projects.add_subparsers(
         dest="projects_command", required=True, metavar="<projects command>"
     )
 
     list_command = subcommands.add_parser(
-        "list", help="list recorded scopes with their skill/hook counts and status"
+        "list",
+        help="list recorded scopes with their skill/hook counts and status",
+        epilog=_examples("skill-tools projects list", "skill-tools projects list --json"),
     )
     list_command.add_argument("--json", action="store_true", help="write scopes as JSON")
 
     scan = subcommands.add_parser(
         "scan",
         help="register projects found under DIR (or linked from the store) in the ledger",
+        epilog=_examples(
+            "skill-tools projects scan ~/src --dry-run", "skill-tools projects scan --from-store"
+        ),
     )
     scan.add_argument("dirs", nargs="*", metavar="DIR", help="directories to search")
     scan.add_argument(
@@ -72,11 +85,19 @@ def _add_projects_command(commands) -> None:
     scan.add_argument("--config", type=Path, help="path to skill-tools.yaml (for store.path)")
 
     prune = subcommands.add_parser(
-        "prune", help="drop scopes whose directory or manifest is gone (ledger only)"
+        "prune",
+        help="drop scopes whose directory or manifest is gone (ledger only)",
+        epilog=_examples("skill-tools projects prune --dry-run"),
     )
     prune.add_argument("--dry-run", action="store_true", help="show scopes without dropping")
 
-    forget = subcommands.add_parser("forget", help="drop one scope from the ledger (ledger only)")
+    forget = subcommands.add_parser(
+        "forget",
+        help="drop one scope from the ledger (ledger only)",
+        epilog=_examples(
+            "skill-tools projects forget ../old-project", "skill-tools projects forget --global"
+        ),
+    )
     target = forget.add_mutually_exclusive_group(required=True)
     target.add_argument("path", nargs="?", help="project root to forget")
     target.add_argument(

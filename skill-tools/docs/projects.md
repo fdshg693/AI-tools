@@ -68,7 +68,7 @@
 
 ## 全スコープへの操作（`--all-projects`）
 
-`skills update` / `skills sync` / `hooks update` / `hooks sync` に `--all-projects` を付けると、台帳の全スコープへ同じコマンドを順に実行します。確認だけなら先に `status --all-projects`（[commands.md](commands.md#status)）を使います。
+`skills update` / `skills sync` / `hooks update` / `hooks sync` に `--all-projects` を付けると、台帳の全スコープへ同じコマンドを順に実行します。確認だけなら先に `status --all-projects`（[cli-reference.md](cli-reference.md#skill-tools-status)）を使います。
 
 - **対象と順序**: 台帳の全スコープを、プロジェクトのパスの辞書順、`--global` を最後に処理します（台帳の登録順ではありません。プロジェクトで止まった問題を先に見せるため）。各スコープの前に `== <ルート> ==`（global は `== ~ (global) ==`）を出し、その下に 1 スコープで実行したときと同じ出力が続きます。並列には実行しません。
 - **飛ばすスコープ**（`(skipped: <理由>)` と出し、失敗には数えません）: ディレクトリが無い（`missing`）・manifest が無い（`no-manifest`）スコープ（片付けは `projects prune`）、ホームやその祖先のプロジェクト（`home`）、`skills sync` で `install_skills` が無い・空のスコープ（中断した操作の journal の復旧もしません）、`hooks sync` で `hooks.install` が空のスコープ、選択子を渡したときにそれを管理していないスコープ。

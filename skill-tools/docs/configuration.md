@@ -160,7 +160,7 @@ lockfile: true
 
 ## sync.update
 
-`sync.update`（真偽値、既定 `false`）を `true` にすると、`skills sync` / `hooks sync` が `--update` を付けたときと同じく、一覧に残っている管理下のスキル・フックの中身の更新まで行います（[commands.md](commands.md#スキル) の `skills sync`、[hooks.md](hooks.md)）。`--no-update` で 1 回だけ打ち消せます。`skills sync --locked` では更新しません。
+`sync.update`（真偽値、既定 `false`）を `true` にすると、`skills sync` / `hooks sync` が `--update` を付けたときと同じく、一覧に残っている管理下のスキル・フックの中身の更新まで行います（[cli-reference.md](cli-reference.md#skill-tools-skills-sync)、[hooks.md](hooks.md)）。`--no-update` で 1 回だけ打ち消せます。`skills sync --locked` では更新しません。
 
 ```yaml
 sync:

@@ -11,18 +11,34 @@ from ..catalog import discover_catalog
 from ..config import create_source
 from ..models import CatalogError
 from ..workflows import Workflow, load_workflows, select_workflow
-from .arguments import _add_runtime_arguments, _load_runtime_config
+from .arguments import _examples, _add_runtime_arguments, _load_runtime_config
 
 
 def _add_workflow_command(commands) -> None:
-    workflows = commands.add_parser("workflows", help="browse purpose-oriented skill workflows")
+    workflows = commands.add_parser(
+        "workflows",
+        help="browse purpose-oriented skill workflows",
+        description=(
+            "Read repo-workflows.yaml of a local source (GitHub sources are not supported) "
+            "and show each workflow's purpose, ordered steps, optional/choice branches, "
+            "handoffs, and the skills, tools, and environment it needs. Skill prerequisites "
+            "(requires_skills) are resolved recursively within the catalog. Nothing is "
+            "installed or run."
+        ),
+    )
     subcommands = workflows.add_subparsers(
         dest="workflows_command", required=True, metavar="<workflows command>"
     )
     list_command = subcommands.add_parser("list", help="list workflows from the local source")
     _add_runtime_arguments(list_command)
     list_command.add_argument("--json", action="store_true", help="write workflows as JSON")
-    show = subcommands.add_parser("show", help="show workflow steps and resolved prerequisites")
+    show = subcommands.add_parser(
+        "show",
+        help="show workflow steps and resolved prerequisites",
+        epilog=_examples(
+            "skill-tools workflows list", "skill-tools workflows show microsoft-official-research"
+        ),
+    )
     _add_runtime_arguments(show)
     show.add_argument("id", help="workflow ID")
     show.add_argument("--json", action="store_true", help="write workflow details as JSON")

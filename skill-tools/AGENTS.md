@@ -8,10 +8,11 @@ README は入口だけで、詳細は `docs/` にある。transaction・journal�
 
 新しいサブコマンドは「名詞グループ + 動詞」の規則に従う（トップレベルの単独動詞はグループをまたぐ操作だけ）。規則の本文はトップレベル `--help` の description（`skill_tools/cli/__init__.py` の `build_parser`）にある。
 
-挙動を変えるときは、該当する docs/ のページも同じ変更で更新する。
+コマンドごとの挙動・例の正本は `--help`（各パーサーの `help`/`description`/`epilog`）。挙動を変えたら同じ変更でそれを直す。[docs/cli-reference.md](docs/cli-reference.md) は全コマンドの `--help` を並べた生成物で、手編集しない（`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作る。版が上がるコミットではアンブレラの pre-commit が作り直す）。
+
+概念の説明は docs/ にあり、挙動を変えるときは該当するページも同じ変更で更新する。
 
 - 設定の層・source・index・targets・`--global` の配置先 → [docs/configuration.md](docs/configuration.md)
-- コマンドごとの挙動 → [docs/commands.md](docs/commands.md)
 - フックの配置先・登録ファイル・runner・`hooks` サブコマンド → [docs/hooks.md](docs/hooks.md)
 - `--mode link` とストア → [docs/link-mode-and-store.md](docs/link-mode-and-store.md)
 - バンドルコピーの除外/包含ポリシー → [docs/bundle-policy.md](docs/bundle-policy.md)

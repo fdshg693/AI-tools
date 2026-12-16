@@ -26,7 +26,7 @@ from ..feedback.versions import (
     installed_tool_version,
 )
 from ..models import ConfigError, SkillToolsError
-from .arguments import _add_runtime_arguments, _load_runtime_config
+from .arguments import _examples, _add_runtime_arguments, _load_runtime_config
 
 KINDS = ("skill", "tool", "workflow")
 _COLUMNS = ("created", "kind", "target", "version", "current", "status", "title", "path")
@@ -49,6 +49,23 @@ def _add_feedback_command(commands) -> None:
     add = sub.add_parser(
         "add",
         help="save feedback on a skill, tool, or workflow (the body from --text or stdin)",
+        description=(
+            "Save one feedback file and print its absolute path. NAME is a skill name or "
+            "canonical ID, a repo-tools.yaml key or path, or a repo-workflows.yaml id; "
+            "without --kind all three catalogs are searched, and no match or several matches "
+            "exit 2 (listing the candidates). The body comes from --text or stdin; an empty "
+            "body exits 1. No API key is needed.\n\n"
+            "The file is <feedback root>/skills|tools|workflows/<name>/<UTC time>-fb.md, never "
+            "overwriting an existing one, with YAML frontmatter: id, status (open), kind, "
+            "target, version (the source's version), installed_version (what is installed "
+            "here, or null), cli_version, created, title (--title, else the body's first "
+            "line). `config show` prints the feedback root."
+        ),
+        epilog=_examples(
+            'skill-tools feedback add alpha --text "results were not in the expected order"',
+            'skill-tools feedback add tools/llm/aim --kind tool --text "install is unclear"',
+            "skill-tools feedback add sample-flow --kind workflow < feedback.txt",
+        ),
     )
     add.add_argument("name", help="skill name, tool name, or workflow id")
     add.add_argument(
@@ -65,7 +82,22 @@ def _add_feedback_command(commands) -> None:
     )
     _add_runtime_arguments(add, index_path=False)
 
-    listing = sub.add_parser("list", help="list feedback, open items newest first")
+    listing = sub.add_parser(
+        "list",
+        help="list feedback, open items newest first",
+        description=(
+            "Columns: created, kind, target, version (recorded), current (the source's version "
+            "now, marked ` *` when it differs), status (`resolved:<resolution>` when handled), "
+            "title, path. NAME matches the folder name or the target. When the source cannot "
+            "be read, current is left empty with a warning. Files from before 0.16.0 (no "
+            "frontmatter) are read too."
+        ),
+        epilog=_examples(
+            "skill-tools feedback list",
+            "skill-tools feedback list alpha --all",
+            "skill-tools feedback list --kind tool --since 2026-12-01 --json",
+        ),
+    )
     listing.add_argument("name", nargs="?", help="only this target (folder name or target id)")
     listing.add_argument("--kind", choices=KINDS, default=None, help="only this kind of target")
     listing.add_argument("--since", metavar="YYYY-MM-DD", help="only feedback from this UTC day on")
@@ -73,7 +105,20 @@ def _add_feedback_command(commands) -> None:
     listing.add_argument("--json", action="store_true", help="write the list as JSON")
     _add_runtime_arguments(listing, index_path=False)
 
-    resolve = sub.add_parser("resolve", help="mark feedback files as resolved")
+    resolve = sub.add_parser(
+        "resolve",
+        help="mark feedback files as resolved",
+        description=(
+            "Write status: resolved, resolution, fixed_in, note, and resolved_at into each "
+            "file's frontmatter; the body is not changed. --as fixed needs --fixed-in. Paths "
+            "outside the feedback root, not shaped like a feedback file, or through a link "
+            "are refused with exit 2 before anything is written. Prints each resolved path."
+        ),
+        epilog=_examples(
+            'skill-tools feedback resolve <path>... --as fixed --fixed-in 0.16.0 --note "..."',
+            'skill-tools feedback resolve <path> --as wontfix --note "works as designed"',
+        ),
+    )
     resolve.add_argument("paths", nargs="+", metavar="path", help="feedback files to resolve")
     resolve.add_argument("--as", dest="resolution", choices=RESOLUTIONS, required=True)
     resolve.add_argument(

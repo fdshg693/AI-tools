@@ -1,6 +1,6 @@
 # インデックスと検索
 
-[README](../README.md) に戻る。`index build` / `index search` の基本の挙動は [commands.md](commands.md#検索)。
+[README](../README.md) に戻る。`index build` / `index search` の基本の挙動は `skill-tools index --help`（[cli-reference.md](cli-reference.md#skill-tools-index)）。
 
 ## 鮮度ゲートと埋め込みの再利用
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import textwrap
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,70 @@ from typing import Any
 from ..config import apply_cli_overrides, load_config, source_identity
 from ..install.scope import InstallScope
 from ..source import GitHubSource
+
+
+class HelpFormatter(argparse.HelpFormatter):
+    """Wrap ``description`` / ``epilog`` paragraphs but keep their layout.
+
+    Paragraphs are separated by a blank line. In a paragraph, a line starting with
+    ``- `` begins a bullet (wrapped with a hanging indent), a line starting with a
+    space is kept verbatim (example command lines), and any other line continues the
+    previous text or bullet.
+    """
+
+    def _split_lines(self, text: str, width: int) -> list[str]:
+        """Argument help: never break inside names like ai-tools.yaml or --dry-run."""
+
+        return textwrap.wrap(
+            " ".join(text.split()), width, break_long_words=False, break_on_hyphens=False
+        )
+
+    def _fill_text(self, text: str, width: int, indent: str) -> str:
+        paragraphs = []
+        for paragraph in textwrap.dedent(text).strip("\n").split("\n\n"):
+            items: list[list[str]] = []
+            for line in paragraph.splitlines():
+                if line.startswith(" "):
+                    items.append(["raw", line])
+                elif line.startswith("- "):
+                    items.append(["bullet", line])
+                elif items and items[-1][0] != "raw":
+                    items[-1][1] += " " + line.strip()
+                else:
+                    items.append(["text", line.strip()])
+            lines: list[str] = []
+            for kind, body in items:
+                if kind == "raw":
+                    lines.append(indent + body)
+                    continue
+                lines.extend(
+                    textwrap.wrap(
+                        body,
+                        width,
+                        initial_indent=indent,
+                        subsequent_indent=indent + ("  " if kind == "bullet" else ""),
+                        break_long_words=False,
+                        break_on_hyphens=False,
+                    )
+                )
+            paragraphs.append("\n".join(lines))
+        return "\n\n".join(paragraphs)
+
+
+class SkillToolsParser(argparse.ArgumentParser):
+    """ArgumentParser whose help keeps the layout of descriptions and examples.
+
+    Subparsers are created with the parent's class, so every subcommand uses it too.
+    """
+
+    def __init__(self, *args: Any, formatter_class=HelpFormatter, **kwargs: Any) -> None:
+        super().__init__(*args, formatter_class=formatter_class, **kwargs)
+
+
+def _examples(*commands: str) -> str:
+    """An ``epilog`` listing example command lines, kept verbatim by HelpFormatter."""
+
+    return "examples:\n" + "\n".join(f"  {command}" for command in commands)
 
 
 def _add_runtime_arguments(parser: argparse.ArgumentParser, *, index_path: bool = True) -> None:
@@ -53,7 +118,8 @@ def _add_scope_arguments(
         type=Path,
         help=(
             "project root to install into and manage (default: the current directory); "
-            "its skill-tools.yaml is used instead of the current directory's"
+            "an existing directory, relative to the current directory; its skill-tools.yaml "
+            "is used instead of the current directory's"
         ),
     )
     if global_option:

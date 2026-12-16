@@ -28,7 +28,7 @@ clone なしで GitHub `main` から導入・更新する場合:
 uv tool install --force "git+https://github.com/fdshg693/AI-tools.git#subdirectory=skill-tools"
 ```
 
-`uv tool install` 済みの CLI は `skill-tools self-update` で最新の GitHub 版へ更新できます（[`self-update`](docs/commands.md#self-update) 参照）。版ごとに何が変わったかは [CHANGELOG.md](CHANGELOG.md) にあります。
+`uv tool install` 済みの CLI は `skill-tools self-update` で最新の GitHub 版へ更新できます（[`skill-tools self-update --help`](docs/cli-reference.md#skill-tools-self-update) 参照）。版ごとに何が変わったかは [CHANGELOG.md](CHANGELOG.md) にあります。
 
 インストール後、グローバル設定ファイルを作成します。設定ファイルには埋め込み既定値が明記されるため、以後はこのファイルだけを編集すれば全プロジェクトの既定動作を変更できます。
 
@@ -53,41 +53,30 @@ index:
 
 設定例は [skill-tools.yaml.example](skill-tools.yaml.example) を参照してください。
 
-## よく使うコマンド
+## コマンド
 
-コマンドは `skill-tools <グループ> <動詞>` の形です（例外はグループをまたぐ `status`・`lock`・`self-update` だけ）。`skill-tools --help` では「install & manage」「browse the source」「state & setup」「feedback」のまとまりで表示されます。全例とコマンドごとの詳細な挙動は [docs/commands.md](docs/commands.md)。
+コマンドは `skill-tools <グループ> <動詞>` の形です（例外はグループをまたぐ `status`・`lock`・`self-update` だけ）。コマンドごとの挙動と例は `skill-tools <グループ> [<動詞>] --help` が正本で、全コマンド分を 1 枚にしたものが [docs/cli-reference.md](docs/cli-reference.md)（生成物）です。
+
+| グループ      | 動詞                                                          | 対象                                                 |
+| ------------- | ------------------------------------------------------------- | ---------------------------------------------------- |
+| `skills`      | `list` `install` `installed` `update` `sync` `remove` `adopt` | `ai-tools.yaml` に登録されたスキル                   |
+| `hooks`       | `list` `install` `installed` `update` `sync` `remove`         | `repo-hooks.yaml` のエージェントフック               |
+| `lock`        | （単独）                                                      | `skill-tools.lock` の書き出し                        |
+| `store`       | `list` `update` `gc`                                          | `--mode link` の共有ストア                           |
+| `tools`       | `list` `install`                                              | `repo-tools.yaml` のツール                           |
+| `workflows`   | `list` `show`                                                 | `repo-workflows.yaml` のワークフロー                 |
+| `index`       | `build` `search`                                              | CLI 専用のスキル検索インデックス                     |
+| `status`      | （単独）                                                      | 管理下のスキル・フックが最新か                       |
+| `projects`    | `list` `scan` `prune` `forget` `report`                       | 管理しているプロジェクトの台帳とインストール数の集計 |
+| `config`      | `show` `explain` `init`                                       | 解決済みの設定                                       |
+| `self-update` | （単独）                                                      | skill-tools 自身の更新                               |
+| `feedback`    | `add` `list` `resolve`                                        | スキル・ツール・ワークフローへのフィードバック       |
 
 ```powershell
-skill-tools config show
-skill-tools config explain alpha
-skill-tools skills list
 skill-tools skills install alpha
-skill-tools skills install self
-skill-tools skills installed
-skill-tools skills update --dry-run
-skill-tools skills remove alpha --dry-run
 skill-tools skills sync --dry-run
-skill-tools skills installed --unmanaged
-skill-tools skills adopt --all --dry-run
-skill-tools skills sync --update
-skill-tools lock
-skill-tools skills sync --locked
-skill-tools skills install --global alpha
-skill-tools skills install --mode link alpha
-skill-tools hooks list
-skill-tools hooks install --agent claude nested_agents_md
-skill-tools tools list
-skill-tools tools install aim tav
-skill-tools index build
-skill-tools index search --query "ローカルでベクトル検索したい"
-skill-tools feedback add alpha --text "検索結果の並びが期待と違った"
-skill-tools feedback list alpha
-skill-tools feedback resolve <path> --as fixed --fixed-in 0.16.0
 skill-tools status
-skill-tools skills update --all-projects --dry-run
-skill-tools projects list
-skill-tools projects report
-skill-tools self-update
+skill-tools skills sync --help
 ```
 
 通常利用では `--source` を毎回付けず、`skill-tools.yaml` に source を書いてください。`--source` / `--repo` / `--github-*` / `--index-path` は CI と移行用の override です。
@@ -96,7 +85,7 @@ skill-tools self-update
 
 - [CHANGELOG.md](CHANGELOG.md) — 版ごとの利用者向けの変更（0.8.4 以降）
 - [docs/configuration.md](docs/configuration.md) — 設定の層・source・index・targets・`--global` の配置先・`install_skills`・fb・`repo-tools.yaml` の `description` locator
-- [docs/commands.md](docs/commands.md) — コマンドごとの詳細な挙動（スキル・ストア・workflow・ツール・検索・状態（`status`）・設定・`projects`・`feedback add` / `feedback list` / `feedback resolve`）
+- [docs/cli-reference.md](docs/cli-reference.md) — 全コマンドの `--help` を 1 枚にした生成物（手編集しない。正本は `--help`）
 - [docs/hooks.md](docs/hooks.md) — フックの配置先・登録ファイル・runner と `hooks` サブコマンド
 - [docs/link-mode-and-store.md](docs/link-mode-and-store.md) — `--mode link` とストア
 - [docs/bundle-policy.md](docs/bundle-policy.md) — バンドルコピーの除外/包含ポリシー
