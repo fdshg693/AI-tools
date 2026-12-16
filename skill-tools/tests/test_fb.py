@@ -228,7 +228,7 @@ def test_fb_root_priority_is_env_then_config_then_default(
     (source / "repo-workflows.yaml").write_text(WORKFLOW, encoding="utf-8")
     _freeze_now(monkeypatch)
     default_root = tmp_path / "default-fb"
-    monkeypatch.setattr("skill_tools.config.default_fb_path", lambda: default_root)
+    monkeypatch.setattr("skill_tools.config.defaults.default_fb_path", lambda: default_root)
 
     config = tmp_path / "cfg.yaml"
     write_config(config, source, tmp_path / "index.json")

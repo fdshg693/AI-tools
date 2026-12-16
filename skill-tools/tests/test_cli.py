@@ -539,7 +539,7 @@ SELF_SKILL_DEFAULT = "tools/_plugin/my-tools/skills/skill-tools-cli/SKILL.md"
 
 
 def test_embedded_default_self_skill_is_the_companion_skill() -> None:
-    from skill_tools.config import _embedded_default_data
+    from skill_tools.config.defaults import _embedded_default_data
 
     assert _embedded_default_data()["self_skill"] == SELF_SKILL_DEFAULT
 
