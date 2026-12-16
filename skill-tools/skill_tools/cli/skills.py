@@ -12,17 +12,10 @@ from pathlib import Path
 
 from ..catalog import discover_catalog, select_records
 from ..config import INSTALL_MODES, create_source
-from ..install.installer import (
-    InstallPlan,
-    _project_install_lock,
-    build_plan,
-    resolve_install_target,
-    execute_install,
-    execute_remove,
-    load_project_manifest,
-    record_entry_versions,
-    recover_transaction,
-)
+from ..install.installer import execute_install, execute_remove, record_entry_versions
+from ..install.plan import build_plan, InstallPlan, resolve_install_target
+from ..install.state import load_project_manifest, _project_install_lock
+from ..install.transaction import recover_transaction
 from ..install.manifest import (
     bundle_file_hashes,
     install_path_of,

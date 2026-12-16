@@ -11,7 +11,7 @@ import pytest
 import skill_tools.cli as cli
 from skill_tools.cli import main
 from skill_tools.config import user_config_path
-from skill_tools.install.installer import manifest_path
+from skill_tools.install.state import manifest_path
 from skill_tools.projects.fleet import SourceCache
 
 ALPHA_ID = "plugins/one/skills/alpha/SKILL.md"

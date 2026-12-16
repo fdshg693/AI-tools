@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from ..catalog import discover_catalog
-from ..install.installer import load_project_manifest
+from ..install.state import load_project_manifest
 from ..install.manifest import MANIFEST_RELATIVE_PATH, link_install_path, link_store_root
 from ..install.scope import InstallScope
 from ..locations import project_root

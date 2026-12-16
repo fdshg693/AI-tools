@@ -8,8 +8,11 @@ import pytest
 
 from skill_tools.catalog import discover_bundles
 from skill_tools.config import IndexConfig, SkillToolsConfig, SourceConfig, load_config
-from skill_tools.install.installer import build_plan, execute_install, resolve_install_target
-from skill_tools.install.installer import execute_remove, load_project_manifest, recover_transaction
+from skill_tools.install.installer import execute_install
+from skill_tools.install.plan import build_plan, resolve_install_target
+from skill_tools.install.installer import execute_remove
+from skill_tools.install.state import load_project_manifest
+from skill_tools.install.transaction import recover_transaction
 from skill_tools.models import ConfigError, InstallError, SkillBundle, SourceError
 from skill_tools.source import LocalSource
 
@@ -294,7 +297,8 @@ def test_successful_install_records_each_target_in_manifest(tmp_path: Path, make
 
 
 def test_interrupted_transaction_is_rolled_back_on_recovery(tmp_path: Path) -> None:
-    from skill_tools.install.installer import _journal_path, _write_journal
+    from skill_tools.install.state import _journal_path
+    from skill_tools.install.transaction import _write_journal
 
     project = tmp_path / "project"
     target = project / ".claude" / "skills" / "alpha"

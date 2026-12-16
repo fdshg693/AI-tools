@@ -3,15 +3,21 @@
 from __future__ import annotations
 
 _EXPORTS = {
-    "installer": (
-        "JOURNAL_SCHEMA_VERSIONS",
-        "InstallPlan",
+    "state": (
         "manifest_path",
         "load_project_manifest",
+    ),
+    "transaction": (
+        "JOURNAL_SCHEMA_VERSIONS",
         "recover_transaction",
+        "execute_file_transaction",
+    ),
+    "plan": (
+        "InstallPlan",
         "resolve_install_target",
         "build_plan",
-        "execute_file_transaction",
+    ),
+    "installer": (
         "execute_install",
         "execute_remove",
     ),

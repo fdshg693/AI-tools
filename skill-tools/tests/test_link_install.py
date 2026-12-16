@@ -23,13 +23,11 @@ from skill_tools.fs_links import (
     remove_link,
     same_path,
 )
-from skill_tools.install import installer
-from skill_tools.install.installer import (
-    build_plan,
-    execute_install,
-    load_project_manifest,
-    recover_transaction,
-)
+from skill_tools.install import installer, link_install
+from skill_tools.install.installer import execute_install
+from skill_tools.install.plan import build_plan
+from skill_tools.install.state import load_project_manifest
+from skill_tools.install.transaction import recover_transaction
 from skill_tools.install.store import Store, install_links
 from skill_tools.models import ConfigError, InstallError
 from skill_tools.source import LocalSource
@@ -192,7 +190,7 @@ def test_failed_link_install_rolls_back_the_link_and_the_referrer(env, monkeypat
         raise InstallError("disk full")
 
     # Fail inside the project transaction only (the store also writes manifests).
-    monkeypatch.setattr(installer, "make_link_entry", broken_write)
+    monkeypatch.setattr(link_install, "make_link_entry", broken_write)
     with pytest.raises(InstallError, match="disk full"):
         _link(env, project, "alpha", overwrite=True)
     monkeypatch.undo()
@@ -212,7 +210,7 @@ def test_failed_overwrite_of_a_link_restores_its_referrer(env, monkeypatch) -> N
         raise InstallError("disk full")
 
     # Fail inside the project transaction only (the store also writes manifests).
-    monkeypatch.setattr(installer, "make_link_entry", broken_write)
+    monkeypatch.setattr(link_install, "make_link_entry", broken_write)
     with pytest.raises(InstallError, match="disk full"):
         _link(env, project, "alpha", overwrite=True)
     monkeypatch.undo()

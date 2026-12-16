@@ -39,7 +39,7 @@ from ..fs_links import is_link_like, link_target, same_path
 from ..hooks.catalog import load_hook_catalog
 from ..hooks.install import HookTarget, expected_hook_entry
 from ..hooks.registrars import RegistrationDocument
-from ..install.installer import _journal_path, load_project_manifest
+from ..install.state import _journal_path, load_project_manifest
 from ..install.manifest import (
     MANIFEST_RELATIVE_PATH,
     bundle_file_hashes,

@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import create_source, source_identity
-from ..install.installer import manifest_path
+from ..install.state import manifest_path
 from ..install.scope import InstallScope, is_home_or_ancestor
 from ..models import (
     CatalogError,

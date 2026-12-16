@@ -10,7 +10,8 @@ import pytest
 from skill_tools.catalog import discover_catalog
 from skill_tools.cli import main
 from skill_tools.config import load_config
-from skill_tools.install.installer import build_plan, load_project_manifest, manifest_path
+from skill_tools.install.plan import build_plan
+from skill_tools.install.state import load_project_manifest, manifest_path
 from skill_tools.install.store import Store, install_links
 from skill_tools.catalog import discover_bundles
 from skill_tools.source import LocalSource

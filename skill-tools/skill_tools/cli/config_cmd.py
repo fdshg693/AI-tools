@@ -19,7 +19,7 @@ from ..config import (
 from ..index.build import read_index
 from ..install.scope import InstallScope
 from ..locations import package_dir, pyproject_path, readme_path
-from ..install.installer import load_project_manifest
+from ..install.state import load_project_manifest
 from ..models import ConfigError, IndexError, InstallError
 from .arguments import (
     _add_runtime_arguments,

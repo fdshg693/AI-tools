@@ -31,12 +31,8 @@ from .registrars import (
     supports_global,
 )
 from .catalog import AGENTS
-from ..install.installer import (
-    _project_install_lock,
-    execute_file_transaction,
-    load_project_manifest,
-    recover_transaction,
-)
+from ..install.state import load_project_manifest, _project_install_lock
+from ..install.transaction import execute_file_transaction, recover_transaction
 from ..install.manifest import hook_file_paths, normalized_source
 from ..models import CatalogError, ConfigError, HookAgent, HookRecord, InstallError
 from ..source import LocalSource

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from skill_tools.cli import main
-from skill_tools.install.installer import manifest_path
+from skill_tools.install.state import manifest_path
 from skill_tools.install.policy import BundlePolicy
 from skill_tools.install.unmanaged import (
     IDENTICAL,

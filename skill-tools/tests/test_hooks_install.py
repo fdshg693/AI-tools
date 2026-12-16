@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from skill_tools.install import installer
+from skill_tools.install import transaction
 from skill_tools.cli import main
 from skill_tools.hooks.registrars import _python_command
 from skill_tools.models import InstallError
@@ -342,7 +342,7 @@ def test_failed_commit_restores_every_file(env, monkeypatch, capsys) -> None:
     def fail(*_args, **_kwargs):
         raise InstallError("simulated manifest failure")
 
-    monkeypatch.setattr(installer, "write_manifest", fail)
+    monkeypatch.setattr(transaction, "write_manifest", fail)
     assert _run(project, config, "install", "--agent", "claude,kilo", "nested_rules") == 4
 
     assert "simulated manifest failure" in capsys.readouterr().err
@@ -388,7 +388,7 @@ def test_interrupted_file_transaction_is_rolled_back(tmp_path: Path) -> None:
         json.dumps(journal), encoding="utf-8"
     )
 
-    installer.recover_transaction(project)
+    transaction.recover_transaction(project)
 
     assert (project / "keep.json").read_text(encoding="utf-8") == "old"
     assert not (project / "created.py").exists()

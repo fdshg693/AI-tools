@@ -19,11 +19,8 @@ from ..hooks.install import (
     select_install_targets,
     select_managed_hooks,
 )
-from ..install.installer import (
-    _project_install_lock,
-    load_project_manifest,
-    recover_transaction,
-)
+from ..install.state import load_project_manifest, _project_install_lock
+from ..install.transaction import recover_transaction
 from ..models import EmptyInstallListError, InstallError
 from ..install.scope import InstallScope, ensure_outside_store, ensure_project_root_allowed
 from ..projects.fleet import SourceCache

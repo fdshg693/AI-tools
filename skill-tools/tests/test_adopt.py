@@ -10,7 +10,7 @@ import pytest
 
 from skill_tools.cli import main
 from skill_tools.config import events_path
-from skill_tools.install.installer import load_project_manifest, manifest_path
+from skill_tools.install.state import load_project_manifest, manifest_path
 from skill_tools.install.scope import InstallScope
 from skill_tools.install.unmanaged import (
     AdoptPlan,

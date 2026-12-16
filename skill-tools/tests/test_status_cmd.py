@@ -10,7 +10,7 @@ import pytest
 
 from skill_tools.cli import main
 from skill_tools.config import user_config_path
-from skill_tools.install.installer import manifest_path
+from skill_tools.install.state import manifest_path
 
 ALPHA_ID = "plugins/one/skills/alpha/SKILL.md"
 BETA_ID = "plugins/two/beta/SKILL.md"

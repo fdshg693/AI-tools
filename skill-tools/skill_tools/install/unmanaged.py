@@ -36,13 +36,9 @@ import yaml
 from ..catalog import _FRONTMATTER
 from ..fs_links import is_link_like, link_target
 from ..models import ConfigError, InstallError, SkillRecord
-from .installer import (
-    _project_install_lock,
-    load_project_manifest,
-    manifest_path,
-    recover_transaction,
-    resolve_install_target,
-)
+from .plan import resolve_install_target
+from .state import load_project_manifest, manifest_path, _project_install_lock
+from .transaction import recover_transaction
 from .manifest import make_entry, write_manifest
 from .policy import DEFAULT_EXCLUDED_DIRECTORIES, BundlePolicy
 

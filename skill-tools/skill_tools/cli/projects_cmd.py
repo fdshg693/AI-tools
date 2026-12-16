@@ -18,7 +18,7 @@ from pathlib import Path
 
 from ..config import global_state_dir, projects_recording_enabled
 from ..fs_links import is_link_like
-from ..install.installer import load_project_manifest, manifest_path
+from ..install.state import load_project_manifest, manifest_path
 from ..install.manifest import MANIFEST_RELATIVE_PATH
 from ..install.policy import DEFAULT_EXCLUDED_DIRECTORIES
 from ..install.scope import is_home_or_ancestor

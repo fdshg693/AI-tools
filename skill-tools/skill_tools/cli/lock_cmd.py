@@ -7,7 +7,8 @@ import sys
 from pathlib import Path
 
 from ..config import load_config
-from ..install.installer import _project_install_lock, load_project_manifest, recover_transaction
+from ..install.state import load_project_manifest, _project_install_lock
+from ..install.transaction import recover_transaction
 from ..install.lockfile import (
     build_lockfile,
     compare_lockfiles,
