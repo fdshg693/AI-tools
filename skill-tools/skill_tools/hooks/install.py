@@ -33,7 +33,8 @@ from .registrars import (
 from .catalog import AGENTS
 from ..install.state import load_project_manifest, _project_install_lock
 from ..install.transaction import execute_file_transaction, recover_transaction
-from ..install.manifest import hook_file_paths, normalized_source
+from ..install.manifest import hook_file_paths
+from ..install.manifest_entries import normalized_source
 from ..models import CatalogError, ConfigError, HookAgent, HookRecord, InstallError
 from ..source import LocalSource
 from ..fs_links import is_link_like

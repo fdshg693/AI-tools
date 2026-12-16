@@ -39,7 +39,8 @@ from ..models import ConfigError, InstallError, SkillRecord
 from .plan import resolve_install_target
 from .state import load_project_manifest, manifest_path, _project_install_lock
 from .transaction import recover_transaction
-from .manifest import make_entry, write_manifest
+from .manifest import write_manifest
+from .manifest_entries import make_entry
 from .policy import DEFAULT_EXCLUDED_DIRECTORIES, BundlePolicy
 
 DEFAULT_SKILL_DESTINATION = ".claude/skills"

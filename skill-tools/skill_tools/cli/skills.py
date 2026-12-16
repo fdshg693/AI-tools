@@ -16,8 +16,8 @@ from ..install.installer import execute_install, execute_remove, record_entry_ve
 from ..install.plan import build_plan, InstallPlan, resolve_install_target
 from ..install.state import load_project_manifest, _project_install_lock
 from ..install.transaction import recover_transaction
-from ..install.manifest import (
-    bundle_file_hashes,
+from ..install.manifest_entries import bundle_file_hashes
+from ..install.manifest_verify import (
     install_path_of,
     installation_missing,
     link_store_root,

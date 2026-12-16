@@ -11,9 +11,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ..models import InstallError, SkillBundle
-from .manifest import (
-    _safe_relative,
-)
+from .manifest import _safe_relative
 
 REFERRERS_FILE = "referrers.json"
 REFERRERS_SCHEMA_VERSION = 1

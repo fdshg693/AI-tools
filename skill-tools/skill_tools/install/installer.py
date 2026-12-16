@@ -7,15 +7,9 @@ import uuid
 from collections.abc import Collection
 from pathlib import Path, PurePosixPath
 
-from .manifest import (
-    installation_missing,
-    make_entry,
-    validate_manifest,
-    verify_entry,
-    verify_managed_entry,
-    with_version,
-    write_manifest,
-)
+from .manifest import validate_manifest, with_version, write_manifest
+from .manifest_entries import make_entry
+from .manifest_verify import installation_missing, verify_entry, verify_managed_entry
 from .plan import InstallPlan, _validate_plan_target
 from .state import (
     _journal_path,

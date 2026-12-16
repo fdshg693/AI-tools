@@ -26,7 +26,7 @@ from typing import Any
 import yaml
 
 from ..models import InstallError, SkillBundle
-from .manifest import bundle_file_hashes
+from .manifest_entries import bundle_file_hashes
 
 LOCKFILE_NAME = "skill-tools.lock"
 LOCKFILE_SCHEMA_VERSION = 1

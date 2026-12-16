@@ -40,11 +40,10 @@ from ..hooks.catalog import load_hook_catalog
 from ..hooks.install import HookTarget, expected_hook_entry
 from ..hooks.registrars import RegistrationDocument
 from ..install.state import _journal_path, load_project_manifest
-from ..install.manifest import (
-    MANIFEST_RELATIVE_PATH,
-    bundle_file_hashes,
+from ..install.manifest import MANIFEST_RELATIVE_PATH, hook_file_paths
+from ..install.manifest_entries import bundle_file_hashes
+from ..install.manifest_verify import (
     copy_entry_drift,
-    hook_file_paths,
     link_install_path,
     link_store_root,
     resolve_install_path,

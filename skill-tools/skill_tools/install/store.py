@@ -37,11 +37,9 @@ from .installer import execute_install_locked, execute_remove_locked, record_ent
 from .plan import InstallPlan
 from .state import load_project_manifest, _project_install_lock
 from .transaction import recover_transaction
-from .manifest import (
-    MANIFEST_RELATIVE_PATH,
-    bundle_file_hashes,
-    verify_entry,
-)
+from .manifest import MANIFEST_RELATIVE_PATH
+from .manifest_entries import bundle_file_hashes
+from .manifest_verify import verify_entry
 from .store_keys import (
     GC_GRACE_SECONDS,
     GcResult,

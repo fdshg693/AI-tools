@@ -29,16 +29,20 @@ _EXPORTS = {
         "hook_file_paths",
         "validate_manifest",
         "load_manifest",
+        "write_manifest",
+    ),
+    "manifest_entries": (
         "normalized_source",
         "make_entry",
         "make_link_entry",
+    ),
+    "manifest_verify": (
         "link_install_path",
         "link_store_root",
         "verify_link_entry",
         "verify_managed_entry",
         "resolve_install_path",
         "verify_entry",
-        "write_manifest",
     ),
     "scope": (
         "InstallScope",

@@ -204,7 +204,7 @@ def test_same_skill_and_target_already_managed_is_refused(env, capsys) -> None:
     _copy_alpha(source, project / ".a" / "other")
     from skill_tools.catalog import discover_catalog
     from skill_tools.config import create_source, load_config
-    from skill_tools.install.manifest import bundle_file_hashes
+    from skill_tools.install.manifest_entries import bundle_file_hashes
     from skill_tools.install.policy import load_bundle_policy
 
     loaded = load_config(config_path=config, cwd=project)

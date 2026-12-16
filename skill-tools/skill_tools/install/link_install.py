@@ -6,7 +6,8 @@ import os
 import uuid
 from pathlib import Path
 
-from .manifest import make_link_entry, validate_manifest, write_manifest
+from .manifest import validate_manifest, write_manifest
+from .manifest_entries import make_link_entry
 from .plan import InstallPlan, _validate_plan_target
 from .state import (
     _journal_path,

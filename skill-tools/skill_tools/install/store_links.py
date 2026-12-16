@@ -13,11 +13,8 @@ from .link_install import execute_link_install
 from .plan import InstallPlan
 from .state import load_project_manifest, _project_install_lock
 from .transaction import recover_transaction
-from .manifest import (
-    MANIFEST_RELATIVE_PATH,
-    link_install_path,
-    link_store_root,
-)
+from .manifest import MANIFEST_RELATIVE_PATH
+from .manifest_verify import link_install_path, link_store_root
 from .store import Store
 from .store_keys import Referrer, entry_relative_path
 
