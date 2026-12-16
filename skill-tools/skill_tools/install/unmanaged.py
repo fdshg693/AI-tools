@@ -14,10 +14,10 @@ other link is the user's own layout and is skipped.
 Matching narrows the catalog by the SKILL.md ``name`` and decides by the
 bundle hashes: the directory is hashed with the same bundle-relative paths and
 the same bundle policy as a manifest record, so ``identical`` means the files
-``adopt`` would record are exactly the ones on disk. Plugin-provided skills
+``skills adopt`` would record are exactly the ones on disk. Plugin-provided skills
 (``~/.claude/plugins/`` etc.) are outside every destination and never seen.
 
-Finding and matching write nothing. ``execute_adopt`` (``skill-tools adopt``)
+Finding and matching write nothing. ``execute_adopt`` (``skill-tools skills adopt``)
 is the one writer: under the project lock it hashes each directory again and
 records it as a ``copy`` manifest entry in place, without moving any file.
 """
@@ -333,7 +333,7 @@ def classify(
 # -- adopt --------------------------------------------------------------------
 
 DEFAULT_TARGET = "default"
-"""``adopt --target default``: record the entry without a target (the default destination)."""
+"""``skills adopt --target default``: record the entry without a target (the default destination)."""
 
 
 @dataclass(frozen=True)
@@ -445,7 +445,7 @@ def execute_adopt(
             if links or local != dict(plan.expected):
                 raise InstallError(
                     f"{found.install_path} changed since it was checked; "
-                    "run `installed-skills --unmanaged` again"
+                    "run `skills installed --unmanaged` again"
                 )
             entry = make_entry(
                 canonical_id=plan.record.canonical_id,

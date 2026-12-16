@@ -34,7 +34,7 @@ def store_config(tmp_path: Path) -> Path:
 
 def test_list_reports_counts_and_status(tmp_path: Path, env, capsys) -> None:
     _, project, config = env
-    assert main(["install-skills", "--config", str(config), "alpha"], cwd=project) == 0
+    assert main(["skills", "install", "--config", str(config), "alpha"], cwd=project) == 0
     gone = tmp_path / "gone"
     gone.mkdir()
     touch_scope(gone)
@@ -155,7 +155,7 @@ def test_scan_from_store_reads_referrers(tmp_path: Path, env, write_config, caps
     with config.open("a", encoding="utf-8") as stream:
         stream.write(f"store:\n  path: {(tmp_path / 'store').as_posix()}\n")
     assert (
-        main(["install-skills", "--config", str(config), "--mode", "link", "alpha"], cwd=project)
+        main(["skills", "install", "--config", str(config), "--mode", "link", "alpha"], cwd=project)
         == 0
     )
     assert main(["projects", "forget", str(project)], cwd=tmp_path) == 0

@@ -1,4 +1,4 @@
-"""`report`: install counts per skill (or hook) on this machine.
+"""`projects report`: install counts per skill (or hook) on this machine.
 
 How many scopes manage each ID now, how many hold an unmanaged copy of it, and
 how often it was installed / removed / updated, from the projects ledger, the
@@ -31,11 +31,11 @@ from ..projects.report import (
     unmanaged_ids,
 )
 from .arguments import _add_runtime_arguments, _load_runtime_config, _source_description
-from .skills import _UnmanagedScanner
+from .skills_adopt import _UnmanagedScanner
 
 
-def _add_report_command(commands) -> None:
-    parser = commands.add_parser(
+def _add_report_command(subcommands) -> None:
+    parser = subcommands.add_parser(
         "report",
         help="count installs per skill (or hook) on this machine: a rough popularity indicator",
         description=(

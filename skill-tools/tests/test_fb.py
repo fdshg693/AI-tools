@@ -69,7 +69,7 @@ def test_skill_name_saves_body_after_frontmatter(
     body = "  leading\nstill here\n"
 
     code = main(
-        ["--config", str(config), "--fb", "alpha", "--fb-text", body],
+        ["feedback", "add", "--config", str(config), "alpha", "--text", body],
         cwd=tmp_path,
     )
 
@@ -86,7 +86,7 @@ def test_tool_and_workflow_targets(
 
     assert (
         main(
-            ["--config", str(config), "--fb", "tools/alpha-tool", "--fb-text", "tool body"],
+            ["feedback", "add", "--config", str(config), "tools/alpha-tool", "--text", "tool body"],
             cwd=tmp_path,
         )
         == 0
@@ -97,7 +97,7 @@ def test_tool_and_workflow_targets(
 
     assert (
         main(
-            ["--config", str(config), "--fb", "sample-flow", "--fb-text", "flow body"],
+            ["feedback", "add", "--config", str(config), "sample-flow", "--text", "flow body"],
             cwd=tmp_path,
         )
         == 0
@@ -116,13 +116,14 @@ def test_fb_kind_selects_one_catalog(
 
     code = main(
         [
+            "feedback",
+            "add",
             "--config",
             str(config),
-            "--fb",
             "plugins/one/skills/alpha/SKILL.md",
-            "--fb-kind",
+            "--kind",
             "skill",
-            "--fb-text",
+            "--text",
             "by id",
         ],
         cwd=tmp_path,
@@ -141,7 +142,7 @@ def test_ambiguous_skill_and_tool_does_not_save(
     _add_tool_named_alpha(source)
 
     code = main(
-        ["--config", str(config), "--fb", "alpha", "--fb-text", "nope"],
+        ["feedback", "add", "--config", str(config), "alpha", "--text", "nope"],
         cwd=tmp_path,
     )
 
@@ -150,7 +151,7 @@ def test_ambiguous_skill_and_tool_does_not_save(
     assert captured.out == ""
     assert "skill: plugins/one/skills/alpha/SKILL.md" in captured.err
     assert "tool: alpha" in captured.err
-    assert "--fb-kind" in captured.err
+    assert "--kind" in captured.err
     assert not fb_dir.exists()
 
 
@@ -160,14 +161,14 @@ def test_unknown_name_exits_2(
     _source, config, fb_dir = _prepare(tmp_path, monkeypatch, make_repo, write_config)
 
     code = main(
-        ["--config", str(config), "--fb", "missing-name", "--fb-text", "nope"],
+        ["feedback", "add", "--config", str(config), "missing-name", "--text", "nope"],
         cwd=tmp_path,
     )
 
     captured = capsys.readouterr()
     assert code == 2
     assert captured.out == ""
-    assert "list-skills" in captured.err
+    assert "skills", "list" in captured.err
     assert not fb_dir.exists()
 
 
@@ -179,7 +180,7 @@ def test_stdin_body(
     monkeypatch.setattr(stdin, "isatty", lambda: False)
     monkeypatch.setattr(sys, "stdin", stdin)
 
-    code = main(["--config", str(config), "--fb", "alpha"], cwd=tmp_path)
+    code = main(["feedback", "add", "--config", str(config), "alpha"], cwd=tmp_path)
 
     assert code == 0
     saved = Path(capsys.readouterr().out.strip())
@@ -192,7 +193,9 @@ def test_empty_body_exits_1(
 ) -> None:
     _source, config, fb_dir = _prepare(tmp_path, monkeypatch, make_repo, write_config)
 
-    assert main(["--config", str(config), "--fb", "alpha", "--fb-text", ""], cwd=tmp_path) == 1
+    assert (
+        main(["feedback", "add", "--config", str(config), "alpha", "--text", ""], cwd=tmp_path) == 1
+    )
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "empty" in captured.err
@@ -201,7 +204,7 @@ def test_empty_body_exits_1(
     stdin = io.StringIO("")
     monkeypatch.setattr(stdin, "isatty", lambda: True)
     monkeypatch.setattr(sys, "stdin", stdin)
-    assert main(["--config", str(config), "--fb", "alpha"], cwd=tmp_path) == 1
+    assert main(["feedback", "add", "--config", str(config), "alpha"], cwd=tmp_path) == 1
     assert not fb_dir.exists()
 
 
@@ -210,9 +213,15 @@ def test_same_second_collision_adds_suffix_without_overwrite(
 ) -> None:
     _source, config, fb_dir = _prepare(tmp_path, monkeypatch, make_repo, write_config)
 
-    assert main(["--config", str(config), "--fb", "alpha", "--fb-text", "one"], cwd=tmp_path) == 0
+    assert (
+        main(["feedback", "add", "--config", str(config), "alpha", "--text", "one"], cwd=tmp_path)
+        == 0
+    )
     first = Path(capsys.readouterr().out.strip())
-    assert main(["--config", str(config), "--fb", "alpha", "--fb-text", "two"], cwd=tmp_path) == 0
+    assert (
+        main(["feedback", "add", "--config", str(config), "alpha", "--text", "two"], cwd=tmp_path)
+        == 0
+    )
     second = Path(capsys.readouterr().out.strip())
 
     assert first.name == "20260913-123456-fb.md"
@@ -237,13 +246,19 @@ def test_fb_root_priority_is_env_then_config_then_default(
         encoding="utf-8",
     )
     monkeypatch.setenv("SKILL_TOOLS_FB_DIR", str(tmp_path / "from-env"))
-    assert main(["--config", str(config), "--fb", "alpha", "--fb-text", "env"], cwd=tmp_path) == 0
+    assert (
+        main(["feedback", "add", "--config", str(config), "alpha", "--text", "env"], cwd=tmp_path)
+        == 0
+    )
     env_saved = Path(capsys.readouterr().out.strip())
     assert env_saved.parent == tmp_path / "from-env" / "skills" / "alpha"
 
     monkeypatch.delenv("SKILL_TOOLS_FB_DIR")
     assert (
-        main(["--config", str(config), "--fb", "alpha", "--fb-text", "configured"], cwd=tmp_path)
+        main(
+            ["feedback", "add", "--config", str(config), "alpha", "--text", "configured"],
+            cwd=tmp_path,
+        )
         == 0
     )
     configured = Path(capsys.readouterr().out.strip())
@@ -251,7 +266,10 @@ def test_fb_root_priority_is_env_then_config_then_default(
 
     bare = tmp_path / "bare.yaml"
     write_config(bare, source, tmp_path / "index.json")
-    assert main(["--config", str(bare), "--fb", "alpha", "--fb-text", "default"], cwd=tmp_path) == 0
+    assert (
+        main(["feedback", "add", "--config", str(bare), "alpha", "--text", "default"], cwd=tmp_path)
+        == 0
+    )
     default_saved = Path(capsys.readouterr().out.strip())
     assert default_saved.parent == default_root / "skills" / "alpha"
 
@@ -268,7 +286,7 @@ def test_unsafe_resolved_name_is_not_saved(
     )
 
     code = main(
-        ["--config", str(config), "--fb", "../escape", "--fb-text", "nope"],
+        ["feedback", "add", "--config", str(config), "../escape", "--text", "nope"],
         cwd=tmp_path,
     )
 
@@ -285,7 +303,7 @@ def test_broken_workflows_file_still_saves_skill_feedback(
     (source / "repo-workflows.yaml").write_text("workflows: [\n", encoding="utf-8")
 
     code = main(
-        ["--config", str(config), "--fb", "alpha", "--fb-text", "still saved"],
+        ["feedback", "add", "--config", str(config), "alpha", "--text", "still saved"],
         cwd=tmp_path,
     )
 

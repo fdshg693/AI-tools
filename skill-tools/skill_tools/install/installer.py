@@ -60,7 +60,7 @@ def record_entry_versions(
     """Rewrite only the manifest so each entry records its version; no file moves.
 
     ``versions`` maps an install path (compared case-insensitively) to the
-    version to record (None drops it). This is how ``update-skills`` fills in
+    version to record (None drops it). This is how ``skills update`` fills in
     the version of an unchanged skill without re-copying it. A single atomic
     manifest replace needs no journal.
     """

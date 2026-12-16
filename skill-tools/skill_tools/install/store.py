@@ -181,7 +181,7 @@ class Store:
         """Make sure each bundle has a store entry and record new referrers.
 
         A missing entry is copied in. An existing one is kept as is unless
-        ``refresh`` re-copies it from ``source`` (``update-skills`` on a link
+        ``refresh`` re-copies it from ``source`` (``skills update`` on a link
         entry: every project linking to it sees the change). Existing entries
         are drift-checked first; ``force`` accepts drift when refreshing.
         Referrers (whose ``store_path`` must name one of these entries) are

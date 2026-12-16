@@ -1,4 +1,4 @@
-"""Workflow list and show commands."""
+"""`workflows list` / `workflows show`."""
 
 from __future__ import annotations
 
@@ -15,8 +15,10 @@ from .arguments import _add_runtime_arguments, _load_runtime_config
 
 
 def _add_workflow_command(commands) -> None:
-    workflow = commands.add_parser("workflow", help="browse purpose-oriented skill workflows")
-    subcommands = workflow.add_subparsers(dest="workflow_command", required=True)
+    workflows = commands.add_parser("workflows", help="browse purpose-oriented skill workflows")
+    subcommands = workflows.add_subparsers(
+        dest="workflows_command", required=True, metavar="<workflows command>"
+    )
     list_command = subcommands.add_parser("list", help="list workflows from the local source")
     _add_runtime_arguments(list_command)
     list_command.add_argument("--json", action="store_true", help="write workflows as JSON")
@@ -54,11 +56,11 @@ def _command_workflow(args: argparse.Namespace, cwd: Path) -> int:
     config = _load_runtime_config(args, cwd)
     if config.source.type != "local":
         raise CatalogError(
-            "workflow commands require a local source; GitHub sources are unsupported"
+            "`workflows` commands require a local source; GitHub sources are unsupported"
         )
     source = create_source(config)
     workflows = load_workflows(source, discover_catalog(source))
-    if args.workflow_command == "list":
+    if args.workflows_command == "list":
         if args.json:
             print(
                 json.dumps(

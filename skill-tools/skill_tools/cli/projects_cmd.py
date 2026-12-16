@@ -1,4 +1,6 @@
-"""`projects list|scan|prune|forget`: the per-machine ledger of managed scopes.
+"""`projects list|scan|prune|forget|report`: the per-machine ledger of managed scopes.
+
+``report`` lives in ``report_cmd``.
 
 The ledger (``projects.json``) only knows where skill-tools has worked. What a
 scope holds is read from its own manifest every time, without journal recovery,
@@ -26,6 +28,7 @@ from ..install.store import Store
 from ..models import ConfigError, InstallError
 from ..projects import LedgerEntry, forget_scopes, load_ledger, normalize_root, touch_scopes
 from .arguments import _load_runtime_config
+from .report_cmd import _add_report_command, _command_report
 
 DEFAULT_SCAN_DEPTH = 3
 STATUS_OK = "ok"
@@ -40,7 +43,9 @@ def _add_projects_command(commands) -> None:
     projects = commands.add_parser(
         "projects", help="show and maintain the ledger of projects skill-tools manages"
     )
-    subcommands = projects.add_subparsers(dest="projects_command", required=True)
+    subcommands = projects.add_subparsers(
+        dest="projects_command", required=True, metavar="<projects command>"
+    )
 
     list_command = subcommands.add_parser(
         "list", help="list recorded scopes with their skill/hook counts and status"
@@ -77,6 +82,8 @@ def _add_projects_command(commands) -> None:
     target.add_argument(
         "--global", dest="global_scope", action="store_true", help="forget the global scope"
     )
+
+    _add_report_command(subcommands)
 
 
 # -- list --------------------------------------------------------------------
@@ -306,4 +313,5 @@ PROJECTS_COMMANDS = {
     "scan": _command_projects_scan,
     "prune": _command_projects_prune,
     "forget": _command_projects_forget,
+    "report": _command_report,
 }

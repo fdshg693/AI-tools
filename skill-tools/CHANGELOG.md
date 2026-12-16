@@ -8,6 +8,31 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.18.0 - 2026-12-16
+
+### Changed
+
+- **破壊的変更: サブコマンドを `skill-tools <グループ> <動詞>` に統一した。** 旧名のエイリアスは無く、旧名は `invalid choice` で終了コード 2 になる。スクリプト・エイリアス・CI で旧名を使っていれば書き換える。
+
+  | 旧                                                     | 新                                                                                     |
+  | ------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+  | `list-skills`                                          | `skills list`                                                                          |
+  | `install-skills`（`install-skills self`）              | `skills install`（`skills install self`）                                              |
+  | `installed-skills`（`--unmanaged`・`--check-lock`）    | `skills installed`（同じ）                                                             |
+  | `update-skills` / `sync-skills` / `remove-skills`      | `skills update` / `skills sync` / `skills remove`                                      |
+  | `adopt`                                                | `skills adopt`                                                                         |
+  | `workflow list` / `workflow show`                      | `workflows list` / `workflows show`                                                    |
+  | `list-tools` / `install-tools`                         | `tools list` / `tools install`                                                         |
+  | `build-index` / `search`                               | `index build` / `index search`                                                         |
+  | `report`                                               | `projects report`                                                                      |
+  | `--fb NAME [--fb-kind K] [--fb-text T] [--fb-title T]` | `feedback add NAME [--kind K] [--text T] [--title T]`（本文を stdin から読むのは同じ） |
+  | `fb list [--fb-kind K]` / `fb resolve`                 | `feedback list [--kind K]` / `feedback resolve`                                        |
+
+  `hooks ...`・`store ...`・`projects list|scan|prune|forget`・`config ...`・`status`・`lock`・`self-update` は変わらない。
+
+- `skill-tools.lock` のヘッダーのコメントが新しいコマンド名になった。既存の lock ファイルは、次に `lock`（または `lockfile: true` での自動書き直し）が走ったときにヘッダーの 3 行だけ書き換わる。`skills installed --check-lock`・`skills sync --locked` はヘッダーを比べないので、古いヘッダーのままでも通る。
+- 実行ログで伏せる値の表記を `[feedback text redacted]`・`[feedback list output redacted]` に改めた（伏せる対象は `feedback add --text/--title`・`feedback resolve --note` と `feedback list` の出力）。
+
 ## 0.17.3 - 2026-12-16
 
 ### Fixed

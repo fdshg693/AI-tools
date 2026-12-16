@@ -41,7 +41,9 @@ def _add_hooks_command(commands) -> None:
     hooks = commands.add_parser(
         "hooks", help="browse agent hooks published by the source's repo-hooks.yaml"
     )
-    subcommands = hooks.add_subparsers(dest="hooks_command", required=True)
+    subcommands = hooks.add_subparsers(
+        dest="hooks_command", required=True, metavar="<hooks command>"
+    )
     list_command = subcommands.add_parser(
         "list", help="list hooks as hook id, supported agents, and summary"
     )

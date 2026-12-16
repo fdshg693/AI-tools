@@ -114,7 +114,7 @@ def verify_managed_entry(
 def installation_missing(project_root: Path, entry: Mapping[str, Any]) -> bool:
     """True when nothing at all is at an entry's install path (no directory, file or link).
 
-    This is the only drift that ``remove-skills`` / ``sync-skills`` accept without
+    This is the only drift that ``skills remove`` / ``skills sync`` accept without
     ``--force``: there is nothing to delete, so the entry is just forgotten. A
     symlink among the ancestors still raises ``InstallError`` as in
     ``resolve_install_path`` / ``link_install_path``.

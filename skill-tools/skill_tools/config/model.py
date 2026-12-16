@@ -121,7 +121,7 @@ class DestinationResolution:
 
     @property
     def key_label(self) -> str:
-        """The deciding key alone, as `install-skills --dry-run` shows it."""
+        """The deciding key alone, as `skills install --dry-run` shows it."""
 
         return "built-in default" if self.key == "default" else self.key
 
@@ -159,14 +159,14 @@ class SkillToolsConfig:
     fb: FbConfig = field(default_factory=_default_fb_config)
     store: StoreConfig = field(default_factory=_default_store_config)
     install_mode: str = DEFAULT_INSTALL_MODE
-    """`install-skills` placement when `--mode` is omitted: copy or link."""
+    """`skills install` placement when `--mode` is omitted: copy or link."""
     self_skill: str = DEFAULT_SELF_SKILL
     install_skills: tuple[str, ...] = ()
-    """Skills that ``sync-skills`` converges the manifest on (``install_skills``)."""
+    """Skills that ``skills sync`` converges the manifest on (``install_skills``)."""
     lockfile: bool = False
     """Rewrite the project's skill-tools.lock after every managed change (``lockfile``)."""
     sync_update: bool = False
-    """``sync-skills`` / ``hooks sync`` also update kept entries by default (``sync.update``)."""
+    """``skills sync`` / ``hooks sync`` also update kept entries by default (``sync.update``)."""
     config_path: Path | None = None
     global_config_path: Path | None = None
     cwd_config_path: Path | None = None

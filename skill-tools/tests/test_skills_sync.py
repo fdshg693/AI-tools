@@ -26,7 +26,7 @@ def _set_list(config: Path, original: str, body: str) -> None:
 
 
 def _sync(project: Path, config: Path, *argv: str) -> int:
-    return main(["sync-skills", "--config", str(config), *argv], cwd=project)
+    return main(["skills", "sync", "--config", str(config), *argv], cwd=project)
 
 
 def _managed(project: Path) -> set[str]:
@@ -147,7 +147,7 @@ def test_sync_reads_the_project_config(
     monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     monkeypatch.delenv("SKILL_TOOLS_CONFIG", raising=False)
-    assert main(["sync-skills"], cwd=project) == 0
+    assert main(["skills", "sync"], cwd=project) == 0
     assert _managed(project) == {BETA}
 
 
@@ -263,7 +263,7 @@ def test_sync_warns_about_a_listed_skill_whose_directory_is_gone(env, capsys) ->
     assert _sync(project, config) == 0
     captured = capsys.readouterr()
     assert "(no changes)" in captured.out
-    assert "missing" in captured.err and "update-skills --force" in captured.err
+    assert "missing" in captured.err and "skills update --force" in captured.err
     assert _managed(project) == {ALPHA}
 
     assert _sync(project, config, "--update") == 4

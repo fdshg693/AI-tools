@@ -1,4 +1,4 @@
-"""Install counts per skill (or hook) on this machine: ``skill-tools report``.
+"""Install counts per skill (or hook) on this machine: ``skill-tools projects report``.
 
 A rough indicator of which skills are used, from what skill-tools already
 keeps: never whether a skill was actually invoked.
@@ -12,7 +12,7 @@ keeps: never whether a skill was actually invoked.
   matched to the ID (``identical``, or ``modified`` with a single same-named
   candidate). One scope counts once.
 - **installs / removes / updates**: ``install`` / ``remove`` / ``update``
-  events in the ``project`` and ``global`` scopes. ``reinstall``, ``adopt`` and
+  events in the ``project`` and ``global`` scopes. ``reinstall``, ``skills adopt`` and
   the ``store`` scope are not counted.
 
 The unit is the canonical ID (the hook id for hooks): a skill whose canonical

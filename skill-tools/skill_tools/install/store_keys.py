@@ -32,7 +32,7 @@ def _sha256(text: str) -> str:
 
 
 def source_key(descriptor: Mapping[str, str]) -> str:
-    """Directory name for a source identity (the same elements ``update-skills`` compares).
+    """Directory name for a source identity (the same elements ``skills update`` compares).
 
     Local sources hash the resolved absolute path (case-folded on Windows, where
     paths are case-insensitive). GitHub sources keep a readable owner/repository

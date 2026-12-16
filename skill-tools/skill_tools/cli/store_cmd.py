@@ -20,14 +20,16 @@ from ..models import InstallError
 from ..source import display_skill_path
 from .arguments import _add_runtime_arguments, _entry_matches_source, _load_runtime_config
 from .recording import record_store_updates
-from .skills import _select_managed_entries
+from .skills_common import _select_managed_entries
 
 
 def _add_store_command(commands) -> None:
     store = commands.add_parser(
         "store", help="inspect and maintain the shared skill store used by --mode link"
     )
-    subcommands = store.add_subparsers(dest="store_command", required=True)
+    subcommands = store.add_subparsers(
+        dest="store_command", required=True, metavar="<store command>"
+    )
 
     list_command = subcommands.add_parser(
         "list", help="list store entries with the number of recorded links"

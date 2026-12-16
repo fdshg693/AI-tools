@@ -66,7 +66,7 @@ def ledger_scopes(path: Path | None = None) -> list[FleetScope]:
     so these are reported, not dropped. A project rooted at the home directory
     (or above it; recorded by an older skill-tools) is ``home`` and has no
     scope: it is the old per-home manifest, not a project, so every fleet
-    command skips it and ``report`` does not count it. ``LedgerError`` propagates.
+    command skips it and ``projects report`` does not count it. ``LedgerError`` propagates.
     """
 
     result: list[FleetScope] = []

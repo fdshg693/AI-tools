@@ -1,4 +1,4 @@
-"""Link installs through the CLI: `--mode link`, `installed-skills`, `store ...`, config show."""
+"""Link installs through the CLI: `--mode link`, `skills installed`, `store ...`, config show."""
 
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ def _skill(project: Path, name: str = "alpha") -> Path:
 
 
 def _update(env, project: Path, *args: str) -> int:
-    return main(["update-skills", "--config", str(env["config_file"]), *args], cwd=project)
+    return main(["skills", "update", "--config", str(env["config_file"]), *args], cwd=project)
 
 
 def _edit_source(env, text: str) -> None:
@@ -71,33 +71,30 @@ def _edit_source(env, text: str) -> None:
 
 
 def _cli(env, project: Path, *argv: str) -> int:
-    command, *rest = argv
-    if command == "store":
-        sub, *rest = rest
-        return main(["store", sub, "--config", str(env["config_file"]), *rest], cwd=project)
-    if command in {"installed-skills", "remove-skills"}:  # no --config: manifest only
-        return main([command, *rest], cwd=project)
-    return main([command, "--config", str(env["config_file"]), *rest], cwd=project)
+    group, command, *rest = argv
+    if (group, command) in {("skills", "installed"), ("skills", "remove")}:
+        return main([group, command, *rest], cwd=project)  # no --config: manifest only
+    return main([group, command, "--config", str(env["config_file"]), *rest], cwd=project)
 
 
 def test_install_mode_link_from_the_flag_and_the_config(env, capsys) -> None:
     project = env["project"]
-    assert _cli(env, project, "install-skills", "--mode", "link", "--dry-run", "alpha") == 0
+    assert _cli(env, project, "skills", "install", "--mode", "link", "--dry-run", "alpha") == 0
     out = capsys.readouterr().out
     assert "would install\tplugins/" not in out or "(link -> " in out
     assert f"(link -> {env['store'].root}" in out
     assert not os.path.lexists(_skill(project))
 
-    assert _cli(env, project, "install-skills", "--mode", "link", "alpha") == 0
+    assert _cli(env, project, "skills", "install", "--mode", "link", "alpha") == 0
     assert is_link_like(_skill(project))
 
     # install_mode: link in the config applies when --mode is omitted.
     with env["config_file"].open("a", encoding="utf-8") as stream:
         stream.write("install_mode: link\n")
-    assert _cli(env, project, "install-skills", "beta") == 0
+    assert _cli(env, project, "skills", "install", "beta") == 0
     assert is_link_like(_skill(project, "beta"))
     # --mode copy still wins over the config.
-    assert _cli(env, project, "install-skills", "--mode", "copy", "--overwrite", "beta") == 0
+    assert _cli(env, project, "skills", "install", "--mode", "copy", "--overwrite", "beta") == 0
     assert not is_link_like(_skill(project, "beta"))
 
 
@@ -105,11 +102,11 @@ def test_mode_link_with_global_is_refused_but_the_config_falls_back(
     env, isolated_home, capsys
 ) -> None:
     project = env["project"]
-    assert _cli(env, project, "install-skills", "--global", "--mode", "link", "alpha") == 2
+    assert _cli(env, project, "skills", "install", "--global", "--mode", "link", "alpha") == 2
     assert "--global" in capsys.readouterr().err
     with env["config_file"].open("a", encoding="utf-8") as stream:
         stream.write("install_mode: link\n")
-    assert _cli(env, project, "install-skills", "--global", "--dry-run", "alpha") == 0
+    assert _cli(env, project, "skills", "install", "--global", "--dry-run", "alpha") == 0
     captured = capsys.readouterr()
     assert "copying" in captured.err
     assert "(link -> " not in captured.out
@@ -122,14 +119,14 @@ def test_installed_skills_shows_the_mode(env, capsys) -> None:
         env["source"], build_plan(project, (env["bundles"]["beta"],), env["config"], False), project
     )
     capsys.readouterr()
-    assert _cli(env, project, "installed-skills") == 0
+    assert _cli(env, project, "skills", "installed") == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].endswith("\tsource\tmode\tversion")
     modes = {line.split("\t")[2]: line.split("\t")[4] for line in lines[1:]}
     assert modes == {".claude/skills/alpha": "link", ".claude/skills/beta": "copy"}
     assert all(line.split("\t")[5] == "(none)" for line in lines[1:])
 
-    assert _cli(env, project, "installed-skills", "--json") == 0
+    assert _cli(env, project, "skills", "installed", "--json") == 0
     entries = {item["bundleName"]: item for item in json.loads(capsys.readouterr().out)}
     assert entries["alpha"]["mode"] == "link" and entries["alpha"]["store"]
     assert entries["beta"]["mode"] == "copy" and "store" not in entries["beta"]
@@ -226,7 +223,7 @@ def test_remove_forgets_a_missing_link_and_leaves_its_referrer_to_gc(env, capsys
     (plan,) = _link(env, project, "alpha")
     remove_link(_skill(project))
 
-    assert main(["remove-skills", "alpha"], cwd=project) == 0
+    assert main(["skills", "remove", "alpha"], cwd=project) == 0
     assert "(directory missing)" in capsys.readouterr().out
     assert _entries(project) == []
     (store_entry,) = store.list_entries()
@@ -238,7 +235,7 @@ def test_remove_forgets_a_missing_link_and_leaves_its_referrer_to_gc(env, capsys
 def test_remove_keep_files_refuses_a_link_entry(env) -> None:
     project = env["project"]
     _link(env, project, "alpha")
-    assert main(["remove-skills", "--keep-files", "alpha"], cwd=project) == 2
+    assert main(["skills", "remove", "--keep-files", "alpha"], cwd=project) == 2
     assert is_link_like(_skill(project))
     assert len(_entries(project)) == 1
 
@@ -249,7 +246,7 @@ def test_update_points_a_missing_link_at_install_overwrite(env, capsys) -> None:
     remove_link(_skill(project))
 
     assert _update(env, project, "--force") == 4
-    assert "install-skills --overwrite" in capsys.readouterr().err
-    assert _cli(env, project, "install-skills", "--overwrite", "alpha") == 0
+    assert "skills install --overwrite" in capsys.readouterr().err
+    assert _cli(env, project, "skills", "install", "--overwrite", "alpha") == 0
     assert (_skill(project) / "SKILL.md").is_file()
     assert _update(env, project) == 0

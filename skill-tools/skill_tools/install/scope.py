@@ -107,7 +107,7 @@ def ensure_project_root_allowed(scope: InstallScope, command: str) -> None:
     kind, remove, install, item = (
         ("hooks", "hooks remove", "hooks install", "<hook>")
         if hooks
-        else ("skills", "remove-skills", "install-skills", "<skill>")
+        else ("skills", "skills remove", "skills install", "<skill>")
     )
     raise ConfigError(
         f"{command}: the project root {scope.root} is the home directory or one of its "

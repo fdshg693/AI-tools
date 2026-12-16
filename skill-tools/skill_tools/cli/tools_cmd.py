@@ -1,4 +1,4 @@
-"""repo-tools.yaml list and install commands."""
+"""`tools list` / `tools install`: the tools registered in repo-tools.yaml."""
 
 from __future__ import annotations
 
@@ -23,9 +23,18 @@ from .arguments import (
 )
 
 
-def _add_list_tools_command(commands) -> None:
-    parser = commands.add_parser(
-        "list-tools",
+def _add_tools_command(commands) -> None:
+    tools = commands.add_parser(
+        "tools", help="list and install the tools registered in repo-tools.yaml"
+    )
+    sub = tools.add_subparsers(dest="tools_command", required=True, metavar="<tools command>")
+    _add_list_tools_command(sub)
+    _add_install_tools_command(sub)
+
+
+def _add_list_tools_command(sub) -> None:
+    parser = sub.add_parser(
+        "list",
         help=(
             "list the tools registered in repo-tools.yaml as name, path, install command, "
             "and summary"
@@ -35,9 +44,9 @@ def _add_list_tools_command(commands) -> None:
     parser.add_argument("--json", action="store_true", help="write the tools as JSON")
 
 
-def _add_install_tools_command(commands) -> None:
-    parser = commands.add_parser(
-        "install-tools",
+def _add_install_tools_command(sub) -> None:
+    parser = sub.add_parser(
+        "install",
         help="run the install command of repo-tools.yaml entries (all tools when none are named)",
     )
     _add_runtime_arguments(parser)
@@ -86,3 +95,6 @@ def _command_install_tools(args: argparse.Namespace, cwd: Path) -> int:
     install_repo_tools(selected, root)
     print(f"source: {_source_description(source)}", file=sys.stderr)
     return 0
+
+
+TOOLS_COMMANDS = {"list": _command_list_tools, "install": _command_install_tools}

@@ -1,4 +1,4 @@
-"""Feedback file frontmatter: write it on save, read it (or infer it) for `fb list` / `fb resolve`.
+"""Feedback file frontmatter: write it on save, read it (or infer it) for `feedback list` / `feedback resolve`.
 
 A file saved by skill-tools 0.16.0 or later starts with a YAML frontmatter
 holding the keys in ``FRONTMATTER_KEYS``. Older files are the bare body; their
@@ -203,7 +203,7 @@ def iter_records(root: Path, kind: str | None = None) -> Iterator[FbRecord]:
 
 
 def locate(root: Path, raw: str, cwd: Path) -> tuple[Path, str, str]:
-    """Validate a path given to `fb resolve`: ``(path, kind, folder)`` inside the FB root."""
+    """Validate a path given to `feedback resolve`: ``(path, kind, folder)`` inside the FB root."""
 
     candidate = Path(raw).expanduser()
     if not candidate.is_absolute():

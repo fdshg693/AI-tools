@@ -65,7 +65,7 @@ def _bump_alpha(source: Path, version: str | None = None, body: str = "changed")
 
 def test_fresh_installs_are_up_to_date_and_nothing_is_written(env, capsys) -> None:
     source, project, config = env
-    assert _cli(config, project, "install-skills", "alpha") == 0
+    assert _cli(config, project, "skills", "install", "alpha") == 0
     assert _cli(config, project, "hooks", "install", "--agent", "claude", "nested_rules") == 0
     before = manifest_path(project).read_bytes()
     state_files = sorted(p.name for p in (project / ".skill-tools").iterdir())
@@ -80,7 +80,7 @@ def test_fresh_installs_are_up_to_date_and_nothing_is_written(env, capsys) -> No
 
 def test_text_output_lists_entries(env, capsys) -> None:
     source, project, config = env
-    assert _cli(config, project, "install-skills", "alpha") == 0
+    assert _cli(config, project, "skills", "install", "alpha") == 0
     capsys.readouterr()
 
     assert main(["status", "--config", str(config)], cwd=project) == 0
@@ -93,7 +93,7 @@ def test_text_output_lists_entries(env, capsys) -> None:
 def test_outdated_shows_versions_or_content_changed(env, capsys) -> None:
     source, project, config = env
     _bump_alpha(source, "1.0.0", body="alpha")
-    assert _cli(config, project, "install-skills", "alpha") == 0
+    assert _cli(config, project, "skills", "install", "alpha") == 0
 
     _bump_alpha(source, "1.1.0")
     code, payload = _status(config, project, capsys=capsys)
@@ -109,7 +109,7 @@ def test_outdated_shows_versions_or_content_changed(env, capsys) -> None:
 
 def test_drift_and_missing_are_structured(env, capsys) -> None:
     source, project, config = env
-    assert _cli(config, project, "install-skills", "alpha", "beta") == 0
+    assert _cli(config, project, "skills", "install", "alpha", "beta") == 0
     skills = project / ".claude" / "skills"
     (skills / "alpha" / "SKILL.md").write_text("edited\n", encoding="utf-8")
     (skills / "alpha" / "references" / "guide.md").unlink()
@@ -126,7 +126,7 @@ def test_drift_and_missing_are_structured(env, capsys) -> None:
 
 def test_not_in_catalog_and_source_mismatch(env, tmp_path, make_repo, write_config, capsys) -> None:
     source, project, config = env
-    assert _cli(config, project, "install-skills", "alpha", "beta") == 0
+    assert _cli(config, project, "skills", "install", "alpha", "beta") == 0
     shutil.rmtree(source / "plugins" / "two" / "beta")
     _, payload = _status(config, project, capsys=capsys)
     assert _states(payload)[BETA_ID] == "not-in-catalog"
@@ -161,7 +161,7 @@ def test_hook_drift_and_outdated(env, capsys) -> None:
 
 def test_offline_checks_only_the_disk(env, capsys) -> None:
     source, project, config = env
-    assert _cli(config, project, "install-skills", "alpha", "beta") == 0
+    assert _cli(config, project, "skills", "install", "alpha", "beta") == 0
     _bump_alpha(source, "9.9.9")
     (project / ".claude" / "skills" / "beta" / "SKILL.md").write_text("x\n", encoding="utf-8")
     # A source that cannot be read does not matter offline.
@@ -174,7 +174,7 @@ def test_offline_checks_only_the_disk(env, capsys) -> None:
 
 def test_exit_code_option(env, capsys) -> None:
     source, project, config = env
-    assert _cli(config, project, "install-skills", "alpha") == 0
+    assert _cli(config, project, "skills", "install", "alpha") == 0
     assert main(["status", "--config", str(config), "--exit-code"], cwd=project) == 0
     _bump_alpha(source, "2.0.0")
     assert main(["status", "--config", str(config)], cwd=project) == 0
@@ -183,7 +183,7 @@ def test_exit_code_option(env, capsys) -> None:
 
 def test_interrupted_scope_is_reported_without_recovery(env, capsys) -> None:
     source, project, config = env
-    assert _cli(config, project, "install-skills", "alpha") == 0
+    assert _cli(config, project, "skills", "install", "alpha") == 0
     journal = project / ".skill-tools" / "transaction.json"
     journal.write_text("{not json", encoding="utf-8")
 
@@ -199,7 +199,7 @@ def test_link_entries_share_one_store_check(env, tmp_path, capsys) -> None:
     second = tmp_path / "second"
     second.mkdir()
     for root in (project, second):
-        assert _cli(config, root, "install-skills", "--mode", "link", "alpha") == 0
+        assert _cli(config, root, "skills", "install", "--mode", "link", "alpha") == 0
     _project_config(config, project, second)
 
     _, payload = _status(config, project, capsys=capsys)
@@ -225,7 +225,7 @@ def test_all_projects_walks_the_ledger_and_keeps_going(env, tmp_path, capsys) ->
     broken = tmp_path / "broken"
     broken.mkdir()
     for root in (project, gone, broken):
-        assert _cli(config, root, "install-skills", "alpha") == 0
+        assert _cli(config, root, "skills", "install", "alpha") == 0
     _project_config(config, project, broken)
     shutil.rmtree(gone)
     manifest_path(broken).write_text("{", encoding="utf-8")
@@ -257,8 +257,8 @@ def test_all_projects_lists_projects_before_the_global_scope(
     env, tmp_path, isolated_home, capsys
 ) -> None:
     _, project, config = env
-    assert _cli(config, project, "install-skills", "alpha") == 0
-    assert _cli(config, project, "install-skills", "--global", "beta") == 0
+    assert _cli(config, project, "skills", "install", "alpha") == 0
+    assert _cli(config, project, "skills", "install", "--global", "beta") == 0
     _project_config(config, project)
     global_config = user_config_path()
     global_config.parent.mkdir(parents=True)

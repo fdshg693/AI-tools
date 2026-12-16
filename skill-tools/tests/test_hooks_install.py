@@ -195,7 +195,7 @@ def test_private_hook_only_installs_into_its_own_repository(
         == 0
     )
     captured = capsys.readouterr()
-    assert "skill-tools install-tools aim" in captured.err
+    assert "skill-tools tools install aim" in captured.err
     entry = _json(source / ".claude" / "settings.json")["hooks"]["Stop"][0]["hooks"][0]
     assert entry == {
         "type": "command",

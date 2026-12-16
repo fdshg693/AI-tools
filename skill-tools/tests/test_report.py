@@ -1,4 +1,4 @@
-"""`skill-tools report` and `list-skills --with-counts`: install counts per skill."""
+"""`skill-tools report` and `skills list --with-counts`: install counts per skill."""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ def _cli(config: Path, cwd: Path, *argv: str) -> int:
 def _report(config: Path | None, cwd: Path, *argv: str, capsys) -> tuple[int, dict, str]:
     capsys.readouterr()
     selected = [] if config is None else ["--config", str(config)]
-    code = main(["report", "--json", *selected, *argv], cwd=cwd)
+    code = main(["projects", "report", "--json", *selected, *argv], cwd=cwd)
     captured = capsys.readouterr()
     return code, json.loads(captured.out), captured.err
 
@@ -58,12 +58,12 @@ def _items(payload: dict) -> dict[str, dict]:
 
 def test_current_counts_events_and_never_installed(env, tmp_path, capsys) -> None:
     _, config, roots = env
-    assert _cli(config, roots[0], "install-skills", "alpha", "--target", "claude,codex") == 0
-    assert _cli(config, roots[1], "install-skills", "alpha") == 0
-    assert main(["remove-skills", "alpha"], cwd=roots[1]) == 0
-    assert _cli(config, roots[1], "install-skills", "alpha") == 0
-    assert _cli(config, roots[2], "install-skills", "alpha") == 0
-    assert main(["remove-skills", "alpha"], cwd=roots[2]) == 0
+    assert _cli(config, roots[0], "skills", "install", "alpha", "--target", "claude,codex") == 0
+    assert _cli(config, roots[1], "skills", "install", "alpha") == 0
+    assert main(["skills", "remove", "alpha"], cwd=roots[1]) == 0
+    assert _cli(config, roots[1], "skills", "install", "alpha") == 0
+    assert _cli(config, roots[2], "skills", "install", "alpha") == 0
+    assert main(["skills", "remove", "alpha"], cwd=roots[2]) == 0
 
     code, payload, _ = _report(config, tmp_path, capsys=capsys)
 
@@ -89,8 +89,8 @@ def test_unmanaged_copies_count_once_per_scope(env, tmp_path, capsys) -> None:
     (roots[1] / ".claude" / "skills" / "alpha" / "SKILL.md").write_text(
         "---\nname: alpha\ndescription: edited\n---\n", encoding="utf-8"
     )
-    assert _cli(config, roots[0], "install-skills", BETA_ID) == 0
-    assert _cli(config, roots[1], "install-skills", BETA_ID) == 0
+    assert _cli(config, roots[0], "skills", "install", BETA_ID) == 0
+    assert _cli(config, roots[1], "skills", "install", BETA_ID) == 0
 
     code, payload, err = _report(config, tmp_path, capsys=capsys)
     assert code == 0
@@ -106,7 +106,7 @@ def test_unmanaged_copies_count_once_per_scope(env, tmp_path, capsys) -> None:
 
 def test_offline_does_not_read_the_source(env, tmp_path, capsys) -> None:
     source, config, roots = env
-    assert _cli(config, roots[0], "install-skills", "alpha") == 0
+    assert _cli(config, roots[0], "skills", "install", "alpha") == 0
     shutil.rmtree(source)
 
     code, payload, _ = _report(None, tmp_path, "--offline", capsys=capsys)
@@ -117,8 +117,8 @@ def test_offline_does_not_read_the_source(env, tmp_path, capsys) -> None:
 
 def test_missing_scopes_and_broken_events_are_reported(env, tmp_path, capsys) -> None:
     _, config, roots = env
-    assert _cli(config, roots[0], "install-skills", "alpha") == 0
-    assert _cli(config, roots[1], "install-skills", "alpha") == 0
+    assert _cli(config, roots[0], "skills", "install", "alpha") == 0
+    assert _cli(config, roots[1], "skills", "install", "alpha") == 0
     shutil.rmtree(roots[1])
     with events_path().open("a", encoding="utf-8") as stream:
         stream.write("{not json\n")
@@ -170,7 +170,7 @@ def test_since_reinstall_adopt_and_store_are_not_counted(tmp_path, capsys) -> No
     assert code == 0 and payload["since"] == "2026-01-01"
     assert _items(payload)["x"]["installs"] == 1
 
-    assert main(["report", "--offline", "--since", "Jan 1"], cwd=tmp_path) == 2
+    assert main(["projects", "report", "--offline", "--since", "Jan 1"], cwd=tmp_path) == 2
 
 
 def test_sort_orders() -> None:
@@ -184,13 +184,13 @@ def test_sort_orders() -> None:
 
 def test_text_output_and_empty(env, tmp_path, capsys) -> None:
     capsys.readouterr()
-    assert main(["report", "--offline"], cwd=tmp_path) == 0
+    assert main(["projects", "report", "--offline"], cwd=tmp_path) == 0
     assert "(no skills recorded)" in capsys.readouterr().out
 
     _, config, roots = env
-    assert _cli(config, roots[0], "install-skills", "alpha") == 0
+    assert _cli(config, roots[0], "skills", "install", "alpha") == 0
     capsys.readouterr()
-    assert main(["report", "--offline"], cwd=tmp_path) == 0
+    assert main(["projects", "report", "--offline"], cwd=tmp_path) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].split("\t")[:3] == ["id", "current", "project"]
     assert lines[1] == f"{ALPHA_ID}\t1\t1\t0\t-\t1\t0\t0\t-"
@@ -198,15 +198,15 @@ def test_text_output_and_empty(env, tmp_path, capsys) -> None:
 
 def test_list_skills_with_counts(env, tmp_path, capsys) -> None:
     _, config, roots = env
-    assert _cli(config, roots[0], "install-skills", "alpha") == 0
-    assert _cli(config, roots[1], "install-skills", "alpha") == 0
+    assert _cli(config, roots[0], "skills", "install", "alpha") == 0
+    assert _cli(config, roots[1], "skills", "install", "alpha") == 0
     capsys.readouterr()
 
-    assert _cli(config, tmp_path, "list-skills", "--with-counts") == 0
+    assert _cli(config, tmp_path, "skills", "list", "--with-counts") == 0
     rows = {line.split("\t")[1]: line.split("\t") for line in capsys.readouterr().out.splitlines()}
     assert rows["alpha"][-1] == "2"
     assert rows["beta"][-1] == "0"
 
-    assert _cli(config, tmp_path, "list-skills") == 0
+    assert _cli(config, tmp_path, "skills", "list") == 0
     plain = capsys.readouterr().out.splitlines()
     assert all(len(line.split("\t")) == 3 for line in plain)

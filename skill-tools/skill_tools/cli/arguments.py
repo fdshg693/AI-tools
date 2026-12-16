@@ -78,7 +78,7 @@ def _add_scope_arguments(
 
 
 def _add_update_argument(parser: argparse.ArgumentParser, kind: str) -> None:
-    """``--update`` / ``--no-update`` for ``sync-skills`` and ``hooks sync``."""
+    """``--update`` / ``--no-update`` for ``skills sync`` and ``hooks sync``."""
 
     parser.add_argument(
         "--update",
@@ -92,7 +92,7 @@ def _add_update_argument(parser: argparse.ArgumentParser, kind: str) -> None:
 def resolve_sync_update(args: argparse.Namespace, config) -> bool:
     """Whether a sync runs its update stage: ``--[no-]update`` wins over ``sync.update``.
 
-    ``sync-skills --locked`` never updates (an explicit ``--update`` is refused earlier).
+    ``skills sync --locked`` never updates (an explicit ``--update`` is refused earlier).
     """
 
     if getattr(args, "locked", False):
@@ -185,3 +185,14 @@ def _entry_matches_source(entry: Mapping[str, Any], source, root: Path) -> bool:
         elif old != new:
             return False
     return True
+
+
+def command_key(args: argparse.Namespace) -> tuple[str, str | None]:
+    """``(group, subcommand)`` of a parsed command line; the subcommand is None for a
+    top-level command (``status``, ``lock``, ``self-update``).
+
+    A group's subparsers use the dest ``<group>_command`` (``skills_command`` ...).
+    """
+
+    group = args.command
+    return group, getattr(args, f"{group.replace('-', '_')}_command", None)

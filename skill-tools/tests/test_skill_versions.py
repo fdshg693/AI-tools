@@ -93,7 +93,7 @@ def _entry(project: Path, canonical_id: str = ALPHA_ID) -> dict:
 def test_install_and_installed_skills_show_the_version(copy_env, capsys) -> None:
     source, project, config = copy_env
 
-    assert main(["install-skills", "--config", str(config), "alpha", "beta"], cwd=project) == 0
+    assert main(["skills", "install", "--config", str(config), "alpha", "beta"], cwd=project) == 0
     out = capsys.readouterr().out.splitlines()
     # A local source shows absolute paths; the version is one extra trailing column.
     assert [line.split("\t")[0] for line in out] == ["install", "install"]
@@ -104,37 +104,37 @@ def test_install_and_installed_skills_show_the_version(copy_env, capsys) -> None
     assert _entry(project)["version"] == "1.0.0"
     assert "version" not in _entry(project, "plugins/two/beta/SKILL.md")
 
-    assert main(["installed-skills"], cwd=project) == 0
+    assert main(["skills", "installed"], cwd=project) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == "canonical_id\ttarget\tinstall_path\tsource\tmode\tversion"
     versions = {line.split("\t")[0]: line.split("\t")[5] for line in lines[1:]}
     assert versions == {ALPHA_ID: "1.0.0", "plugins/two/beta/SKILL.md": "(none)"}
 
-    assert main(["installed-skills", "--json"], cwd=project) == 0
+    assert main(["skills", "installed", "--json"], cwd=project) == 0
     entries = json.loads(capsys.readouterr().out)
     assert {entry.get("version") for entry in entries} == {"1.0.0", None}
 
 
 def test_update_shows_the_version_change_or_a_missing_bump(copy_env, capsys) -> None:
     source, project, config = copy_env
-    assert main(["install-skills", "--config", str(config), "alpha"], cwd=project) == 0
+    assert main(["skills", "install", "--config", str(config), "alpha"], cwd=project) == 0
     capsys.readouterr()
 
     _write_alpha(source, "1.1.0")
-    assert main(["update-skills", "--config", str(config)], cwd=project) == 0
+    assert main(["skills", "update", "--config", str(config)], cwd=project) == 0
     assert capsys.readouterr().out == (
         f"update\t{ALPHA_ID}\t.claude/skills/alpha\t1.0.0 -> 1.1.0\n"
     )
     assert _entry(project)["version"] == "1.1.0"
 
     _write_alpha(source, "1.1.0", body="# alpha, edited\n")
-    assert main(["update-skills", "--config", str(config)], cwd=project) == 0
+    assert main(["skills", "update", "--config", str(config)], cwd=project) == 0
     assert capsys.readouterr().out == (
         f"update\t{ALPHA_ID}\t.claude/skills/alpha\t1.1.0 (content changed, version not bumped)\n"
     )
 
     _write_alpha(source, None)
-    assert main(["update-skills", "--config", str(config)], cwd=project) == 0
+    assert main(["skills", "update", "--config", str(config)], cwd=project) == 0
     assert capsys.readouterr().out == (
         f"update\t{ALPHA_ID}\t.claude/skills/alpha\t1.1.0 -> (none)\n"
     )
@@ -145,17 +145,17 @@ def test_update_records_the_version_of_an_unchanged_copy_without_touching_files(
     copy_env, capsys
 ) -> None:
     source, project, config = copy_env
-    assert main(["install-skills", "--config", str(config), "alpha"], cwd=project) == 0
+    assert main(["skills", "install", "--config", str(config), "alpha"], cwd=project) == 0
     _drop_versions(project)
     installed = project / ".claude" / "skills" / "alpha" / "SKILL.md"
     before = installed.stat().st_mtime_ns
     capsys.readouterr()
 
-    assert main(["update-skills", "--config", str(config), "--dry-run"], cwd=project) == 0
+    assert main(["skills", "update", "--config", str(config), "--dry-run"], cwd=project) == 0
     assert capsys.readouterr().out == f"unchanged\t{ALPHA_ID}\t.claude/skills/alpha\t1.0.0\n"
     assert json.loads(manifest_path(project).read_text(encoding="utf-8"))["schemaVersion"] == 3
 
-    assert main(["update-skills", "--config", str(config)], cwd=project) == 0
+    assert main(["skills", "update", "--config", str(config)], cwd=project) == 0
     assert capsys.readouterr().out == f"unchanged\t{ALPHA_ID}\t.claude/skills/alpha\t1.0.0\n"
     raw = json.loads(manifest_path(project).read_text(encoding="utf-8"))
     assert raw["schemaVersion"] == 4
@@ -220,7 +220,7 @@ def test_update_of_a_link_records_versions_in_the_store_and_the_project(link_env
     _link_alpha(env, project)
     _drop_versions(project)
     _drop_versions(env["store"].root, state_dir=env["store"].state_dir)
-    update = ["update-skills", "--config", str(env["config_file"])]
+    update = ["skills", "update", "--config", str(env["config_file"])]
     capsys.readouterr()
 
     assert main(update, cwd=project) == 0

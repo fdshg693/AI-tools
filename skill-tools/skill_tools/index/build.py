@@ -159,7 +159,7 @@ def read_index(path: Path, expected_fingerprint: Mapping[str, str] | None = None
         parsed = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
         raise IndexError(
-            f"CLI skill index not found: {path}; run `skill-tools build-index`"
+            f"CLI skill index not found: {path}; run `skill-tools index build`"
         ) from exc
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise IndexError(
@@ -170,7 +170,7 @@ def read_index(path: Path, expected_fingerprint: Mapping[str, str] | None = None
         actual = index["source"]["fingerprint"]
         if dict(actual) != dict(expected_fingerprint):
             raise IndexError(
-                "CLI skill index belongs to another source; run `skill-tools build-index`"
+                "CLI skill index belongs to another source; run `skill-tools index build`"
             )
     return index
 

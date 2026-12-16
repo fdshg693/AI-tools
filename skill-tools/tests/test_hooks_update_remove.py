@@ -111,8 +111,8 @@ def test_skill_operations_keep_hook_records(env, capsys) -> None:
     manifest_file.write_text('{"schemaVersion": 1, "entries": []}', encoding="utf-8")
 
     assert _run(project, config, "install", "--agent", "claude", "nested_rules") == 0
-    assert main(["install-skills", "--config", str(config), "alpha"], cwd=project) == 0
-    assert main(["remove-skills", "alpha"], cwd=project) == 0
+    assert main(["skills", "install", "--config", str(config), "alpha"], cwd=project) == 0
+    assert main(["skills", "remove", "alpha"], cwd=project) == 0
 
     manifest = _manifest(project)
     assert manifest["schemaVersion"] == 4

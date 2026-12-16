@@ -1,4 +1,4 @@
-"""Search and build-index commands."""
+"""`index build` / `index search`."""
 
 from __future__ import annotations
 
@@ -33,17 +33,26 @@ from .arguments import (
 )
 
 
-def _add_search_command(commands) -> None:
-    search = commands.add_parser("search", help="search the CLI-only global index snapshot")
+def _add_index_command(commands) -> None:
+    index = commands.add_parser(
+        "index", help="build and search the CLI-only skill index (lexical + embeddings)"
+    )
+    sub = index.add_subparsers(dest="index_command", required=True, metavar="<index command>")
+    _add_build_index_command(sub)
+    _add_search_command(sub)
+
+
+def _add_search_command(sub) -> None:
+    search = sub.add_parser("search", help="search the CLI-only global index snapshot")
     _add_runtime_arguments(search)
     search.add_argument("--query", "-q", required=True, help="search query")
     search.add_argument("--top", "-k", type=int, default=10, help="number of results to show")
     search.add_argument("--json", action="store_true", help="write results as JSON")
 
 
-def _add_build_index_command(commands) -> None:
-    build_index = commands.add_parser(
-        "build-index", help="rebuild the CLI-only global index from the configured source"
+def _add_build_index_command(sub) -> None:
+    build_index = sub.add_parser(
+        "build", help="rebuild the CLI-only global index from the configured source"
     )
     _add_runtime_arguments(build_index)
     build_index.add_argument(
@@ -77,18 +86,18 @@ def _read_search_index(config):
 
     index = read_index(config.index.path)
     if not _index_matches_configured_source(index, config):
-        raise IndexError("CLI skill index belongs to another source; run `skill-tools build-index`")
+        raise IndexError("CLI skill index belongs to another source; run `skill-tools index build`")
     age = index_age(index)
     if age is None:
         print(
             "warning: CLI skill index has no known build time; "
-            "consider running `skill-tools build-index`",
+            "consider running `skill-tools index build`",
             file=sys.stderr,
         )
     elif age.days > DEFAULT_MAX_AGE_DAYS:
         print(
             f"warning: CLI skill index is {age.days} days old; "
-            "consider running `skill-tools build-index`",
+            "consider running `skill-tools index build`",
             file=sys.stderr,
         )
     return index
@@ -133,7 +142,7 @@ def _warn_about_unknown_results(
     print(
         f"warning: {len(unknown)} of {len(results)} result(s) are not in the source's current "
         f"catalog (the index is out of sync with the source): {shown}; "
-        "run `skill-tools build-index`",
+        "run `skill-tools index build`",
         file=sys.stderr,
     )
 

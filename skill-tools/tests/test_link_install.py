@@ -69,7 +69,7 @@ def _skill(project: Path, name: str = "alpha") -> Path:
 
 
 def _update(env, project: Path, *args: str) -> int:
-    return main(["update-skills", "--config", str(env["config_file"]), *args], cwd=project)
+    return main(["skills", "update", "--config", str(env["config_file"]), *args], cwd=project)
 
 
 def _edit_source(env, text: str) -> None:
@@ -130,11 +130,11 @@ def test_remove_drops_only_the_link_and_its_referrer(env, capsys) -> None:
     project, store = env["project"], env["store"]
     (plan,) = _link(env, project, "alpha")
 
-    assert main(["remove-skills", "alpha", "--dry-run"], cwd=project) == 0
+    assert main(["skills", "remove", "alpha", "--dry-run"], cwd=project) == 0
     assert "link only" in capsys.readouterr().out
     assert is_link_like(_skill(project))
 
-    assert main(["remove-skills", "alpha"], cwd=project) == 0
+    assert main(["skills", "remove", "alpha"], cwd=project) == 0
     assert not _skill(project).exists() and not is_link_like(_skill(project))
     assert _entries(project) == []
     assert (plan.link_target / "SKILL.md").is_file()  # the store copy stays
@@ -153,7 +153,7 @@ def test_remove_never_deletes_a_real_directory_in_place_of_the_link(env) -> None
     link.mkdir()
     (link / "notes.md").write_text("mine\n", encoding="utf-8")
 
-    assert main(["remove-skills", "alpha", "--force"], cwd=project) == 4
+    assert main(["skills", "remove", "alpha", "--force"], cwd=project) == 4
     assert (link / "notes.md").read_text(encoding="utf-8") == "mine\n"
     assert len(_entries(project)) == 1
 
@@ -173,7 +173,7 @@ def test_switch_copy_to_link_and_back(env) -> None:
     # Back to a copy through the CLI, which also forgets the store referrer.
     assert (
         main(
-            ["install-skills", "--config", str(env["config_file"]), "--overwrite", "alpha"],
+            ["skills", "install", "--config", str(env["config_file"]), "--overwrite", "alpha"],
             cwd=project,
         )
         == 0
@@ -273,11 +273,11 @@ def test_commands_refuse_a_project_root_inside_the_store(env) -> None:
     inside = _skill(project)  # a CWD reached through the link resolves into the store
     config = str(env["config_file"])
 
-    assert main(["install-skills", "--config", config, "beta"], cwd=inside) == 2
+    assert main(["skills", "install", "--config", config, "beta"], cwd=inside) == 2
     assert main(["hooks", "install", "--config", config, "--agent", "claude", "x"], cwd=inside) == 2
     assert not (inside / ".skill-tools").exists()
     assert not (inside / ".claude").exists()
 
     # The store root itself is not a project either (removal would skip its referrers).
-    assert main(["remove-skills", "alpha"], cwd=env["store"].root) == 2
+    assert main(["skills", "remove", "alpha"], cwd=env["store"].root) == 2
     assert len(env["store"].list_entries()) == 1

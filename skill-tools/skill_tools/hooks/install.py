@@ -157,7 +157,7 @@ def select_install_targets(
             if shutil.which(tool) is None:
                 warnings.append(
                     f"hook {hook_id} requires the tool {tool!r}, which is not on PATH; "
-                    f"install it with `skill-tools install-tools {tool}`"
+                    f"install it with `skill-tools tools install {tool}`"
                 )
         targets.extend(
             HookTarget(hook, spec, install_dir_for(agent, config, global_scope=global_scope))

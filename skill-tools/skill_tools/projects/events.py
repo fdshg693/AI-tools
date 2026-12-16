@@ -273,7 +273,7 @@ def read_events(*, path: Path | None = None) -> tuple[Event, ...]:
 def read_events_lenient(*, path: Path | None = None) -> tuple[tuple[Event, ...], int]:
     """``(events, skipped)``: like ``read_events`` but an unusable line is counted, not raised.
 
-    For aggregation (``skill-tools report``), where one broken line must not
+    For aggregation (``skill-tools projects report``), where one broken line must not
     stop the whole count. An unreadable file still raises ``EventsError``.
     """
 

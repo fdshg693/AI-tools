@@ -8,7 +8,7 @@ projects ledger (``--all-projects``), each managed entry gets one state:
   checked against the store's own manifest), a link points elsewhere, or a
   hook registration was edited or removed
 - ``source-mismatch``: the configured source differs from the recorded one
-  (``update-skills`` / ``hooks update`` would skip the entry)
+  (``skills update`` / ``hooks update`` would skip the entry)
 - ``not-in-catalog``: the source no longer publishes it
 - ``outdated``: the source has different content (``a -> b``, or
   ``content changed`` when the version is the same)
@@ -18,7 +18,7 @@ projects ledger (``--all-projects``), each managed entry gets one state:
   link points into); the entries are not judged
 
 Nothing is written: no journal recovery, no lock, no ledger touch. The
-decisions reuse the same tests as ``update-skills`` / ``hooks update``
+decisions reuse the same tests as ``skills update`` / ``hooks update``
 (``copy_entry_drift``, ``bundle_file_hashes``, ``_entry_matches_source``,
 ``expected_hook_entry``) without applying them.
 """
@@ -268,7 +268,7 @@ class _Checker:
                 status.state = SOURCE_MISMATCH
                 status.detail = (
                     f"the configured source maps it to store entry {expected}, not "
-                    f"{entry['store']}; reinstall with `install-skills --overwrite`"
+                    f"{entry['store']}; reinstall with `skills install --overwrite`"
                 )
                 return status
             configured = Store.from_config(config).root

@@ -148,8 +148,8 @@ def _ensure_safe_name(name: str) -> None:
 def _missing(name: str, kind: str | None, failures: list[tuple[str, Exception]]) -> CatalogError:
     subject = f"no {kind} named {name!r}" if kind else f"no feedback target named {name!r}"
     hint = (
-        "Check names with `skill-tools list-skills`, `skill-tools list-tools`, "
-        "or `skill-tools workflow list`."
+        "Check names with `skill-tools skills list`, `skill-tools tools list`, "
+        "or `skill-tools workflows list`."
     )
     if not failures:
         return CatalogError(f"{subject}. {hint}")
@@ -158,7 +158,7 @@ def _missing(name: str, kind: str | None, failures: list[tuple[str, Exception]])
 
 
 def _ambiguous(matches: list[FbTarget]) -> CatalogError:
-    lines = ["feedback target is ambiguous; pass --fb-kind or a canonical ID:"]
+    lines = ["feedback target is ambiguous; pass --kind or a canonical ID:"]
     lines.extend(f"{match.kind}: {match.display_id}" for match in matches)
     return CatalogError("\n".join(lines))
 

@@ -35,7 +35,9 @@ CONFIG_FILE_NAME = "skill-tools.yaml"
 
 def _add_config_command(commands) -> None:
     config_command = commands.add_parser("config", help="inspect the resolved configuration")
-    config_commands = config_command.add_subparsers(dest="config_command", required=True)
+    config_commands = config_command.add_subparsers(
+        dest="config_command", required=True, metavar="<config command>"
+    )
     show = config_commands.add_parser(
         "show", help="show the selected config, source, and index path"
     )
@@ -193,7 +195,7 @@ def _explain_managed(scope: InstallScope) -> list[dict]:
 
 
 def _command_config_explain(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> int:
-    from .skills import _select_bundles
+    from .skills_install import _select_bundles
 
     config = _load_runtime_config(args, cwd, scope=scope)
     if args.target is not None:
@@ -254,7 +256,7 @@ def _command_config_explain(args: argparse.Namespace, cwd: Path, scope: InstallS
                 else:
                     print(
                         f"    managed at {prefix}{recorded} (recorded install path; "
-                        "update-skills keeps it, a new install uses the path above)"
+                        "skills update keeps it, a new install uses the path above)"
                     )
         for key in ignored:
             print(f"  ignored with --global: {key} (per-skill keys are project-only)")

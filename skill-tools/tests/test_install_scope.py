@@ -69,13 +69,13 @@ def test_missing_project_dir_exits_2_without_creating_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     missing = tmp_path / "missing"
-    assert main(["installed-skills", "--project-dir", str(missing)], cwd=tmp_path) == 2
+    assert main(["skills", "installed", "--project-dir", str(missing)], cwd=tmp_path) == 2
     assert "--project-dir" in capsys.readouterr().err
     assert not missing.exists()
 
 
 def test_list_skills_does_not_accept_project_dir(tmp_path: Path) -> None:
-    assert main(["list-skills", "--project-dir", str(tmp_path)], cwd=tmp_path) == 2
+    assert main(["skills", "list", "--project-dir", str(tmp_path)], cwd=tmp_path) == 2
 
 
 def test_skill_lifecycle_targets_project_dir_from_another_cwd(
@@ -88,7 +88,9 @@ def test_skill_lifecycle_targets_project_dir_from_another_cwd(
     config = write_config(tmp_path / "config.yaml", source, tmp_path / "index.json")
     scoped = ["--project-dir", str(project)]
 
-    assert main(["install-skills", "--config", str(config), *scoped, "alpha"], cwd=elsewhere) == 0
+    assert (
+        main(["skills", "install", "--config", str(config), *scoped, "alpha"], cwd=elsewhere) == 0
+    )
     assert (project / ".claude" / "skills" / "alpha" / "SKILL.md").is_file()
     assert not (elsewhere / ".claude").exists()
     assert not (elsewhere / ".skill-tools").exists()
@@ -96,24 +98,24 @@ def test_skill_lifecycle_targets_project_dir_from_another_cwd(
     assert manifest["entries"][0]["source"]["path"] == "source"
     assert str(project.resolve() / ".claude" / "skills" / "alpha") in capsys.readouterr().out
 
-    assert main(["installed-skills", *scoped, "--json"], cwd=elsewhere) == 0
+    assert main(["skills", "installed", *scoped, "--json"], cwd=elsewhere) == 0
     entries = json.loads(capsys.readouterr().out)
     assert [entry["installPath"] for entry in entries] == [".claude/skills/alpha"]
-    assert main(["installed-skills", "--json"], cwd=elsewhere) == 0
+    assert main(["skills", "installed", "--json"], cwd=elsewhere) == 0
     assert json.loads(capsys.readouterr().out) == []
 
-    assert main(["update-skills", "--config", str(config), *scoped, "alpha"], cwd=elsewhere) == 0
+    assert main(["skills", "update", "--config", str(config), *scoped, "alpha"], cwd=elsewhere) == 0
     assert "unchanged\tplugins/one/skills/alpha/SKILL.md\t.claude/skills/alpha" in (
         capsys.readouterr().out
     )
     guide = source / "plugins" / "one" / "skills" / "alpha" / "references" / "guide.md"
     guide.write_text("new guide\n", encoding="utf-8")
-    assert main(["update-skills", "--config", str(config), *scoped, "alpha"], cwd=elsewhere) == 0
+    assert main(["skills", "update", "--config", str(config), *scoped, "alpha"], cwd=elsewhere) == 0
     assert capsys.readouterr().out.startswith(
         "update\tplugins/one/skills/alpha/SKILL.md\t.claude/skills/alpha"
     )
 
-    assert main(["remove-skills", *scoped, "alpha"], cwd=elsewhere) == 0
+    assert main(["skills", "remove", *scoped, "alpha"], cwd=elsewhere) == 0
     assert not (project / ".claude" / "skills" / "alpha").exists()
 
 
@@ -130,7 +132,7 @@ def test_project_dir_uses_the_project_yaml_instead_of_the_cwd_yaml(
         encoding="utf-8",
     )
 
-    assert main(["install-skills", "--project-dir", str(project), "alpha"], cwd=elsewhere) == 0
+    assert main(["skills", "install", "--project-dir", str(project), "alpha"], cwd=elsewhere) == 0
     assert (project / "custom" / "alpha" / "SKILL.md").is_file()
     assert not (project / "from-cwd").exists()
 
@@ -225,7 +227,7 @@ def test_resolve_global_scope(isolated_home: dict[str, Path], tmp_path: Path) ->
 def test_global_and_project_dir_are_mutually_exclusive(
     isolated_home: dict[str, Path], tmp_path: Path
 ) -> None:
-    argv = ["installed-skills", "--global", "--project-dir", str(tmp_path)]
+    argv = ["skills", "installed", "--global", "--project-dir", str(tmp_path)]
     assert main(argv, cwd=tmp_path) == 2
 
 
@@ -251,7 +253,7 @@ def test_global_skill_lifecycle_keeps_state_outside_home(
         encoding="utf-8",
     )
 
-    assert main(["install-skills", "--global", "--dry-run", "alpha"], cwd=elsewhere) == 0
+    assert main(["skills", "install", "--global", "--dry-run", "alpha"], cwd=elsewhere) == 0
     assert (
         capsys.readouterr()
         .out.strip()
@@ -259,7 +261,7 @@ def test_global_skill_lifecycle_keeps_state_outside_home(
     )
     assert not (home / ".claude").exists()
 
-    assert main(["install-skills", "--global", "alpha"], cwd=elsewhere) == 0
+    assert main(["skills", "install", "--global", "alpha"], cwd=elsewhere) == 0
     capsys.readouterr()
     installed = home / ".claude" / "skills" / "alpha"
     assert (installed / "SKILL.md").is_file()
@@ -271,25 +273,25 @@ def test_global_skill_lifecycle_keeps_state_outside_home(
     assert entry["installPath"] == ".claude/skills/alpha"
     assert entry["source"]["path"] == str(source.resolve())
 
-    assert main(["installed-skills", "--global", "--json"], cwd=elsewhere) == 0
+    assert main(["skills", "installed", "--global", "--json"], cwd=elsewhere) == 0
     assert [e["installPath"] for e in json.loads(capsys.readouterr().out)] == [
         ".claude/skills/alpha"
     ]
-    assert main(["installed-skills", "--json"], cwd=elsewhere) == 0
+    assert main(["skills", "installed", "--json"], cwd=elsewhere) == 0
     assert json.loads(capsys.readouterr().out) == []
 
-    assert main(["update-skills", "--global", "alpha"], cwd=elsewhere) == 0
+    assert main(["skills", "update", "--global", "alpha"], cwd=elsewhere) == 0
     assert "unchanged\tplugins/one/skills/alpha/SKILL.md\t~/.claude/skills/alpha" in (
         capsys.readouterr().out
     )
     guide = source / "plugins" / "one" / "skills" / "alpha" / "references" / "guide.md"
     guide.write_text("new guide\n", encoding="utf-8")
-    assert main(["update-skills", "--global", "alpha"], cwd=elsewhere) == 0
+    assert main(["skills", "update", "--global", "alpha"], cwd=elsewhere) == 0
     assert capsys.readouterr().out.startswith(
         "update\tplugins/one/skills/alpha/SKILL.md\t~/.claude/skills/alpha"
     )
     assert (installed / "references" / "guide.md").read_text(encoding="utf-8") == "new guide\n"
-    assert main(["remove-skills", "--global", "alpha"], cwd=elsewhere) == 0
+    assert main(["skills", "remove", "--global", "alpha"], cwd=elsewhere) == 0
     assert "remove\tplugins/one/skills/alpha/SKILL.md\t~/.claude/skills/alpha" in (
         capsys.readouterr().out
     )
@@ -310,7 +312,7 @@ def test_global_install_uses_target_global_destinations(
             "  antigravity:\n    destination: .agents/skills\n"
             "    global_destination: .gemini/config/skills\n"
         )
-    argv = ["install-skills", "--config", str(config), "--global"]
+    argv = ["skills", "install", "--config", str(config), "--global"]
 
     assert main([*argv, "--target", "claude,antigravity", "alpha"], cwd=tmp_path) == 0
     assert (home / ".claude" / "skills" / "alpha" / "SKILL.md").is_file()
@@ -330,7 +332,7 @@ def test_global_install_rolls_back_with_state_outside_home(
     home, state = isolated_home["home"], isolated_home["state"]
     source = make_repo(tmp_path / "source")
     config = write_config(tmp_path / "config.yaml", source, tmp_path / "index.json")
-    argv = ["install-skills", "--config", str(config), "--global"]
+    argv = ["skills", "install", "--config", str(config), "--global"]
     assert main([*argv, "alpha"], cwd=tmp_path) == 0
     target = home / ".claude" / "skills" / "alpha"
     (target / "SKILL.md").write_text("local edit\n", encoding="utf-8")
@@ -377,7 +379,7 @@ def test_global_recovers_an_interrupted_journal_in_the_state_dir(
         encoding="utf-8",
     )
 
-    assert main(["installed-skills", "--global"], cwd=tmp_path) == 0
+    assert main(["skills", "installed", "--global"], cwd=tmp_path) == 0
     assert not incoming.exists()
     assert not (state / "transaction.json").exists()
 
@@ -394,17 +396,17 @@ def test_install_and_update_refuse_a_project_rooted_at_home(
     config = write_config(tmp_path / "config.yaml", source, tmp_path / "index.json")
 
     for cwd in (home, tmp_path):  # home itself and one of its ancestors
-        assert main(["install-skills", "--config", str(config), "alpha"], cwd=cwd) == 2
+        assert main(["skills", "install", "--config", str(config), "alpha"], cwd=cwd) == 2
         assert "--global" in capsys.readouterr().err
-        assert main(["update-skills", "--config", str(config)], cwd=cwd) == 2
+        assert main(["skills", "update", "--config", str(config)], cwd=cwd) == 2
         capsys.readouterr()
-    argv = ["install-skills", "--config", str(config), "--project-dir", str(home), "alpha"]
+    argv = ["skills", "install", "--config", str(config), "--project-dir", str(home), "alpha"]
     assert main(argv, cwd=tmp_path) == 2
     assert not (home / ".claude").exists()
 
     # Listing and removal stay available to migrate an existing home manifest.
-    assert main(["installed-skills"], cwd=home) == 0
-    assert main(["remove-skills"], cwd=home) == 0
+    assert main(["skills", "installed"], cwd=home) == 0
+    assert main(["skills", "remove"], cwd=home) == 0
 
 
 def test_config_show_global(
@@ -437,17 +439,17 @@ def test_project_install_warns_about_a_user_wide_copy(
     global_config.parent.mkdir(parents=True)
     write_config(global_config, source, tmp_path / "index.json")
 
-    assert main(["install-skills", "beta"], cwd=project) == 0
+    assert main(["skills", "install", "beta"], cwd=project) == 0
     assert "user-wide" not in capsys.readouterr().err
-    assert main(["install-skills", "--global", "alpha"], cwd=project) == 0
+    assert main(["skills", "install", "--global", "alpha"], cwd=project) == 0
     assert "user-wide" not in capsys.readouterr().err
 
-    assert main(["install-skills", "--dry-run", "alpha"], cwd=project) == 0
+    assert main(["skills", "install", "--dry-run", "alpha"], cwd=project) == 0
     assert (
         "warning: alpha is also installed user-wide (~/.claude/skills/alpha); "
         "agents may load both copies" in capsys.readouterr().err
     )
-    assert main(["install-skills", "alpha"], cwd=project) == 0
+    assert main(["skills", "install", "alpha"], cwd=project) == 0
     err = capsys.readouterr().err
     assert "also installed user-wide" in err
     # The managed copy is not reported a second time as an unmanaged directory.
@@ -473,7 +475,7 @@ def test_project_install_warns_about_an_unmanaged_user_wide_copy(
     # A directory without SKILL.md is not a skill copy.
     (skills / "beta").mkdir()
 
-    assert main(["install-skills", "--dry-run", "alpha", "beta"], cwd=project) == 0
+    assert main(["skills", "install", "--dry-run", "alpha", "beta"], cwd=project) == 0
     err = capsys.readouterr().err
     assert (
         "warning: alpha also exists user-wide, not managed by skill-tools "
