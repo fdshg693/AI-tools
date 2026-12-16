@@ -28,7 +28,8 @@ from skill_tools.install.installer import execute_install
 from skill_tools.install.plan import build_plan
 from skill_tools.install.state import load_project_manifest
 from skill_tools.install.transaction import recover_transaction
-from skill_tools.install.store import Store, install_links
+from skill_tools.install.store import Store
+from skill_tools.install.store_links import install_links
 from skill_tools.models import ConfigError, InstallError
 from skill_tools.source import LocalSource
 

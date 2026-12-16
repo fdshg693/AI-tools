@@ -43,13 +43,9 @@ from ..install.unmanaged import (
     find_unmanaged,
     has_unmanaged_skill,
 )
-from ..install.store import (
-    Referrer,
-    Store,
-    entry_relative_path,
-    install_links,
-    link_entry_files,
-)
+from ..install.store import Store
+from ..install.store_keys import Referrer, entry_relative_path
+from ..install.store_links import install_links, link_entry_files
 from ..models import (
     ConfigError,
     EmptyInstallListError,

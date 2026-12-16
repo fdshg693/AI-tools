@@ -124,7 +124,7 @@ def ensure_not_store_state(scope: InstallScope) -> None:
     entry would leave every project linking to it with a broken link.
     """
 
-    from .store import REFERRERS_FILE
+    from .store_keys import REFERRERS_FILE
 
     if (scope.state_dir / REFERRERS_FILE).exists():
         raise ConfigError(

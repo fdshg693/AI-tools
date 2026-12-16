@@ -14,7 +14,8 @@ from pathlib import Path
 
 from ..catalog import discover_catalog
 from ..config import create_source
-from ..install.store import Store, entry_relative_path
+from ..install.store import Store
+from ..install.store_keys import entry_relative_path
 from ..models import InstallError
 from ..source import display_skill_path
 from .arguments import _add_runtime_arguments, _entry_matches_source, _load_runtime_config

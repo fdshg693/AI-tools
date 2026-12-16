@@ -21,13 +21,11 @@ lock, and the two are never held together (store first, then project).
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
-import re
 import time
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -36,138 +34,24 @@ from ..config import SkillToolsConfig
 from ..fs_links import is_link_like, same_link_target, same_path
 from ..models import ConfigError, InstallError, SkillBundle
 from .installer import execute_install_locked, execute_remove_locked, record_entry_versions_locked
-from .link_install import execute_link_install
 from .plan import InstallPlan
 from .state import load_project_manifest, _project_install_lock
 from .transaction import recover_transaction
 from .manifest import (
     MANIFEST_RELATIVE_PATH,
-    _safe_relative,
     bundle_file_hashes,
-    link_install_path,
-    link_store_root,
     verify_entry,
 )
-
-REFERRERS_FILE = "referrers.json"
-REFERRERS_SCHEMA_VERSION = 1
-GC_GRACE_SECONDS = 3600
-"""A referrer younger than this survives GC even before its link exists.
-
-Taking a store entry and creating the project link are separate transactions
-(store lock, then project lock), so a concurrent ``store gc`` must not remove an
-entry in that window.
-"""
-
-_UNSAFE_KEY_CHARS = re.compile(r"[^a-z0-9._-]+")
-
-
-def _sha256(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def source_key(descriptor: Mapping[str, str]) -> str:
-    """Directory name for a source identity (the same elements ``update-skills`` compares).
-
-    Local sources hash the resolved absolute path (case-folded on Windows, where
-    paths are case-insensitive). GitHub sources keep a readable owner/repository
-    and hash the exact owner/repository/ref, so identities that differ only in
-    case still get different directories on a case-insensitive file system.
-    """
-
-    source_type = descriptor.get("type")
-    if source_type == "local":
-        raw = descriptor.get("path")
-        if not raw:
-            raise InstallError("local source descriptor has no path")
-        path = os.path.normcase(str(Path(raw).expanduser().resolve()))
-        return f"local-{_sha256(path)[:12]}"
-    if source_type == "github":
-        owner, repository, ref = (descriptor.get(key) for key in ("owner", "repository", "ref"))
-        if not owner or not repository or not ref:
-            raise InstallError("GitHub source descriptor needs owner, repository and ref")
-        readable = "-".join(
-            _UNSAFE_KEY_CHARS.sub("_", part.casefold()).strip("._") or "_"
-            for part in (owner, repository)
-        )
-        return f"github-{readable}-{_sha256(f'{owner}/{repository}@{ref}')[:8]}"
-    raise InstallError(f"unsupported source type for the store: {source_type!r}")
-
-
-def entry_relative_path(descriptor: Mapping[str, str], bundle: SkillBundle) -> str:
-    """Store-relative POSIX path of one skill's entry."""
-
-    return "/".join((source_key(descriptor), _sha256(bundle.canonical_id)[:8], bundle.name))
-
-
-@dataclass(frozen=True)
-class Referrer:
-    """One project path that links to a store entry."""
-
-    project_root: Path
-    install_path: str
-    """Project-relative POSIX path of the link."""
-    canonical_id: str
-    store_path: str
-    """Store-relative POSIX path of the entry the link points at."""
-    added_at: float = 0.0
-
-    @property
-    def link(self) -> Path:
-        return self.project_root.joinpath(*PurePosixPath(self.install_path).parts)
-
-    def key(self) -> tuple[str, str]:
-        return (
-            os.path.normcase(os.path.normpath(str(self.project_root))),
-            self.install_path.casefold(),
-        )
-
-    def to_json(self) -> dict[str, Any]:
-        return {
-            "projectRoot": str(self.project_root),
-            "installPath": self.install_path,
-            "canonicalId": self.canonical_id,
-            "storePath": self.store_path,
-            "addedAt": self.added_at,
-        }
-
-
-def _referrer_from_json(value: object) -> Referrer:
-    keys = {"projectRoot", "installPath", "canonicalId", "storePath", "addedAt"}
-    if not isinstance(value, dict) or set(value) != keys:
-        raise InstallError("store referrers file contains an invalid record")
-    root = value["projectRoot"]
-    if not isinstance(root, str) or not root or not Path(root).is_absolute():
-        raise InstallError("store referrer projectRoot must be an absolute path")
-    if not isinstance(value["canonicalId"], str) or not value["canonicalId"]:
-        raise InstallError("store referrer has an invalid canonicalId")
-    added_at = value["addedAt"]
-    if isinstance(added_at, bool) or not isinstance(added_at, (int, float)):
-        raise InstallError("store referrer has an invalid addedAt")
-    return Referrer(
-        project_root=Path(root),
-        install_path=_safe_relative(value["installPath"], "referrer install").as_posix(),
-        canonical_id=value["canonicalId"],
-        store_path=_safe_relative(value["storePath"], "referrer store").as_posix(),
-        added_at=float(added_at),
-    )
-
-
-@dataclass(frozen=True)
-class StoreEntry:
-    """A store entry as ``ensure`` / ``list_entries`` report it."""
-
-    canonical_id: str
-    store_path: str
-    path: Path
-    entry: dict[str, Any]
-    referrers: tuple[Referrer, ...] = ()
-
-
-@dataclass(frozen=True)
-class GcResult:
-    removed: tuple[StoreEntry, ...]
-    pruned_referrers: tuple[Referrer, ...]
+from .store_keys import (
+    GC_GRACE_SECONDS,
+    GcResult,
+    REFERRERS_FILE,
+    REFERRERS_SCHEMA_VERSION,
+    Referrer,
+    StoreEntry,
+    _referrer_from_json,
+    entry_relative_path,
+)
 
 
 @dataclass(frozen=True)
@@ -543,114 +427,3 @@ def _remove_empty_parents(root: Path, paths: Iterable[Path]) -> None:
             except OSError:
                 break
             current = current.parent
-
-
-def install_links(
-    store: Store,
-    source,
-    plan: Sequence[InstallPlan],
-    project_root: Path,
-    *,
-    overwrite: bool,
-    state_dir: Path | None = None,
-) -> tuple[InstallPlan, ...]:
-    """Link install: ensure the store entries, then place the links in the project.
-
-    Two transactions, never nested: the store (entries + referrer records) under
-    the store lock, then the links and the project manifest under the project
-    lock. If the project step fails, the referrer records it added are taken
-    back and the records of links it left in place are restored; a record that
-    survives anyway is harmless (``collect_garbage`` drops it once its grace
-    period is over and no link exists).
-    """
-
-    root = project_root.resolve()
-    store.ensure_outside(root, "project root")
-    for item in plan:
-        # The parent: an existing link at the target would resolve into the store.
-        store.ensure_outside(item.target.parent, "skill destination")
-    with _project_install_lock(root, state_dir=state_dir):
-        recover_transaction(root, state_dir=state_dir)
-        before = load_project_manifest(root, state_dir=state_dir)["entries"]
-    previous = {entry["installPath"].casefold(): entry for entry in before}
-
-    bundles: dict[str, SkillBundle] = {}
-    for item in plan:
-        bundles.setdefault(item.bundle.canonical_id, item.bundle)
-    relative = {
-        canonical_id: entry_relative_path(source.descriptor, bundle)
-        for canonical_id, bundle in bundles.items()
-    }
-    install_paths = [item.target.relative_to(root).as_posix() for item in plan]
-    referrers = [
-        Referrer(
-            project_root=root,
-            install_path=install_path,
-            canonical_id=item.bundle.canonical_id,
-            store_path=relative[item.bundle.canonical_id],
-        )
-        for item, install_path in zip(plan, install_paths, strict=True)
-    ]
-    entries = {
-        entry.canonical_id: entry
-        for entry in store.ensure(source, tuple(bundles.values()), referrers=referrers)
-    }
-    link_plan = tuple(
-        replace(
-            item,
-            # The link records what the store entry holds, which an existing
-            # entry may hold at an older version than the catalog's.
-            bundle=replace(
-                item.bundle, version=entries[item.bundle.canonical_id].entry.get("version")
-            ),
-            mode="link",
-            store_path=entries[item.bundle.canonical_id].store_path,
-            link_target=entries[item.bundle.canonical_id].path,
-        )
-        for item in plan
-    )
-    try:
-        execute_link_install(
-            source.descriptor, link_plan, root, overwrite=overwrite, state_dir=state_dir
-        )
-    except Exception:
-        restored: list[Referrer] = []
-        for install_path in install_paths:
-            old = previous.get(install_path.casefold())
-            if old is None or old["mode"] != "link":
-                continue
-            link = root.joinpath(*PurePosixPath(install_path).parts)
-            old_root = link_store_root(link, old)
-            if old_root is not None and same_path(old_root, store.root):
-                restored.append(Referrer(root, install_path, old["canonicalId"], old["store"]))
-        try:
-            store.remove_referrers(root, install_paths)
-            store.record_referrers(restored)
-        except InstallError:
-            pass  # stale records are only kept until `store gc` checks them
-        raise
-    return link_plan
-
-
-def link_entry_files(project_root: Path, entry: Mapping[str, Any]) -> dict[str, str] | None:
-    """The per-file hashes of the store entry a project link entry points at.
-
-    A link entry records no files; the store's own manifest does. The store is
-    the one the link actually points into (not the configured one), read
-    without its lock or journal recovery, so this never changes the store.
-    None when the link, the store manifest or the store entry is missing.
-    """
-
-    try:
-        link = link_install_path(project_root, entry)
-        base = link_store_root(link, entry)
-        if base is None:
-            return None
-        manifest = load_project_manifest(base, state_dir=base / MANIFEST_RELATIVE_PATH.parent)
-    except (InstallError, OSError):
-        return None
-    wanted = str(entry["store"]).casefold()
-    for item in manifest["entries"]:
-        if item["installPath"].casefold() == wanted:
-            return dict(item["files"])
-    return None

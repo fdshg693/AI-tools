@@ -11,12 +11,8 @@ import pytest
 from skill_tools.catalog import discover_bundles
 from skill_tools.config import load_config
 from skill_tools.fs_links import create_dir_link, remove_link
-from skill_tools.install.store import (
-    Referrer,
-    Store,
-    entry_relative_path,
-    source_key,
-)
+from skill_tools.install.store import Store
+from skill_tools.install.store_keys import Referrer, entry_relative_path, source_key
 from skill_tools.models import ConfigError, InstallError
 from skill_tools.source import LocalSource
 

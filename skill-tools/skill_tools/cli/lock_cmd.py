@@ -17,7 +17,7 @@ from ..install.lockfile import (
     write_lockfile,
 )
 from ..install.scope import InstallScope
-from ..install.store import link_entry_files
+from ..install.store_links import link_entry_files
 from ..models import ConfigError, SkillToolsError
 from .arguments import _add_scope_arguments
 

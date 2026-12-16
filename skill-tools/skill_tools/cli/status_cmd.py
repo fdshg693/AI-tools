@@ -50,7 +50,8 @@ from ..install.manifest import (
     resolve_install_path,
 )
 from ..install.scope import InstallScope, resolve_scope
-from ..install.store import Store, entry_relative_path
+from ..install.store import Store
+from ..install.store_keys import entry_relative_path
 from ..models import (
     InstallError,
     SkillToolsError,
