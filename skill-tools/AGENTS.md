@@ -6,6 +6,8 @@ README は入口だけで、詳細は `docs/` にある。transaction・journal�
 
 @./docs/safety.md
 
+新しいサブコマンドは「名詞グループ + 動詞」の規則に従う（トップレベルの単独動詞はグループをまたぐ操作だけ）。規則の本文はトップレベル `--help` の description（`skill_tools/cli/__init__.py` の `build_parser`）にある。
+
 挙動を変えるときは、該当する docs/ のページも同じ変更で更新する。
 
 - 設定の層・source・index・targets・`--global` の配置先 → [docs/configuration.md](docs/configuration.md)

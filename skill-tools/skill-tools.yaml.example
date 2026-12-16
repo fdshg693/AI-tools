@@ -11,19 +11,19 @@ source:
 index:
   path: ~/.cache/skill-tools/skill-index.json
 
-# Feedback files from `skill-tools --fb`. Omit the key to use <project>/fb in a
+# Feedback files from `skill-tools feedback add`. Omit the key to use <project>/fb in a
 # checkout, or the OS cache skill-tools/fb when pyproject.toml is not shipped.
 # SKILL_TOOLS_FB_DIR overrides this path. Relative paths are resolved from this file.
 fb:
   path: ~/.cache/skill-tools/fb
 
-# Canonical ID that `skill-tools install-skills self` expands to. Optional; the
+# Canonical ID that `skill-tools skills install self` expands to. Optional; the
 # built-in default is the skill-tools-cli companion skill shown here.
 self_skill: tools/_plugin/my-tools/skills/skill-tools-cli/SKILL.md
 
-# Skills that `skill-tools sync-skills` installs (canonical ID, unique name, or self).
+# Skills that `skill-tools skills sync` installs (canonical ID, unique name, or self).
 # Managed skills that are not listed are removed; managed skills already listed are
-# left as they are (`update-skills`, or `sync-skills --update`, refreshes them). A project skill-tools.yaml list
+# left as they are (`skills update`, or `skills sync --update`, refreshes them). A project skill-tools.yaml list
 # replaces the global one (lists are not concatenated).
 # install_skills:
 #   - self
@@ -34,12 +34,12 @@ self_skill: tools/_plugin/my-tools/skills/skill-tools-cli/SKILL.md
 # lock` writes it once regardless. skill-tools 0.9.x and older stop on this key.
 # lockfile: true
 
-# sync-skills / hooks sync also update the managed entries they keep (default false;
+# skills sync / hooks sync also update the managed entries they keep (default false;
 # --no-update overrides it once). Older skill-tools (0.10.x and earlier) reject this key.
 # sync:
 #   update: true
 
-# How install-skills places a skill when --mode is omitted: copy (default) or link.
+# How skills install places a skill when --mode is omitted: copy (default) or link.
 # link copies the skill once into the store below and puts a junction (Windows)
 # or directory symlink in the project; updating the store updates every linked
 # project. --global always copies.
@@ -63,7 +63,7 @@ skills:
       agents: .agents/custom-skills
 
 # Optional named targets for installing one bundle to multiple destinations.
-# Use `skill-tools install-skills --target claude,agents <skill>`.
+# Use `skill-tools skills install --target claude,agents <skill>`.
 targets:
   claude:
     destination: .claude/skills
@@ -71,7 +71,7 @@ targets:
     destination: .agents/skills
 
   # Only targets whose user-wide location differs from the project one need
-  # global_destination (used by `install-skills --global`, home-relative).
+  # global_destination (used by `skills install --global`, home-relative).
   antigravity:
     destination: .agents/skills
     global_destination: .gemini/config/skills
@@ -80,7 +80,7 @@ targets:
 # skills.<id>.destination, then .claude/skills. Without --target:
 # skills.<id>.destination, then .claude/skills.
 
-# Home-relative destination for `install-skills --global` without --target
+# Home-relative destination for `skills install --global` without --target
 # (default .claude/skills). Per-skill `skills:` overrides are not used with --global.
 # Usually set in the global config file: --global never reads a project skill-tools.yaml.
 global_destination: .claude/skills

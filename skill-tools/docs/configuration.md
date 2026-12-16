@@ -26,10 +26,10 @@ index:
 fb:
   path: ~/.cache/skill-tools/fb
 
-# Canonical ID that `install-skills self` expands to (the default is shown).
+# Canonical ID that `skills install self` expands to (the default is shown).
 self_skill: tools/_plugin/my-tools/skills/skill-tools-cli/SKILL.md
 
-# Optional named install targets. Select one or more with `install-skills --target`.
+# Optional named install targets. Select one or more with `skills install --target`.
 targets:
   claude:
     destination: .claude/skills
@@ -44,7 +44,7 @@ skills:
 
 ## 配置先の解決
 
-スキルの配置先（`<配置先>/<スキル名>`）は、次の順で最初に見つかったキーで決まります。キーの名前は `config explain` と `install-skills --dry-run` の表示と同じです。
+スキルの配置先（`<配置先>/<スキル名>`）は、次の順で最初に見つかったキーで決まります。キーの名前は `config explain` と `skills install --dry-run` の表示と同じです。
 
 | 場面                          | 解決順（左が優先）                                                                                                            |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -53,7 +53,7 @@ skills:
 | `--global`・`--target t`      | `targets.<t>.global_destination` → `targets.<t>.destination` → `global_destination` → 組み込み既定 `.claude/skills`（下の節） |
 | `--global`・`--target` 省略   | `global_destination` → 組み込み既定 `.claude/skills`                                                                          |
 
-- `targets.<t>.destination` は名前付き target の配置先です。`install-skills --target claude,agents` のように 1 つのスキルを複数の場所へ入れるときに使います。
+- `targets.<t>.destination` は名前付き target の配置先です。`skills install --target claude,agents` のように 1 つのスキルを複数の場所へ入れるときに使います。
 - `skills.<id>.destinations.<t>` は、そのスキルだけ `--target <t>` の配置先を変えます。`<t>` は `targets:` にある名前でなければなりません（無ければ `ConfigError`）。
 - `skills.<id>.destination` は、**`--target` を省いたときの**そのスキルの配置先です。`--target` 省略時にスキル個別の配置先を書く手段はこのキーだけなので、`destinations.<t>` の旧形式ではなく、別の場面のためのキーです（非推奨ではありません）。`--target` 省略で入れた entry は manifest の `target` が `null` になり、名前付き target で入れた entry とは別物として管理されます。
 - `skills.<id>.destination(s)` はプロジェクト専用で、`--global` では読みません。
@@ -78,13 +78,13 @@ layers (later wins):
   project config: C:\src\proj\skill-tools.yaml
 skill: plugins/one/skills/alpha/SKILL.md (alpha)
   (no --target)	moved/alpha	from skills.plugins/one/skills/alpha/SKILL.md.destination in project config C:\src\proj\skill-tools.yaml
-    managed at .claude/skills/alpha (recorded install path; update-skills keeps it, a new install uses the path above)
+    managed at .claude/skills/alpha (recorded install path; skills update keeps it, a new install uses the path above)
   agents	.agents/skills/alpha	from targets.agents.destination in global config C:\Users\me\AppData\Roaming\skill-tools\skill-tools.yaml
 ```
 
 - `--config` / `SKILL_TOOLS_CONFIG` のときは層をマージしないので、`config file: <path> (single file; ...)` の 1 層だけを出します。`--global` では `project config: not read (--global)` と出し、設定にあるスキル個別のキーを `ignored with --global: ...` として列挙します。
-- `managed at` は manifest に記録済みの entry の場所です。`update-skills` は記録の場所を使うので、設定を変えても既存の entry は動きません。設定の配置先と違うときは括弧書きで差を示します。新しい場所へ移すには `remove-skills` してから `install-skills` します。
-- `install-skills --dry-run`（`sync-skills --dry-run` の install 行も）は、各行の末尾に決め手のキーを `(from targets.agents.destination)` のように添えます（層まで見るときは `config explain`）。実際の install の出力は変わりません。
+- `managed at` は manifest に記録済みの entry の場所です。`skills update` は記録の場所を使うので、設定を変えても既存の entry は動きません。設定の配置先と違うときは括弧書きで差を示します。新しい場所へ移すには `skills remove` してから `skills install` します。
+- `skills install --dry-run`（`skills sync --dry-run` の install 行も）は、各行の末尾に決め手のキーを `(from targets.agents.destination)` のように添えます（層まで見るときは `config explain`）。実際の install の出力は変わりません。
 
 ### 効かない組み合わせの警告
 
@@ -114,9 +114,9 @@ targets:
 
 `--global` の manifest・journal はホームの `.skill-tools/` ではなく、`SKILL_TOOLS_HOME/global`、無ければ Windows は `%LOCALAPPDATA%\skill-tools\global`、それ以外は `$XDG_STATE_HOME/skill-tools/global`（既定 `~/.local/state/skill-tools/global`）に置きます。index と違いキャッシュ領域ではないので、キャッシュを消してもグローバルに入れたスキルの管理情報は残ります。`config show --global` が `scope.state_dir` に場所を出します。
 
-`self_skill` は `install-skills self` の展開先で、空でないリポジトリ相対パスです（絶対パスと `..` は不可）。`skills:` の中には置きません（`skills:` のキーは配置先上書き用の canonical ID だからです）。設定ロード時にファイルの存在は確認せず、実在は install 時にカタログから探します。見つからなければ `skill not found` で終了コード `2` になります。`config show` は解決済みの値を `self_skill:` に出し、`config init` が書くファイルにも既定値を明記します。
+`self_skill` は `skills install self` の展開先で、空でないリポジトリ相対パスです（絶対パスと `..` は不可）。`skills:` の中には置きません（`skills:` のキーは配置先上書き用の canonical ID だからです）。設定ロード時にファイルの存在は確認せず、実在は install 時にカタログから探します。見つからなければ `skill not found` で終了コード `2` になります。`config show` は解決済みの値を `self_skill:` に出し、`config init` が書くファイルにも既定値を明記します。
 
-`sync-skills` が揃える「入れたいスキル」の一覧はトップレベルの `install_skills:` に書きます。要素は `install-skills` と同じ選択子（canonical ID・一意なスキル名・`self`）です。`skills:` の下に置かないのは、`skills:` のキーが配置先上書き用の canonical ID だからです。グローバルとプロジェクトの両方に書いたときは、`hooks.install.<agent>`（[hooks.md](hooks.md)）と同じくプロジェクトの一覧がグローバルの一覧を丸ごと置き換えます（連結しません）。
+`skills sync` が揃える「入れたいスキル」の一覧はトップレベルの `install_skills:` に書きます。要素は `skills install` と同じ選択子（canonical ID・一意なスキル名・`self`）です。`skills:` の下に置かないのは、`skills:` のキーが配置先上書き用の canonical ID だからです。グローバルとプロジェクトの両方に書いたときは、`hooks.install.<agent>`（[hooks.md](hooks.md)）と同じくプロジェクトの一覧がグローバルの一覧を丸ごと置き換えます（連結しません）。
 
 ```yaml
 install_skills:
@@ -127,9 +127,9 @@ install_skills:
 
 `source.type` は `local` または `github` だけです。`config init` が作成するグローバル設定では、source と index の既定値も省略せずに記載します。インデックスの既定保存先は Windows では `%LOCALAPPDATA%\skill-tools\skill-index.json`、XDG では `$XDG_CACHE_HOME/skill-tools/skill-index.json`、それ以外は `~/.cache/skill-tools/skill-index.json` です。`SKILL_TOOLS_HOME` または `index.path` で上書きできます。
 
-使い方のフィードバック（`--fb`）の保存先は `fb.path` です。checkout または editable install（隣に `pyproject.toml` がある）では `<skill-tools プロジェクト>/fb`、wheel などで `pyproject.toml` が同梱されないときは OS キャッシュ領域の `skill-tools/fb`（`SKILL_TOOLS_HOME` を含む）が既定です。優先順は環境変数 `SKILL_TOOLS_FB_DIR`、設定の `fb.path`、既定値です。設定ファイル内の相対パスは、その設定ファイルのあるディレクトリ基準で解決します（`index.path` と同じ）。実行ログの `logs/` とは別のディレクトリです。
+使い方のフィードバック（`feedback add`）の保存先は `fb.path` です。checkout または editable install（隣に `pyproject.toml` がある）では `<skill-tools プロジェクト>/fb`、wheel などで `pyproject.toml` が同梱されないときは OS キャッシュ領域の `skill-tools/fb`（`SKILL_TOOLS_HOME` を含む）が既定です。優先順は環境変数 `SKILL_TOOLS_FB_DIR`、設定の `fb.path`、既定値です。設定ファイル内の相対パスは、その設定ファイルのあるディレクトリ基準で解決します（`index.path` と同じ）。実行ログの `logs/` とは別のディレクトリです。
 
-`source.type: local` のファイル一覧は `git ls-files --cached --others --exclude-standard` で取得します。チェックアウト済みのサブモジュールは、その中でも同じ `git ls-files` を実行し、サブモジュールのパスの下のファイルとして数えます（未初期化のサブモジュールの中身は見えません。アンブレラでは `just sub-init` を先に実行します）。対象が git 管理下でない（`.git` が無い、git が使えない等）場合はディレクトリ走査へフォールバックし、その際は `.git` / `.venv` / `venv` / `node_modules` / `__pycache__` / `.mypy_cache` / `.pytest_cache` / `.ruff_cache` / `.tox` / `.codegraph` / `.pnpm-store` / `.turbo` / `.next` / `.astro` を除外します。フォールバックは gitignore を解釈しないため、fingerprint 計算（`build-index` など）が git 管理下より遅くなります。`config show` は fingerprint を再計算しません。
+`source.type: local` のファイル一覧は `git ls-files --cached --others --exclude-standard` で取得します。チェックアウト済みのサブモジュールは、その中でも同じ `git ls-files` を実行し、サブモジュールのパスの下のファイルとして数えます（未初期化のサブモジュールの中身は見えません。アンブレラでは `just sub-init` を先に実行します）。対象が git 管理下でない（`.git` が無い、git が使えない等）場合はディレクトリ走査へフォールバックし、その際は `.git` / `.venv` / `venv` / `node_modules` / `__pycache__` / `.mypy_cache` / `.pytest_cache` / `.ruff_cache` / `.tox` / `.codegraph` / `.pnpm-store` / `.turbo` / `.next` / `.astro` を除外します。フォールバックは gitignore を解釈しないため、fingerprint 計算（`index build` など）が git 管理下より遅くなります。`config show` は fingerprint を再計算しません。
 
 ## グローバル設定だけで読むキー
 
@@ -150,7 +150,7 @@ projects:
 
 ## lockfile
 
-`lockfile`（真偽値、既定 `false`）を `true` にすると、manifest を書き換える操作の成功後にプロジェクトのルートの `skill-tools.lock` を書き直します（中身・`sync-skills --locked`・`installed-skills --check-lock` は [lockfile.md](lockfile.md)）。
+`lockfile`（真偽値、既定 `false`）を `true` にすると、manifest を書き換える操作の成功後にプロジェクトのルートの `skill-tools.lock` を書き直します（中身・`skills sync --locked`・`skills installed --check-lock` は [lockfile.md](lockfile.md)）。
 
 ```yaml
 lockfile: true
@@ -160,7 +160,7 @@ lockfile: true
 
 ## sync.update
 
-`sync.update`（真偽値、既定 `false`）を `true` にすると、`sync-skills` / `hooks sync` が `--update` を付けたときと同じく、一覧に残っている管理下のスキル・フックの中身の更新まで行います（[commands.md](commands.md#スキル) の `sync-skills`、[hooks.md](hooks.md)）。`--no-update` で 1 回だけ打ち消せます。`sync-skills --locked` では更新しません。
+`sync.update`（真偽値、既定 `false`）を `true` にすると、`skills sync` / `hooks sync` が `--update` を付けたときと同じく、一覧に残っている管理下のスキル・フックの中身の更新まで行います（[commands.md](commands.md#スキル) の `skills sync`、[hooks.md](hooks.md)）。`--no-update` で 1 回だけ打ち消せます。`skills sync --locked` では更新しません。
 
 ```yaml
 sync:
@@ -171,6 +171,6 @@ sync:
 
 ## `repo-tools.yaml` の `description` locator
 
-source の `repo-tools.yaml` の各エントリは、`description` にそのツールの概要の取得元を `<repo相対path>[#<dotted key>]` の1文字列で書けます（例: `tools/llm/aim/pyproject.toml#project.description`）。path は `repo-tools.yaml` からの相対で、`install` と同じ基準です。形式は拡張子で決まり、`.toml` / `.json` / `.yaml` / `.yml` は `#key` が必須でその値を、それ以外はプレーンテキストとして最初の見出し行（先頭の YAML frontmatter は読み飛ばす）を概要にします。`#key` はドット区切りでテーブルや配列を辿れます。locator 未指定のエントリは概要を空で表示し、ファイル・key・型が壊れているときは `list-tools` がエラーで止まります。
+source の `repo-tools.yaml` の各エントリは、`description` にそのツールの概要の取得元を `<repo相対path>[#<dotted key>]` の1文字列で書けます（例: `tools/llm/aim/pyproject.toml#project.description`）。path は `repo-tools.yaml` からの相対で、`install` と同じ基準です。形式は拡張子で決まり、`.toml` / `.json` / `.yaml` / `.yml` は `#key` が必須でその値を、それ以外はプレーンテキストとして最初の見出し行（先頭の YAML frontmatter は読み飛ばす）を概要にします。`#key` はドット区切りでテーブルや配列を辿れます。locator 未指定のエントリは概要を空で表示し、ファイル・key・型が壊れているときは `tools list` がエラーで止まります。
 
 設定例は [skill-tools.yaml.example](../skill-tools.yaml.example) を参照してください。

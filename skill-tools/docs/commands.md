@@ -91,7 +91,7 @@ skill-tools search --query "ローカルでベクトル検索したい" --top 5 
 ## スキル
 
 - `list-skills` は `source path<TAB>skill name<TAB>file count` を標準出力へ出し、解決済み source を stderr に出します。source path は local なら SKILL.md の絶対パス、GitHub なら `https://github.com/<owner>/<repo>/blob/<commit>/<path>` です。
-  - `--with-counts` は末尾に、そのスキルを今管理している台帳のスコープ数（プロジェクト + `--global`。`report` の `current`）の列を足します。数え方は [projects.md の「インストール数の集計」](projects.md#インストール数の集計report)。
+  - `--with-counts` は末尾に、そのスキルを今管理している台帳のスコープ数（プロジェクト + `--global`。`report` の `current`）の列を足します。数え方は [projects.md の「インストール数の集計」](projects.md#インストール数の集計projects-report)。
 - `install-skills` は config の source から bundle を全件 staging してから配置します。選択子は source path・リポジトリ相対の canonical ID・一意な skill 名のいずれかです。既存 skill は `--overwrite` なしでは変更しません。`--dry-run` はコピーしません。コピー対象は[バンドルコピーの除外/包含ポリシー](bundle-policy.md)で絞り込まれ、`.venv` などの生成物や `.env` は既定で同梱されません。
   - 選択子がカタログに無く、それが source 内に実在する `SKILL.md` のパス（canonical ID、または local source の絶対パス）なら、`skill not found: <選択子> (<canonical ID> exists in the source but is not registered in ai-tools.yaml, ...)` と出します（終了コード `2`）。名前での指定は未登録の領域を探しません（source 全体の走査と同名の誤検出を避けるため）。
   - プロジェクトへ入れるとき（`--global` でないとき）、同じスキル名がグローバルの manifest にあれば `warning: <name> is also installed user-wide (~/...); agents may load both copies` を stderr に出して続行します（`--dry-run` も同じ）。manifest に無くても、各 target のユーザー全体の配置先（`--global` と同じ解決順。既定 `~/.claude/skills/`）に同名で `SKILL.md` を含むディレクトリがあれば、`warning: <name> also exists user-wide, not managed by skill-tools (~/...); agents may load both copies` を出します（手置き・旧版のコピー。`remove-skills --global` では消せません）。中身は比べず、manifest で報告したパスは重ねて報告しません。プラグイン経由の重複は確かめません。
@@ -124,7 +124,7 @@ skill-tools search --query "ローカルでベクトル検索したい" --top 5 
   - `--update`（または設定 `sync.update: true`。[configuration.md](configuration.md#syncupdate)）を付けると、一覧に残っている管理下のスキルの中身の更新（`update-skills` を選択子なしで実行したのと同じ処理）まで行います。source が設定と違う entry は警告して飛ばし、カタログから消えたものは残します。drift 検査は削除・更新・追加のすべてについて先に済ませ、1 つでも引っかかれば何も変えません。適用の順は削除→更新→追加で、段ごとのトランザクションです。`--no-update` は設定の `sync.update: true` を 1 回だけ打ち消します。
   - **`--update` を付けると `--force` の意味が広がります**: 消すスキルの drift に加えて、更新するスキルの drift（手で編集したファイル）も上書きします。先に `--dry-run` で確認してください。
   - `--locked` は `--update` と併用できません（終了コード `2`。lockfile が中身を固定するため）。設定の `sync.update: true` は `--locked` のときは効きません。
-  - `--locked` は、変更の前に `skill-tools.lock` と `install_skills`・source のバンドル・入っているスキルを比べ、違えば一覧を出して何も変えずに終了コード `4` で止まります（[lockfile.md](lockfile.md#sync-skills---locked)）。`--global` とは併用できません。
+  - `--locked` は、変更の前に `skill-tools.lock` と `install_skills`・source のバンドル・入っているスキルを比べ、違えば一覧を出して何も変えずに終了コード `4` で止まります（[lockfile.md](lockfile.md#skills-sync---locked)）。`--global` とは併用できません。
 - `update-skills` / `sync-skills` に `--all-projects` を付けると、[プロジェクト台帳](projects.md)の全スコープへ順に実行します（各プロジェクトの設定を読み直し、1 つの失敗で止まらず、最後に集計と最大の終了コード）。対象・順序・飛ばすスコープ・終了コードは [projects.md](projects.md#全スコープへの操作--all-projects)。
 - `lock [--project-dir DIR]` は manifest から `skill-tools.lock` を書き出します（中身が同じなら `unchanged`）。設定に `lockfile: true` があれば、manifest を書き換える操作の成功後に自動で書き直します（`--dry-run`・`--global` を除く）。`installed-skills --check-lock` は manifest と lockfile だけを比べ、ずれがあれば一覧を出して終了コード `4` です。詳細は [lockfile.md](lockfile.md)。
 - `update-skills [skill...]` はmanifest記録を起点に、同じsource identityのentryだけを更新します。GitHubは同じowner/repository/refを再解決します。選択したentryのsourceが設定と異なる場合は暗黙切替を拒否し、catalogから消えたskillは警告して配置を保持します。`remove-skills [skill...]` はsource・catalog・network不要で、manifest entryのみを対象にします。選択子はcanonical ID、bundle名またはproject-relative install pathです。
@@ -187,7 +187,7 @@ skill-tools search --query "ローカルでベクトル検索したい" --top 5 
   - `--sort` の既定は `current`（今の導入数の多い順）、`total` はインストール回数の多い順、`name` は ID 順です。
   - `--offline` は source を読まず、カタログ（未導入のスキル・`catalog` 列）と管理外のコピー（`unmanaged` 列）を出しません（`-` / `null`）。
   - `--config` / `--source` / `--repo` / `--github-*` は、未導入のスキルを出すためのカタログだけを選びます。管理外のコピーの照合は、各スコープ自身の設定で行います。
-  - 数の定義・数えないもの・終了コードは [projects.md の「インストール数の集計」](projects.md#インストール数の集計report)。
+  - 数の定義・数えないもの・終了コードは [projects.md の「インストール数の集計」](projects.md#インストール数の集計projects-report)。
 - `projects list|scan|prune|forget` は、skill-tools が管理するプロジェクトと `--global` の台帳を表示・取り込み・掃除します。挙動・記録の範囲・無効化は [projects.md](projects.md)。
 - `config show` は採用した設定ファイル、グローバル設定ファイルのパス、`config.cwd`（CWD の `skill-tools.yaml`。`--project-dir` 指定時は `(not read: --project-dir)` を付ける）と `config.project`（実際に重ねるプロジェクトの `skill-tools.yaml` と `found` / `missing`）、source 種別、index path、fb path、解決済みの `self_skill` を出して終了します。`SKILL_TOOLS_FB_DIR` で上書きしているときはそのパスも出します。API key の値は出しません。
   - `source.*` は**スキルカタログの取得元**（local ならリポジトリのパス）で、この CLI 自身の場所ではありません。CLI 自身は `package.pyproject`（`pyproject.toml` の絶対パス）と `package.readme`（`[project].readme` が指すファイル）で出します。wheel など `pyproject.toml` が同梱されないインストールでは `package.pyproject: (not shipped with this install)` と `package.dir`（`skill_tools` パッケージの場所）を出し、`package.readme` は出さず終了コード `0` で終わります。
