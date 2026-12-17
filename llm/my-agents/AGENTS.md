@@ -56,7 +56,7 @@ just --justfile tools/llm/my-agents/justfile tools-yaml
 # 新しいエージェント設定YAMLを生成する（agents/<name>.yaml に出力）
 uv run my-agents new-agent my-new-agent \
   --system-prompt "あなたは..." \
-  --model gpt-5.6-luna \
+  --model gpt-6.1-terra \
   --tool get_time
 ```
 
@@ -70,7 +70,7 @@ uv run my-agents new-agent my-new-agent \
 
 ````yaml
 name: time-agent          # エージェント名（表示用）
-model: gpt-5.6-luna        # OpenAIのモデルID（例: gpt-5.6-luna, gpt-5.6-terra）
+model: gpt-6.1-terra        # OpenAIのモデルID（例: gpt-6.1-terra, gpt-6.2-sol）
 system_prompt: |            # システムプロンプト
   あなたは現在時刻を答えるアシスタントです。
   ...
@@ -78,6 +78,8 @@ tools:                        # my_agents/tools/ の TOOL_REGISTRY のキーを�
   - get_time
 base_url: null                 # 省略可。OpenAI互換の別APIを使う場合のみ指定
 ```　
+
+モデルの既定はアンブレラの `registry/models.yaml` の役割（`openai-api` surface）に従う。
 
 ## スキル（`skills/`）
 
