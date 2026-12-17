@@ -4,8 +4,8 @@
     "ds-flash": {
       "enable": true,
       "provider": "openrouter",
-      "id": "deepseek/deepseek-v4.1-flash-1214",
-      "description": "既定。registry/models.yaml の simple。長い snapshot を安く読ませる用途向け。単価は openrouter-site を参照。"
+      "id": "deepseek/deepseek-v4-flash-0731",
+      "description": "既定。registry/models.yaml の deepseek-v4-flash（pwdo 専用の例外）。simple の v4.1 はこの用途で成功率が落ちる（README の実測）。単価は openrouter-site を参照。"
     },
     "kimi": {
       "enable": true,
