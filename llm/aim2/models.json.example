@@ -1,29 +1,29 @@
 {
-  "default": "glm-5.3-flash",
+  "default": "ds-flash",
   "models": {
-    "glm-5.3-flash": {
+    "ds-flash": {
       "enable": true,
       "provider": "openrouter",
-      "id": "z-ai/glm-5.3-flash",
-      "description": "OpenRouter 経由の高速・低コストモデル（デフォルト）。"
+      "id": "deepseek/deepseek-v4.1-flash-1214",
+      "description": "OpenRouter 経由の低コストモデル（デフォルト。registry/models.yaml の simple）。"
     },
-    "gemini-2.5-flash": {
+    "gemini-3.8-flash": {
       "enable": true,
       "provider": "google",
-      "id": "gemini-2.5-flash",
-      "description": "Google Gemini 2.5 Flash 高速マルチモーダルモデル。"
+      "id": "gemini-3.8-flash",
+      "description": "Google Gemini 3.8 Flash（Google 直 API）。"
     },
-    "gpt-4o-mini": {
+    "gpt-6.1-terra": {
       "enable": true,
       "provider": "openai",
-      "id": "gpt-4o-mini",
-      "description": "OpenAI の高速・低コストモデル。"
+      "id": "gpt-6.1-terra",
+      "description": "OpenAI GPT-6.1 Terra（OpenAI 直 API）。"
     },
-    "claude-3-7-sonnet": {
+    "claude-haiku-5-5": {
       "enable": true,
       "provider": "anthropic",
-      "id": "claude-3-7-sonnet-20250219",
-      "description": "Anthropic Claude 3.7 Sonnet。"
+      "id": "claude-haiku-5-5",
+      "description": "Anthropic Claude Haiku 5.5（Anthropic 直 API）。"
     },
     "llama3.2": {
       "enable": true,
