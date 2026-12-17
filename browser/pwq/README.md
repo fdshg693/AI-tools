@@ -106,12 +106,13 @@ pwq snapshot --pwq-summarize                    # 通常コマンドに要約を
 無ければ `models.json.example` にフォールバックするので、clone 直後でも動く。
 `models.json` と `.env` は `.gitignore` 済み。
 
-| alias                   | id                             | 用途                                           |
-| ----------------------- | ------------------------------ | ---------------------------------------------- |
-| `flash-lite` **(既定)** | `google/gemini-2.5-flash-lite` | $0.10/M 入力・1M ctx。長い snapshot を安く読む |
-| `flash`                 | `google/gemini-2.5-flash`      | 読み落とすときの一段上                         |
-| `glm-flash`             | `z-ai/glm-5.3-flash`           | aim2 の既定と同じ                              |
-| `nano`                  | `openai/gpt-5-nano`            | 最安クラス                                     |
+| alias                 | id                                  | 用途                                |
+| --------------------- | ----------------------------------- | ----------------------------------- |
+| `ds-flash` **(既定)** | `deepseek/deepseek-v4.1-flash-1214` | 長い snapshot を安く読む            |
+| `kimi`                | `moonshotai/kimi-k3.1-pro`          | `ds-flash` で読み落とすときの一段上 |
+
+既定はアンブレラの `registry/models.yaml` の役割に従う（`ds-flash` = simple、`kimi` = daily）。単価は
+[openrouter-site](../../../site/openrouter-site/README.md) を参照。
 
 プロバイダは **OpenRouter のみ**。OpenRouter 自体が各社へのルータなので、二重の抽象は持たない。
 鍵は `OPENROUTER_API_KEY`。プロセス環境変数を優先し、無ければツール直下の `.env`（`tools/browser/pwq/.env`）

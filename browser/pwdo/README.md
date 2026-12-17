@@ -73,6 +73,10 @@ pwdo は `PWDO_PWQ` → PATH 上の `pwq` → 隣の `tools/browser/pwq/dist/cli
 1 走行では 37 % 安い —— ステップ数が少なく、読み込む snapshot の回数自体が減るため
 （平均入力 31,376 tok に対し `nano` は 39,679 tok）。**既定を選ぶときは単価ではなく 1 走行の実測で比べる。**
 
+この実測（2026-09）の `ds-flash` は `deepseek/deepseek-v4-flash-0731` で、ほかの alias は当時の `models.json` のもの。
+今の `models.json.example` は alias を `ds-flash`（`deepseek/deepseek-v4.1-flash-1214`）と `kimi`（`moonshotai/kimi-k3.1-pro`）の
+2 つにしており、既定はアンブレラの `registry/models.yaml` の役割（simple）に従う。新しい ID での実測は未取得。
+
 **上限値 `--max-steps=20` / `--max-usd=0.05` / `--timeout=180` はこの実測で据え置きと判断した。**
 pass した走行の最大ステップは 18 で、コスト上限より**ステップ上限が先に効く**構成になっている。
 
@@ -205,7 +209,7 @@ pwdo は素通ししない（自分のコマンドしか受けない）ので衝
   "status": "done",
   "session": "shop",
   "instruction": "カタログから「Wireless Mouse」を探してカートに入れる",
-  "model": "flash-lite",
+  "model": "ds-flash",
   "steps": 7,
   "log": [
     "observe: 34 refs",
@@ -228,7 +232,7 @@ pwdo は素通ししない（自分のコマンドしか受けない）ので衝
     "actions": 4
   },
   "cost": {
-    "model": "google/gemini-2.5-flash-lite",
+    "model": "deepseek/deepseek-v4.1-flash-1214",
     "inputTokens": 18420,
     "outputTokens": 610,
     "usd": 0.0021

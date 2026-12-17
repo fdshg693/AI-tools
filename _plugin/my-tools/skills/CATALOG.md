@@ -290,7 +290,7 @@ meta:
   requires_skills: ms-learn
   status: stable
   description: no description
-  version: 1.0.5
+  version: 1.0.6
 ---
 
 - parallel-agent-worktree

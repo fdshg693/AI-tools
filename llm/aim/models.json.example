@@ -1,15 +1,15 @@
 {
-  "default": "glm-5.3-flash",
+  "default": "ds-flash",
   "models": {
-    "glm-5.3-flash": {
+    "ds-flash": {
       "enable": true,
-      "id": "z-ai/glm-5.3-flash",
-      "description": "デフォルトモデル。"
+      "id": "deepseek/deepseek-v4.1-flash-1214",
+      "description": "標準の選択（registry/models.yaml の simple）。特に理由がなければこれを使う。"
     },
-    "gemini-3.8-flash": {
+    "kimi": {
       "enable": true,
-      "id": "google/gemini-3.8-flash",
-      "description": "高精度が求められる場合のエスカレーション先。"
+      "id": "moonshotai/kimi-k3.1-pro",
+      "description": "ds-flash の応答が明らかに不十分なときのエスカレーション先（registry/models.yaml の daily）。"
     }
   }
 }

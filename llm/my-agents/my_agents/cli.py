@@ -158,7 +158,7 @@ def list_agents() -> None:
 def new_agent(
     name: str = typer.Argument(..., help="エージェント名(表示用。ファイル名にも使用)"),
     system_prompt: str = typer.Option(..., "--system-prompt", help="システムプロンプト"),
-    model: str = typer.Option("gpt-5.6-luna", "--model", help="使用するモデルID"),
+    model: str = typer.Option("gpt-6.1-terra", "--model", help="使用するモデルID"),
     tools: list[str] = typer.Option(
         [], "--tool", help="使用するツール名(繰り返し指定可)。my-agents list-tools で確認できる"
     ),

@@ -49,31 +49,31 @@ cp tools/llm/aim2/.env.example tools/llm/aim2/.env
 
 ```json
 {
-  "default": "glm-5.3-flash",
+  "default": "ds-flash",
   "models": {
-    "glm-5.3-flash": {
+    "ds-flash": {
       "enable": true,
       "provider": "openrouter",
-      "id": "z-ai/glm-5.3-flash",
-      "description": "OpenRouter 経由の高速・低コストモデル（デフォルト）。"
+      "id": "deepseek/deepseek-v4.1-flash-1214",
+      "description": "OpenRouter 経由の低コストモデル（デフォルト。registry/models.yaml の simple）。"
     },
-    "gemini-2.5-flash": {
+    "gemini-3.8-flash": {
       "enable": true,
       "provider": "google",
-      "id": "gemini-2.5-flash",
-      "description": "Google Gemini 2.5 Flash 高速マルチモーダルモデル。"
+      "id": "gemini-3.8-flash",
+      "description": "Google Gemini 3.8 Flash（Google 直 API）。"
     },
-    "gpt-4o-mini": {
+    "gpt-6.1-terra": {
       "enable": true,
       "provider": "openai",
-      "id": "gpt-4o-mini",
-      "description": "OpenAI の高速・低コストモデル。"
+      "id": "gpt-6.1-terra",
+      "description": "OpenAI GPT-6.1 Terra（OpenAI 直 API）。"
     },
-    "claude-3-7-sonnet": {
+    "claude-haiku-5-5": {
       "enable": true,
       "provider": "anthropic",
-      "id": "claude-3-7-sonnet-20250219",
-      "description": "Anthropic Claude 3.7 Sonnet。"
+      "id": "claude-haiku-5-5",
+      "description": "Anthropic Claude Haiku 5.5（Anthropic 直 API）。"
     },
     "llama3.2": {
       "enable": true,
@@ -88,6 +88,7 @@ cp tools/llm/aim2/.env.example tools/llm/aim2/.env
 - 追加・改名・有効/無効・デフォルト変更・説明の更新は `models.json` を編集するだけ。コードの変更は不要
 - `enable` は必須の真偽値。`true` のモデルだけが `--model` / `--list-models` / `--ai-help` に表示される
 - `default` は `enable: true` の略記でなければならない
+- example の既定と各 provider の ID はアンブレラの `registry/models.yaml` の役割に従う（単価は [openrouter-site](../../../site/openrouter-site/README.md) を参照）
 
 ## 使い方
 
@@ -96,10 +97,10 @@ cp tools/llm/aim2/.env.example tools/llm/aim2/.env
 aim2 --prompt "フランスの首都は？"
 
 # 特定モデルを指定して呼び出す
-aim2 --model claude-3-7-sonnet --prompt "Hello"
+aim2 --model claude-haiku-5-5 --prompt "Hello"
 
 # 標準入力からプロンプトを渡す
-echo "TypeScript の利点は？" | aim2 --model gpt-4o-mini
+echo "TypeScript の利点は？" | aim2 --model gpt-6.1-terra
 
 # 自動発行された session_id は標準エラーに表示される
 aim2 --prompt "設計案を3つ出して"
@@ -124,8 +125,8 @@ aim2 --ai-help
 
 # 入力・出力単価（$/M tokens）を表示（OpenRouter Models API またはローカル 0$）
 aim2 --cost
-aim2 --cost --model glm-5.3-flash
-aim2 --cost --format json --model glm-5.3-flash
+aim2 --cost --model ds-flash
+aim2 --cost --format json --model ds-flash
 
 # 人間向けヘルプ表示
 aim2 --help
@@ -191,7 +192,7 @@ aim2 --version
 ```json
 {
   "timestamp": "2026-09-15T04:30:00.000Z",
-  "model": "gpt-4o-mini",
+  "model": "gpt-6.1-terra",
   "provider": "openai",
   "prompt": "設計案を3つ出して",
   "response": "案1: ...",
