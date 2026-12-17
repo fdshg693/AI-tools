@@ -14,22 +14,44 @@ from pathlib import Path
 
 from ..catalog import discover_catalog
 from ..config import create_source
-from ..install.store import Store, entry_relative_path
+from ..install.store import Store
+from ..install.store_keys import entry_relative_path
 from ..models import InstallError
 from ..source import display_skill_path
-from .arguments import _add_runtime_arguments, _entry_matches_source, _load_runtime_config
+from .arguments import (
+    _examples,
+    _add_runtime_arguments,
+    _entry_matches_source,
+    _load_runtime_config,
+)
 from .recording import record_store_updates
-from .skills import _select_managed_entries
+from .skills_common import _select_managed_entries
 
 
 def _add_store_command(commands) -> None:
     store = commands.add_parser(
-        "store", help="inspect and maintain the shared skill store used by --mode link"
+        "store",
+        help="inspect and maintain the shared skill store used by --mode link",
+        description=(
+            "The store holds one shared copy of each skill installed with --mode link and "
+            "records which project paths link to it (referrers). Store commands choose the "
+            "config with --config / --source ...; they take no --project-dir or --global, as "
+            "the store belongs to no project. How link mode works: docs/link-mode-and-store.md."
+        ),
     )
-    subcommands = store.add_subparsers(dest="store_command", required=True)
+    subcommands = store.add_subparsers(
+        dest="store_command", required=True, metavar="<store command>"
+    )
 
     list_command = subcommands.add_parser(
-        "list", help="list store entries with the number of recorded links"
+        "list",
+        help="list store entries with the number of recorded links",
+        description=(
+            "Print `store_path<TAB>canonical_id<TAB>links<TAB>source`; links is the number of "
+            "recorded referrers (not checked against the disk). The store location goes to "
+            "stderr."
+        ),
+        epilog=_examples("skill-tools store list", "skill-tools store list --json"),
     )
     _add_runtime_arguments(list_command, index_path=False)
     list_command.add_argument("--json", action="store_true", help="write store entries as JSON")
@@ -37,6 +59,14 @@ def _add_store_command(commands) -> None:
     update = subcommands.add_parser(
         "update",
         help="refresh store entries from the configured source (every linked project follows)",
+        description=(
+            "Update store entries from the configured source without going through a project; "
+            "every project linked to an entry sees the change. Select by canonical ID, skill "
+            "name, or store path; none means every entry. An entry from another source exits "
+            "4 when selected and is skipped with a warning otherwise. An entry edited by hand "
+            "stops as drift; --force replaces it."
+        ),
+        epilog=_examples("skill-tools store update --dry-run"),
     )
     _add_runtime_arguments(update, index_path=False)
     update.add_argument(
@@ -47,7 +77,17 @@ def _add_store_command(commands) -> None:
         "--force", action="store_true", help="replace store entries whose files were edited"
     )
 
-    gc = subcommands.add_parser("gc", help="remove store entries that no project links to")
+    gc = subcommands.add_parser(
+        "gc",
+        help="remove store entries that no project links to",
+        description=(
+            "Drop referrer records whose project path no longer links to the entry, then "
+            "delete entries with no referrer left. Records younger than one hour whose path "
+            "does not exist yet are kept (the link may be about to be created). A drifted "
+            "entry stops the run instead of being deleted."
+        ),
+        epilog=_examples("skill-tools store gc --dry-run"),
+    )
     _add_runtime_arguments(gc, index_path=False)
     gc.add_argument("--dry-run", action="store_true", help="show entries without removing")
 

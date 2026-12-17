@@ -2,7 +2,7 @@
 
 [README](../README.md) に戻る。
 
-`install-skills` が skill をコピーするときは、[configuration.md](configuration.md) のファイル一覧（`git ls-files` / git 無し時のディレクトリ走査）に加えて、次の順で**一方向に**判定します。適用範囲は全スキル共通で、プラグインやスキル単位の設定はありません。
+`skills install` が skill をコピーするときは、[configuration.md](configuration.md) のファイル一覧（`git ls-files` / git 無し時のディレクトリ走査）に加えて、次の順で**一方向に**判定します。適用範囲は全スキル共通で、プラグインやスキル単位の設定はありません。
 
 1. **組み込みの既定除外** — `.git/` / `.venv/` / `venv/` / `node_modules/` / `__pycache__/` / `.mypy_cache/` / `.pytest_cache/` / `.ruff_cache/` / `.tox/` / `.codegraph/` / `.pnpm-store/` / `.turbo/` / `.next/` / `.astro/` と `.env`（大文字小文字を問わない）
 2. **source の `tools/skill-tools/.gitignore`** — gitignore 構文（`**`・`!` 否定・末尾 `/` のディレクトリ指定）をそのまま評価

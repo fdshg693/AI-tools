@@ -14,10 +14,10 @@ other link is the user's own layout and is skipped.
 Matching narrows the catalog by the SKILL.md ``name`` and decides by the
 bundle hashes: the directory is hashed with the same bundle-relative paths and
 the same bundle policy as a manifest record, so ``identical`` means the files
-``adopt`` would record are exactly the ones on disk. Plugin-provided skills
+``skills adopt`` would record are exactly the ones on disk. Plugin-provided skills
 (``~/.claude/plugins/`` etc.) are outside every destination and never seen.
 
-Finding and matching write nothing. ``execute_adopt`` (``skill-tools adopt``)
+Finding and matching write nothing. ``execute_adopt`` (``skill-tools skills adopt``)
 is the one writer: under the project lock it hashes each directory again and
 records it as a ``copy`` manifest entry in place, without moving any file.
 """
@@ -36,14 +36,11 @@ import yaml
 from ..catalog import _FRONTMATTER
 from ..fs_links import is_link_like, link_target
 from ..models import ConfigError, InstallError, SkillRecord
-from .installer import (
-    _project_install_lock,
-    load_project_manifest,
-    manifest_path,
-    recover_transaction,
-    resolve_install_target,
-)
-from .manifest import make_entry, write_manifest
+from .plan import resolve_install_target
+from .state import load_project_manifest, manifest_path, _project_install_lock
+from .transaction import recover_transaction
+from .manifest import write_manifest
+from .manifest_entries import make_entry
 from .policy import DEFAULT_EXCLUDED_DIRECTORIES, BundlePolicy
 
 DEFAULT_SKILL_DESTINATION = ".claude/skills"
@@ -203,7 +200,8 @@ def directory_hashes(directory: Path, policy: BundlePolicy) -> tuple[dict[str, s
 
     Paths are directory-relative POSIX, filtered by ``policy`` like a bundle;
     dependency/cache directories (``.venv/``, ``__pycache__/`` ...) are pruned
-    when the policy has no include list. Links are listed, never followed.
+    when the policy has no include list. Links are listed, never followed; a
+    link with one of those names (even a broken one) is ignored altogether.
     """
 
     hashes: dict[str, str] = {}
@@ -215,6 +213,9 @@ def directory_hashes(directory: Path, policy: BundlePolicy) -> tuple[dict[str, s
         for name in sorted(dirs):
             relative = (base / name).as_posix()
             if is_link_like(current_path / name):
+                # A linked .venv / node_modules is as much a by-product as a real one.
+                if name in DEFAULT_EXCLUDED_DIRECTORIES:
+                    continue
                 if policy.keep(relative):
                     links.append(relative)
                 continue
@@ -230,7 +231,9 @@ def directory_hashes(directory: Path, policy: BundlePolicy) -> tuple[dict[str, s
                 continue
             file_path = current_path / name
             if is_link_like(file_path):
-                links.append(relative)
+                # A broken link is listed among the files; the same names are ignored.
+                if name not in DEFAULT_EXCLUDED_DIRECTORIES:
+                    links.append(relative)
                 continue
             hashes[relative] = hashlib.sha256(file_path.read_bytes()).hexdigest()
     return hashes, links
@@ -330,7 +333,7 @@ def classify(
 # -- adopt --------------------------------------------------------------------
 
 DEFAULT_TARGET = "default"
-"""``adopt --target default``: record the entry without a target (the default destination)."""
+"""``skills adopt --target default``: record the entry without a target (the default destination)."""
 
 
 @dataclass(frozen=True)
@@ -442,7 +445,7 @@ def execute_adopt(
             if links or local != dict(plan.expected):
                 raise InstallError(
                     f"{found.install_path} changed since it was checked; "
-                    "run `installed-skills --unmanaged` again"
+                    "run `skills installed --unmanaged` again"
                 )
             entry = make_entry(
                 canonical_id=plan.record.canonical_id,

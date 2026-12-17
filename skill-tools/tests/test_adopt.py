@@ -10,7 +10,7 @@ import pytest
 
 from skill_tools.cli import main
 from skill_tools.config import events_path
-from skill_tools.install.installer import load_project_manifest, manifest_path
+from skill_tools.install.state import load_project_manifest, manifest_path
 from skill_tools.install.scope import InstallScope
 from skill_tools.install.unmanaged import (
     AdoptPlan,
@@ -42,7 +42,7 @@ def _copy_alpha(source: Path, destination: Path, name: str = "alpha") -> Path:
 
 
 def _adopt(config: Path, cwd: Path, *argv: str) -> int:
-    return main(["adopt", "--config", str(config), *argv], cwd=cwd)
+    return main(["skills", "adopt", "--config", str(config), *argv], cwd=cwd)
 
 
 def _entries(project: Path) -> list[dict]:
@@ -76,7 +76,7 @@ def test_identical_copy_is_recorded_in_place(env, capsys) -> None:
     assert (target / "SKILL.md").stat().st_mtime_ns == mtime
     assert (target / "__pycache__" / "x.pyc").exists()
     # The adopted entry is a normal managed copy: no drift, nothing to update.
-    assert main(["update-skills", "--config", str(config), "--dry-run"], cwd=project) == 0
+    assert main(["skills", "update", "--config", str(config), "--dry-run"], cwd=project) == 0
     assert "drift" not in capsys.readouterr().err
     [event] = [e for e in _events() if e["operation"] == "adopt"]
     assert (event["id"], event["scope"], event["mode"]) == (ALPHA_ID, "project", "copy")
@@ -102,7 +102,7 @@ def test_modified_copy_is_refused_with_exit_4(env, capsys) -> None:
     assert _adopt(config, project, "alpha") == 4
 
     err = capsys.readouterr().err
-    assert f"install-skills --overwrite {ALPHA_ID}" in err
+    assert f"skills install --overwrite {ALPHA_ID}" in err
     assert not manifest_path(project).exists()
 
 
@@ -193,7 +193,7 @@ def test_same_skill_and_target_already_managed_is_refused(env, capsys) -> None:
             "targets:\n  a:\n    destination: .a/skills\n  b:\n    destination: .a/skills\n"
         )
     assert (
-        main(["install-skills", "alpha", "--target", "a", "--config", str(config)], cwd=project)
+        main(["skills", "install", "alpha", "--target", "a", "--config", str(config)], cwd=project)
         == 0
     )
     # Another copy reachable through target "a" too would be a second entry for (alpha, a).
@@ -204,7 +204,7 @@ def test_same_skill_and_target_already_managed_is_refused(env, capsys) -> None:
     _copy_alpha(source, project / ".a" / "other")
     from skill_tools.catalog import discover_catalog
     from skill_tools.config import create_source, load_config
-    from skill_tools.install.manifest import bundle_file_hashes
+    from skill_tools.install.manifest_entries import bundle_file_hashes
     from skill_tools.install.policy import load_bundle_policy
 
     loaded = load_config(config_path=config, cwd=project)
@@ -232,7 +232,7 @@ def test_change_after_the_check_stops_before_writing(env, monkeypatch, capsys) -
         (target / "references" / "guide.md").write_text("edited\n", encoding="utf-8")
         return original(*args, **kwargs)
 
-    monkeypatch.setattr("skill_tools.cli.skills.execute_adopt", edit_then_adopt)
+    monkeypatch.setattr("skill_tools.cli.skills_adopt.execute_adopt", edit_then_adopt)
 
     assert _adopt(config, project, "alpha") == 4
     assert "changed since it was checked" in capsys.readouterr().err
@@ -259,3 +259,23 @@ def load_config_for(config: Path, cwd: Path):
     from skill_tools.config import load_config
 
     return load_config(config_path=config, cwd=cwd)
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_a_linked_venv_does_not_make_the_copy_modified(env, tmp_path, capsys, broken) -> None:
+    source, project, config = env
+    target = _copy_alpha(source, project / ".claude" / "skills")
+    environment = tmp_path / "real-venv"
+    if not broken:
+        environment.mkdir()
+        (environment / "pyvenv.cfg").write_text("home = x\n", encoding="utf-8")
+    try:
+        (target / ".venv").symlink_to(environment, target_is_directory=True)
+        (target / "node_modules").symlink_to(tmp_path / "gone", target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks are not available")
+
+    assert _adopt(config, project, "alpha") == 0
+    assert f"adopt\t{ALPHA_ID}\t" in capsys.readouterr().out
+    [entry] = _entries(project)
+    assert set(entry["files"]) == {"SKILL.md", "references/guide.md"}

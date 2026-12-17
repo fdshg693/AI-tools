@@ -8,7 +8,7 @@ projects ledger (``--all-projects``), each managed entry gets one state:
   checked against the store's own manifest), a link points elsewhere, or a
   hook registration was edited or removed
 - ``source-mismatch``: the configured source differs from the recorded one
-  (``update-skills`` / ``hooks update`` would skip the entry)
+  (``skills update`` / ``hooks update`` would skip the entry)
 - ``not-in-catalog``: the source no longer publishes it
 - ``outdated``: the source has different content (``a -> b``, or
   ``content changed`` when the version is the same)
@@ -18,7 +18,7 @@ projects ledger (``--all-projects``), each managed entry gets one state:
   link points into); the entries are not judged
 
 Nothing is written: no journal recovery, no lock, no ledger touch. The
-decisions reuse the same tests as ``update-skills`` / ``hooks update``
+decisions reuse the same tests as ``skills update`` / ``hooks update``
 (``copy_entry_drift``, ``bundle_file_hashes``, ``_entry_matches_source``,
 ``expected_hook_entry``) without applying them.
 """
@@ -39,18 +39,18 @@ from ..fs_links import is_link_like, link_target, same_path
 from ..hooks.catalog import load_hook_catalog
 from ..hooks.install import HookTarget, expected_hook_entry
 from ..hooks.registrars import RegistrationDocument
-from ..install.installer import _journal_path, load_project_manifest
-from ..install.manifest import (
-    MANIFEST_RELATIVE_PATH,
-    bundle_file_hashes,
+from ..install.state import _journal_path, load_project_manifest
+from ..install.manifest import MANIFEST_RELATIVE_PATH, hook_file_paths
+from ..install.manifest_entries import bundle_file_hashes
+from ..install.manifest_verify import (
     copy_entry_drift,
-    hook_file_paths,
     link_install_path,
     link_store_root,
     resolve_install_path,
 )
 from ..install.scope import InstallScope, resolve_scope
-from ..install.store import Store, entry_relative_path
+from ..install.store import Store
+from ..install.store_keys import entry_relative_path
 from ..models import (
     InstallError,
     SkillToolsError,
@@ -64,6 +64,7 @@ from ..projects.fleet import (
     refuse_global_overrides,
 )
 from .arguments import (
+    _examples,
     _add_runtime_arguments,
     _add_scope_arguments,
     _entry_matches_source,
@@ -89,6 +90,25 @@ def _add_status_command(commands) -> None:
         "status",
         help="show whether managed skills and hooks are up to date, drifted, or gone "
         "(changes nothing)",
+        description=(
+            "List every managed skill and hook with its state, using the checks of `skills "
+            "update` / `hooks update` without applying them. Changes nothing: no journal "
+            "recovery, no lock, no ledger update.\n\n"
+            "States: up-to-date; outdated (`1.0.0 -> 1.1.0`, or `content changed`); drifted "
+            "(files differ from the manifest, a link points elsewhere, or a hook registration "
+            "was edited); missing; not-in-catalog; source-mismatch (`skills update` skips it); "
+            "intact (with --offline, which only checks files against the manifest). A scope "
+            "with an interrupted transaction shows `interrupted`.\n\n"
+            "Output is TSV (kind, id, path, state, detail) with a `summary:` on stderr; "
+            "--all-projects adds a scope column and refuses --config / --source / --repo / "
+            "--github-* (each project reads its own config). Exit 0 whenever the list is "
+            "printed; with --exit-code, 5 when anything needs attention."
+        ),
+        epilog=_examples(
+            "skill-tools status",
+            "skill-tools status --offline",
+            "skill-tools status --all-projects --exit-code",
+        ),
     )
     _add_runtime_arguments(parser)
     _add_scope_arguments(parser, global_option=True, all_projects=True)
@@ -268,7 +288,7 @@ class _Checker:
                 status.state = SOURCE_MISMATCH
                 status.detail = (
                     f"the configured source maps it to store entry {expected}, not "
-                    f"{entry['store']}; reinstall with `install-skills --overwrite`"
+                    f"{entry['store']}; reinstall with `skills install --overwrite`"
                 )
                 return status
             configured = Store.from_config(config).root

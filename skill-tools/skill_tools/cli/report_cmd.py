@@ -1,4 +1,4 @@
-"""`report`: install counts per skill (or hook) on this machine.
+"""`projects report`: install counts per skill (or hook) on this machine.
 
 How many scopes manage each ID now, how many hold an unmanaged copy of it, and
 how often it was installed / removed / updated, from the projects ledger, the
@@ -30,18 +30,27 @@ from ..projects.report import (
     sort_rows,
     unmanaged_ids,
 )
-from .arguments import _add_runtime_arguments, _load_runtime_config, _source_description
-from .skills import _UnmanagedScanner
+from .arguments import _examples, _add_runtime_arguments, _load_runtime_config, _source_description
+from .skills_adopt import _UnmanagedScanner
 
 
-def _add_report_command(commands) -> None:
-    parser = commands.add_parser(
+def _add_report_command(subcommands) -> None:
+    parser = subcommands.add_parser(
         "report",
         help="count installs per skill (or hook) on this machine: a rough popularity indicator",
         description=(
             "Count, per skill (or hook), the scopes that manage it now, the scopes holding an "
             "unmanaged copy, and the install/remove/update events, from the projects ledger. "
-            "This counts installs, not invocations, and covers this machine only."
+            "This counts installs, not invocations, and covers this machine only. Changes "
+            "nothing.\n\n"
+            "TSV columns: id, current, project, global, unmanaged, installs, removes, updates, "
+            "catalog; --json has no paths. --offline reads no source, so the catalog and "
+            "unmanaged columns are `-`. --config / --source ... only choose the catalog used "
+            "to list skills that are not installed anywhere. Definitions: docs/projects.md."
+        ),
+        epilog=_examples(
+            "skill-tools projects report",
+            "skill-tools projects report --kind hook --since 2026-01-01 --json",
         ),
     )
     _add_runtime_arguments(parser, index_path=False)

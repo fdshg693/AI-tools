@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 
@@ -171,6 +172,31 @@ def make_unit_vector(first: float) -> list[float]:
     return values
 
 
+MULTI_AGENT_HOOK_SPECS = {
+    "codex": {"event": "PreToolUse", "matcher": "^Bash$", "statusMessage": "Checking"},
+    "cursor": {"event": "postToolUse", "matcher": "Read"},
+    "antigravity": {"event": "PreInvocation"},
+    "copilot": {"event": "notification", "matcher": "permission_prompt", "timeout": 5},
+}
+
+
+def _multi_agent_hook_catalog(hook_catalog: dict) -> dict:
+    """The shared fixture catalog, with nested_rules also offered to codex/cursor/antigravity/copilot."""
+
+    catalog = copy.deepcopy(hook_catalog)
+    agents = catalog["hooks"][0]["agents"]
+    for agent, registration in MULTI_AGENT_HOOK_SPECS.items():
+        agents[agent] = {
+            "runner": "python",
+            "main": "nested_rules.py",
+            "files": [{"path": f"{agent}/nested_rules.py", "installPath": "nested_rules.py"}],
+            "seedFiles": [],
+            "dependencies": [],
+            "registrations": [registration],
+        }
+    return catalog
+
+
 @pytest.fixture(autouse=True)
 def isolated_run_logs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SKILL_TOOLS_LOG_DIR", str(tmp_path / "run-logs"))
@@ -239,6 +265,11 @@ def make_hook_repo():
 @pytest.fixture
 def hook_catalog() -> dict:
     return HOOK_CATALOG
+
+
+@pytest.fixture
+def multi_agent_hook_catalog(hook_catalog) -> dict:
+    return _multi_agent_hook_catalog(hook_catalog)
 
 
 @pytest.fixture

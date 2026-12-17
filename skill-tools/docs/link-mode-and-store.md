@@ -1,11 +1,11 @@
 # リンク方式（`--mode link`）とストア
 
-[README](../README.md) に戻る。`store` サブコマンドの挙動は [commands.md](commands.md#ストア)。
+[README](../README.md) に戻る。`store` サブコマンドの挙動は `skill-tools store --help`（[cli-reference.md](cli-reference.md#skill-tools-store)）。
 
-`install-skills` の配置方式は `copy`（既定。プロジェクトにスキルをコピーする）と `link` の 2 つです。`link` では、skill-tools が管理するグローバルな置き場（ストア）にスキルを 1 回だけコピーし、プロジェクトの配置先（`.claude/skills/<name>` など）にはストアを指すリンクを置きます。リンクは Windows では Junction（管理者権限も開発者モードも不要）、それ以外ではディレクトリの symlink です。ストアを更新すると、そこを指す全プロジェクトが最新に追従します。ユーザー全体（`--global`）には入れたくないが多くのプロジェクトで使うスキルを、常に最新のまま配るための方式です。
+`skills install` の配置方式は `copy`（既定。プロジェクトにスキルをコピーする）と `link` の 2 つです。`link` では、skill-tools が管理するグローバルな置き場（ストア）にスキルを 1 回だけコピーし、プロジェクトの配置先（`.claude/skills/<name>` など）にはストアを指すリンクを置きます。リンクは Windows では Junction（管理者権限も開発者モードも不要）、それ以外ではディレクトリの symlink です。ストアを更新すると、そこを指す全プロジェクトが最新に追従します。ユーザー全体（`--global`）には入れたくないが多くのプロジェクトで使うスキルを、常に最新のまま配るための方式です。
 
 ```yaml
-# install-skills で --mode を省略したときの方式（既定 copy）
+# skills install で --mode を省略したときの方式（既定 copy）
 install_mode: copy
 
 store:
@@ -20,8 +20,9 @@ store:
 
 **リンクにする前に知っておくこと**
 
-- **リンクしたスキルのファイルを編集すると、ストアのコピーが変わり、そこを指す全プロジェクトに効きます。** さらにストアの drift として扱われ、次の `update-skills`／`store update` は `--force` なしでは止まります。プロジェクトだけで手を入れたいスキルは `copy` にします。
+- **リンクしたスキルのファイルを編集すると、ストアのコピーが変わり、そこを指す全プロジェクトに効きます。** さらにストアの drift として扱われ、次の `skills update`／`store update` は `--force` なしでは止まります。プロジェクトだけで手を入れたいスキルは `copy` にします。
 - **リンクにした配置先は `.gitignore` に入れてください。** Git for Windows は Junction をふつうのディレクトリとして扱い、`git add -A` でリンク先の中身を通常のファイルとしてコミットしてしまいます。Windows 以外の symlink はリンク先の絶対パスとして記録され、他の環境では壊れたリンクになります。skill-tools は `.gitignore` を編集しません。
-- **リンクのスキルを読まないエージェントや版があります。** Claude Code は Windows の Junction のスキルを読みます（確認済み）が、symlink のスキルディレクトリを読まない不具合の報告がまだ open です（主に macOS/Linux）。Codex・Cursor・Kilo Code は修正済みと報告されています。Antigravity はリンクのスキルを読まない報告があります。スキルが一覧に出なければ `install-skills --mode copy --overwrite <skill>` でコピーに戻します。
+- **リンクのスキルを読まないエージェントや版があります。** Claude Code は Windows の Junction のスキルを読みます（確認済み）が、symlink のスキルディレクトリを読まない不具合の報告がまだ open です（主に macOS/Linux）。Codex・Cursor・Kilo Code は修正済みと報告されています。Antigravity はリンクのスキルを読まない報告があります。スキルが一覧に出なければ `skills install --mode copy --overwrite <skill>` でコピーに戻します。
+- **リンクのスキルを改造・改名するときは、先に `skills install --mode copy --overwrite <skill>` で copy 方式に入れ直してから `skills remove --keep-files <skill>` で管理から外します。** リンクを手で改名すると、元の場所にリンクが無いので `store gc` が猶予の後にストアの実体を消し、改名したリンクが切れます。リンクを手で消した entry は `skills remove` が manifest から外し（`(directory missing)`）、ストアの参照の記録は `store gc` が回収します。
 - **Windows では、リンク経由でストアのファイルを開いているプロセスがあるとストアを更新できません。** 更新は置き場の名前の入れ替えで行うため、エディタやエージェントがスキルのファイルを開いていると失敗します（終了コード `4`。途中の変更は戻されます）。それらを閉じてから再実行します。
-- **`store.path` を変えると既存のリンクは古いストアを指したままになり、新しいストアの設定では `update-skills` が止まります。** 移行は、各プロジェクトで `remove-skills <skill>` → 設定を変更 → `install-skills --mode link <skill>` と入れ直し、最後に古いストアを指す設定で `store gc` を実行して古いストアを片付けます（参照元が分からない場合は `store list --json` の `referrers` を見ます）。
+- **`store.path` を変えると既存のリンクは古いストアを指したままになり、新しいストアの設定では `skills update` が止まります。** 移行は、各プロジェクトで `skills remove <skill>` → 設定を変更 → `skills install --mode link <skill>` と入れ直し、最後に古いストアを指す設定で `store gc` を実行して古いストアを片付けます（参照元が分からない場合は `store list --json` の `referrers` を見ます）。

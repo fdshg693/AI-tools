@@ -115,7 +115,7 @@ def test_install_dry_run_notes_the_deciding_key(
         "targets:\n  agents:\n    destination: .agents/skills\n",
         encoding="utf-8",
     )
-    args = ["install-skills", "--config", str(config), "--dry-run", "alpha"]
+    args = ["skills", "install", "--config", str(config), "--dry-run", "alpha"]
 
     assert main([*args, "--target", "agents"], cwd=project) == 0
     assert "\tagents\t.agents/skills/alpha\t(from targets.agents.destination)" in (
@@ -124,7 +124,7 @@ def test_install_dry_run_notes_the_deciding_key(
     assert main(args, cwd=project) == 0
     assert capsys.readouterr().out.rstrip().endswith("\t(from built-in default)")
     # A real install keeps the historical columns.
-    assert main(args[:3] + ["alpha"], cwd=project) == 0
+    assert main(args[:4] + ["alpha"], cwd=project) == 0
     assert "(from " not in capsys.readouterr().out
 
 
@@ -138,7 +138,7 @@ def test_config_explain_shows_layers_destinations_and_recorded_paths(
     )
     project = tmp_path / "project"
     project.mkdir()
-    assert main(["install-skills", "alpha"], cwd=project) == 0
+    assert main(["skills", "install", "alpha"], cwd=project) == 0
     project_yaml = project / "skill-tools.yaml"
     project_yaml.write_text(f"skills:\n  {ALPHA}:\n    destination: moved\n", encoding="utf-8")
     capsys.readouterr()

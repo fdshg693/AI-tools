@@ -31,13 +31,10 @@ from .registrars import (
     supports_global,
 )
 from .catalog import AGENTS
-from ..install.installer import (
-    _project_install_lock,
-    execute_file_transaction,
-    load_project_manifest,
-    recover_transaction,
-)
-from ..install.manifest import hook_file_paths, normalized_source
+from ..install.state import load_project_manifest, _project_install_lock
+from ..install.transaction import execute_file_transaction, recover_transaction
+from ..install.manifest import hook_file_paths
+from ..install.manifest_entries import normalized_source
 from ..models import CatalogError, ConfigError, HookAgent, HookRecord, InstallError
 from ..source import LocalSource
 from ..fs_links import is_link_like
@@ -160,7 +157,7 @@ def select_install_targets(
             if shutil.which(tool) is None:
                 warnings.append(
                     f"hook {hook_id} requires the tool {tool!r}, which is not on PATH; "
-                    f"install it with `skill-tools install-tools {tool}`"
+                    f"install it with `skill-tools tools install {tool}`"
                 )
         targets.extend(
             HookTarget(hook, spec, install_dir_for(agent, config, global_scope=global_scope))

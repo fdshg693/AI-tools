@@ -19,11 +19,8 @@ from ..hooks.install import (
     select_install_targets,
     select_managed_hooks,
 )
-from ..install.installer import (
-    _project_install_lock,
-    load_project_manifest,
-    recover_transaction,
-)
+from ..install.state import load_project_manifest, _project_install_lock
+from ..install.transaction import recover_transaction
 from ..models import EmptyInstallListError, InstallError
 from ..install.scope import InstallScope, ensure_outside_store, ensure_project_root_allowed
 from ..projects.fleet import SourceCache
@@ -31,6 +28,7 @@ from .recording import record_hook_changes
 from .arguments import (
     _manifest_source_label,
     _add_runtime_arguments,
+    _examples,
     _add_scope_arguments,
     _add_update_argument,
     _entry_matches_source,
@@ -42,11 +40,28 @@ from .arguments import (
 
 def _add_hooks_command(commands) -> None:
     hooks = commands.add_parser(
-        "hooks", help="browse agent hooks published by the source's repo-hooks.yaml"
+        "hooks",
+        help="list, install, update, sync, and remove the agent hooks in repo-hooks.yaml",
+        description=(
+            "Agent hooks from the hook catalog that the source's repo-hooks.yaml points to, "
+            "for claude, codex, cursor, antigravity, copilot, and kilo. install copies the "
+            "hook files and adds the agent's registration (.claude/settings.json, "
+            ".codex/hooks.json, ...); the same manifest as skills records them, and the verbs "
+            "mean what they mean for `skills`. Install paths, registration files, the runner, "
+            "and --global locations: docs/hooks.md."
+        ),
     )
-    subcommands = hooks.add_subparsers(dest="hooks_command", required=True)
+    subcommands = hooks.add_subparsers(
+        dest="hooks_command", required=True, metavar="<hooks command>"
+    )
     list_command = subcommands.add_parser(
-        "list", help="list hooks as hook id, supported agents, and summary"
+        "list",
+        help="list hooks as hook id, supported agents, and summary",
+        epilog=_examples(
+            "skill-tools hooks list",
+            "skill-tools hooks list --agent codex --json",
+            "skill-tools hooks list --all",
+        ),
     )
     _add_runtime_arguments(list_command)
     list_command.add_argument(
@@ -64,6 +79,14 @@ def _add_hooks_command(commands) -> None:
         "install",
         help="copy hooks into this project (or with --global the user-wide location) "
         "and register them for the chosen agents",
+        epilog=_examples(
+            "skill-tools hooks install --agent claude nested_agents_md",
+            "skill-tools hooks install --agent claude,codex nested_agents_md agent_sessions "
+            "--dry-run",
+            "skill-tools hooks install --project-dir ../other-project --agent claude "
+            "nested_agents_md",
+            "skill-tools hooks install --global --agent claude,codex nested_agents_md --dry-run",
+        ),
     )
     _add_runtime_arguments(install)
     _add_scope_arguments(install, global_option=True)
@@ -81,13 +104,19 @@ def _add_hooks_command(commands) -> None:
     )
 
     installed = subcommands.add_parser(
-        "installed", help="list hooks recorded in this project's managed manifest"
+        "installed",
+        help="list hooks recorded in this project's managed manifest",
+        epilog=_examples("skill-tools hooks installed", "skill-tools hooks installed --global"),
     )
     _add_scope_arguments(installed, global_option=True)
     installed.add_argument("--json", action="store_true", help="write managed hooks as JSON")
 
     update = subcommands.add_parser(
-        "update", help="update hooks managed in this project (or with --global, user-wide)"
+        "update",
+        help="update hooks managed in this project (or with --global, user-wide)",
+        epilog=_examples(
+            "skill-tools hooks update --dry-run", "skill-tools hooks update --all-projects"
+        ),
     )
     _add_runtime_arguments(update)
     _add_scope_arguments(update, global_option=True, all_projects=True)
@@ -104,6 +133,7 @@ def _add_hooks_command(commands) -> None:
         "sync",
         help="make the managed hooks match hooks.install in the config: install the listed "
         "hooks that are missing and remove managed hooks that are no longer listed",
+        epilog=_examples("skill-tools hooks sync --dry-run", "skill-tools hooks sync --update"),
     )
     _add_runtime_arguments(sync)
     _add_scope_arguments(sync, global_option=True, all_projects=True)
@@ -122,7 +152,9 @@ def _add_hooks_command(commands) -> None:
     _add_update_argument(sync, "hooks")
 
     remove = subcommands.add_parser(
-        "remove", help="remove hooks managed in this project (or with --global, user-wide)"
+        "remove",
+        help="remove hooks managed in this project (or with --global, user-wide)",
+        epilog=_examples("skill-tools hooks remove nested_agents_md --agent codex"),
     )
     _add_scope_arguments(remove, global_option=True)
     remove.add_argument("hooks", nargs="*", help="managed hook ids (default: every managed hook)")

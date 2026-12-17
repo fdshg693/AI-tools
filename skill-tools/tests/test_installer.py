@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import hashlib
 from pathlib import Path, PurePosixPath
 
@@ -7,8 +8,11 @@ import pytest
 
 from skill_tools.catalog import discover_bundles
 from skill_tools.config import IndexConfig, SkillToolsConfig, SourceConfig, load_config
-from skill_tools.install.installer import build_plan, execute_install, resolve_install_target
-from skill_tools.install.installer import execute_remove, load_project_manifest, recover_transaction
+from skill_tools.install.installer import execute_install
+from skill_tools.install.plan import build_plan, resolve_install_target
+from skill_tools.install.installer import execute_remove
+from skill_tools.install.state import load_project_manifest
+from skill_tools.install.transaction import recover_transaction
 from skill_tools.models import ConfigError, InstallError, SkillBundle, SourceError
 from skill_tools.source import LocalSource
 
@@ -293,7 +297,8 @@ def test_successful_install_records_each_target_in_manifest(tmp_path: Path, make
 
 
 def test_interrupted_transaction_is_rolled_back_on_recovery(tmp_path: Path) -> None:
-    from skill_tools.install.installer import _journal_path, _write_journal
+    from skill_tools.install.state import _journal_path
+    from skill_tools.install.transaction import _write_journal
 
     project = tmp_path / "project"
     target = project / ".claude" / "skills" / "alpha"
@@ -367,3 +372,70 @@ def test_remove_manifest_write_failure_restores_managed_directory(
     assert (target / "SKILL.md").is_file()
     assert len(load_project_manifest(project)["entries"]) == 1
     assert not (project / ".skill-tools" / "transaction.json").exists()
+
+
+def _install_two(tmp_path: Path, make_repo) -> tuple[Path, tuple[dict, ...]]:
+    source = LocalSource(make_repo(tmp_path / "source"))
+    project = tmp_path / "project"
+    project.mkdir()
+    bundles = tuple(sorted(discover_bundles(source), key=lambda bundle: bundle.name))[:2]
+    execute_install(source, build_plan(project, bundles, _config(), overwrite=False), project)
+    entries = tuple(
+        sorted(load_project_manifest(project)["entries"], key=lambda entry: entry["bundleName"])
+    )
+    return project, entries
+
+
+def test_remove_forgets_only_entries_planned_as_missing(tmp_path: Path, make_repo) -> None:
+    project, (alpha, beta) = _install_two(tmp_path, make_repo)
+    shutil.rmtree(project / alpha["installPath"])
+
+    # Not planned as missing: the vanished directory still stops the removal.
+    with pytest.raises(InstallError, match="missing"):
+        execute_remove(project, (alpha, beta))
+    assert len(load_project_manifest(project)["entries"]) == 2
+
+    # Planned as missing, but it reappeared: nothing changes either.
+    (project / alpha["installPath"]).mkdir()
+    with pytest.raises(InstallError, match="reappeared"):
+        execute_remove(project, (alpha, beta), missing=[alpha["installPath"]])
+    assert len(load_project_manifest(project)["entries"]) == 2
+    assert (project / beta["installPath"] / "SKILL.md").is_file()
+
+    (project / alpha["installPath"]).rmdir()
+    execute_remove(project, (alpha, beta), missing=[alpha["installPath"]])
+    assert load_project_manifest(project)["entries"] == []
+    assert not (project / beta["installPath"]).exists()
+
+
+def test_failed_remove_restores_both_forgotten_and_removed_entries(
+    tmp_path: Path, make_repo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from skill_tools.install import installer
+
+    project, (alpha, beta) = _install_two(tmp_path, make_repo)
+    shutil.rmtree(project / alpha["installPath"])
+
+    def fail_write(*args, **kwargs):
+        raise InstallError("manifest write failed")
+
+    monkeypatch.setattr(installer, "write_manifest", fail_write)
+    with pytest.raises(InstallError, match="manifest write failed"):
+        execute_remove(project, (alpha, beta), missing=[alpha["installPath"]])
+
+    assert len(load_project_manifest(project)["entries"]) == 2
+    assert (project / beta["installPath"] / "SKILL.md").is_file()
+    assert not (project / ".skill-tools" / "transaction.json").exists()
+
+
+def test_remove_keep_files_leaves_the_directory_unchecked(tmp_path: Path, make_repo) -> None:
+    project, (alpha, beta) = _install_two(tmp_path, make_repo)
+    skill = project / alpha["installPath"] / "SKILL.md"
+    skill.write_text("edited\n", encoding="utf-8")
+
+    execute_remove(project, (alpha,), keep_files=True)
+
+    assert skill.read_text(encoding="utf-8") == "edited\n"
+    assert [entry["bundleName"] for entry in load_project_manifest(project)["entries"]] == [
+        beta["bundleName"]
+    ]

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .. import self_update
 from ..models import InstallError
+from .arguments import _examples
 
 
 def _add_self_update_command(commands) -> None:
@@ -15,6 +16,16 @@ def _add_self_update_command(commands) -> None:
         help=(
             "update this skill-tools CLI to the latest GitHub version (not for editable installs)"
         ),
+        description=(
+            "Update skill-tools itself (not the skills: that is `skills update`). An editable "
+            "install only tells you to `git pull` the clone. Otherwise it runs `uv tool install "
+            "--force git+<URL>#subdirectory=<dir>`, keeping the URL, ref, and subdirectory of a "
+            "previous git install, else the default github.com/fdshg693/AI-tools. Needs an "
+            "install made by `uv tool install` and uv on PATH (exit 4 otherwise). On Windows "
+            "the update runs after this command exits; its log is skill-tools-update.log in "
+            "the temp directory. What changed: CHANGELOG.md."
+        ),
+        epilog=_examples("skill-tools self-update --dry-run", "skill-tools self-update"),
     )
     parser.add_argument(
         "--dry-run", action="store_true", help="show what would run without updating"

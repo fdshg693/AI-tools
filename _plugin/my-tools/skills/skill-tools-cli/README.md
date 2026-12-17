@@ -19,16 +19,16 @@ Claudeが会話の中からすぐ使えるようにするためのコンパニ�
   dry-run→ユーザー確認→overwriteの順を明示した
 - **終了コードの意味論**（`2` catalog/config/index、`3` source、`4` filesystem install、`1` その他）。
   誤って空結果扱いすると後続処理が壊れる。特にindex未作成・別sourceのindex・APIキー未設定は
-  いずれも非ゼロ終了で、`search`の「0件ヒット」ではない。一方、fingerprint不一致とindexの古さは
+  いずれも非ゼロ終了で、`index search`の「0件ヒット」ではない。一方、fingerprint不一致とindexの古さは
   stderrの警告どまりで検索は成功するため、警告と非ゼロ終了を混同させない書き分けが要る
-- **`search`はsnapshotのみ**という制約。`build-index`を挟まないと最新のスキルが出ない
-- **`build-index`の7日間の鮮度ゲート**。スキップ（`Index is up to date`）は成功であって失敗ではない、
+- **`index search`はsnapshotのみ**という制約。`index build`を挟まないと最新のスキルが出ない
+- **`index build`の7日間の鮮度ゲート**。スキップ（`Index is up to date`）は成功であって失敗ではない、
   という点を明示しないとエージェントが無意味なリトライに入る。今すぐ反映したいときだけ`--force`。
   再生成しても`name`/`description`が変わらない行はベクトルを再利用するため、`SKILL.md`の本文だけを
   変えた場合の`embedded: 0`も正常、という誤解しやすい挙動をスキル側に書いた
 - **table表示に`description`が出ない**ため、採否を判断するなら`--json`が要る
-- **`list-tools`/`install-tools`は`release`で絞らない**（全エントリが対象）ことと、
-  `install-tools`が**local source必須**（GitHub sourceでは実行不可）であること。
+- **`tools list`/`tools install`は`release`で絞らない**（全エントリが対象）ことと、
+  `tools install`が**local source必須**（GitHub sourceでは実行不可）であること。
   全件インストールは`--dry-run`で確認してから、という順序も明示した
 - **ローカル source の `install` が何を同梱するか**の判断。`.venv` / `__pycache__` などの
   生成物を除外し、判定は `tools/skill-tools/.gitignore`（除外、gitignore 構文）と
@@ -40,7 +40,7 @@ Claudeが会話の中からすぐ使えるようにするためのコンパニ�
 - `skill-tools`コマンドがインストール済みであること（`uv tool install --editable tools/skill-tools`、
   または`just -f docs/integrations/justfile skill-tools-local` / `skill-tools-git`）。
   このスキルはインストール処理を一切行わない
-- `search` / `build-index`を使う場合のみ`OPENROUTER_API_KEY`が必要。環境変数を優先し、
+- `index search` / `index build`を使う場合のみ`OPENROUTER_API_KEY`が必要。環境変数を優先し、
   ソースcheckoutから実行する場合だけ`tools/skill-tools/.env`に置く
 - 未インストール・未設定でこのスキルが呼ばれた場合、Claudeはエラーに対処せず
   `tools/skill-tools/README.md`のセットアップ手順をユーザーに案内する
@@ -48,23 +48,28 @@ Claudeが会話の中からすぐ使えるようにするためのコンパニ�
 ## 情報源と保守
 
 - CLI仕様（サブコマンド・オプション・出力形式・終了コード・設定形式）の一次情報は
-  `tools/skill-tools/docs/`（入口は`tools/skill-tools/README.md`）と`tools/skill-tools/skill_tools/cli/`
+  各コマンドの`--help`（まとめた生成物は`tools/skill-tools/docs/cli-reference.md`）、概念は
+  `tools/skill-tools/docs/`（入口は`tools/skill-tools/README.md`）
 - SKILL.mdはClaudeが実行時に外部ファイルへジャンプしなくて済むよう、要点を意図的に複製している。
   CLIのオプション名・出力形式・終了コードを変えたらSKILL.mdも合わせて更新し、
   `meta.version`をバンプする（[skill-md-commits](../../../../../maintenance/docs/skill-md-commits.md)）
 - 影響範囲の列挙はリポジトリルートから
   `just --justfile maintenance/scripts/justfile skill-tool-impact skill-tools`
 
-## 使い方フィードバック（`--fb`）
+## 使い方フィードバック（`feedback add`）
 
-各ツールに`--fb`を持たせず、`skill-tools --fb`へ一本化した。スキル名・ツール名・workflow idを
+各ツールにFBの入口を持たせず、`skill-tools feedback add`へ一本化した。スキル名・ツール名・workflow idを
 同じ入口で受け、保存先も`fb.path` / `SKILL_TOOLS_FB_DIR`で実行ログと同様に設定できる。
 同名のスキルとツール（`linear-cli`等）を混ぜないよう、ツール利用中の不満はツール名宛て、
-直す対象がスキル本文ならスキル名宛て、とSKILL.mdで分けている。個別スキルは`--fb`に言及しない。
+直す対象がスキル本文ならスキル名宛て、とSKILL.mdで分けている。個別スキルはFBの入口に言及しない。
 FB導線はこのスキルだけが持つ。
 
-いつ残すか・自動改稿しないこと・種別が曖昧なときの`--fb-kind`はSKILL.mdの判断。
-フラグ・保存レイアウト・終了コードの正本は`tools/skill-tools/docs/commands.md`・`docs/safety.md`と
+FBファイルにはskill-toolsが書いた時点のsource・入っていたコピー・CLI自身の版をfrontmatterで記録する。
+エージェントには版を本文に書かせず、`feedback list`で重複と「その後に変わったか」を確かめさせ、
+直した後は`feedback resolve`で対応済みにさせる（ファイルの削除はさせない）。
+
+いつ残すか・自動改稿しないこと・種別が曖昧なときの`--kind`・`feedback list`/`feedback resolve`の使いどころはSKILL.mdの判断。
+フラグ・保存レイアウト・終了コードの正本は`skill-tools feedback <command> --help`・`docs/safety.md`と
 [tool-companion-skills](../../../../../maintenance/docs/tool-companion-skills.md)。
 
 ## 関連スキル

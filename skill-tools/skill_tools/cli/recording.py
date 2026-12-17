@@ -15,7 +15,7 @@ from pathlib import Path
 
 from ..config import projects_recording_enabled
 from ..install.manifest import MANIFEST_RELATIVE_PATH
-from ..install.scope import InstallScope
+from ..install.scope import InstallScope, is_home_or_ancestor
 from ..projects import Event, record_event, record_scope, source_label
 
 _HOOK_INSTALL_VERBS = {"install", "seed", "keep-seed", "register"}
@@ -36,6 +36,17 @@ def _enabled() -> bool:
     return projects_recording_enabled()[0]
 
 
+def _recordable(scope: InstallScope) -> bool:
+    """Recording is on and the scope is no home-rooted project (the old per-home manifest)."""
+
+    if not _enabled():
+        return False
+    try:
+        return scope.is_global or not is_home_or_ancestor(scope.root)
+    except OSError:
+        return False
+
+
 def _warn(message: str | None) -> None:
     if message is not None:
         print(message, file=sys.stderr)
@@ -51,7 +62,7 @@ def _manifest_exists(scope: InstallScope) -> bool:
 def touch_scope(scope: InstallScope) -> None:
     """Register the scope / refresh its last-seen time when it has a manifest."""
 
-    if not _enabled() or not _manifest_exists(scope):
+    if not _recordable(scope) or not _manifest_exists(scope):
         return
     _warn(record_scope(None if scope.is_global else scope.root))
 
@@ -63,7 +74,7 @@ def _scope_fields(scope: InstallScope) -> tuple[str, Path | None]:
 def record_skill_changes(scope: InstallScope, changes: Iterable[SkillChange]) -> None:
     """One event per skill (canonical ID); a skill placed in several targets counts once."""
 
-    if not _enabled():
+    if not _recordable(scope):
         return
     kind, root = _scope_fields(scope)
     seen: set[tuple[str, str]] = set()
@@ -139,7 +150,7 @@ def record_hook_changes(
 ) -> None:
     """One event per (hook id, agent) that was installed, updated, or removed."""
 
-    if not _enabled():
+    if not _recordable(scope):
         return
     kind, root = _scope_fields(scope)
     for (hook_id, agent), operation in hook_operations(actions).items():

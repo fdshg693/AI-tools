@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import json
 import os
 import sys
@@ -10,12 +11,8 @@ import pytest
 from skill_tools.catalog import discover_bundles
 from skill_tools.config import load_config
 from skill_tools.fs_links import create_dir_link, remove_link
-from skill_tools.install.store import (
-    Referrer,
-    Store,
-    entry_relative_path,
-    source_key,
-)
+from skill_tools.install.store import Store
+from skill_tools.install.store_keys import Referrer, entry_relative_path, source_key
 from skill_tools.models import ConfigError, InstallError
 from skill_tools.source import LocalSource
 
@@ -254,3 +251,12 @@ def test_ensure_outside_rejects_paths_inside_the_store(tmp_path: Path) -> None:
     create_dir_link(tmp_path / "via-link", store.root)
     with pytest.raises(ConfigError, match="inside the skill store"):
         store.ensure_outside(tmp_path / "via-link" / "x", "project root")
+
+
+def test_gc_still_stops_on_an_unused_entry_whose_directory_is_gone(setup) -> None:
+    _, source, bundles, store = setup
+    (alpha,) = store.ensure(source, [bundles["alpha"]])
+    shutil.rmtree(alpha.path)
+    with pytest.raises(InstallError, match="missing"):
+        store.collect_garbage(grace_seconds=0)
+    assert [entry.canonical_id for entry in store.list_entries()] == [alpha.canonical_id]
