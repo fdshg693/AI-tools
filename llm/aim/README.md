@@ -41,8 +41,8 @@ cp tools/llm/aim/.env.example tools/llm/aim/.env
 aim --prompt "フランスの首都は？"
 
 # 標準入力からプロンプトを渡す（--prompt 省略時は stdin を読む）
-echo "フランスの首都は？" | aim --model gpt-120b
-cat prompt.txt | aim --model gpt-luna
+echo "フランスの首都は？" | aim --model ds-flash
+cat prompt.txt | aim --model kimi
 
 # プロンプト中の @path をファイル内容に展開して1回呼び出す
 aim --prompt "@src/foo.py を要約して"
@@ -64,8 +64,8 @@ aim --list-models
 
 # 入力・出力単価（$/M tokens、最悪ケース）を表示。APIキー不要
 aim --cost
-aim --cost --model gpt-luna
-aim --cost --format json --model glm-5.2
+aim --cost --model kimi
+aim --cost --format json --model ds-flash
 
 # Web Search/Web Fetch（OpenRouter Server Tools）を有効にして呼び出す
 aim --web --prompt "2026年8月時点の最新ニュースは？"
@@ -93,17 +93,17 @@ aim --web --prompt "2026年8月時点の最新ニュースは？"
 
 ```json
 {
-  "default": "mini-m3",
+  "default": "ds-flash",
   "models": {
-    "gpt-120b": {
+    "ds-flash": {
       "enable": true,
-      "id": "openai/gpt-oss-120b:free",
-      "description": "非常に簡単で精度が求められないタスク向け。無料枠。"
+      "id": "deepseek/deepseek-v4.1-flash-1214",
+      "description": "標準の選択（registry/models.yaml の simple）。特に理由がなければこれを使う。"
     },
-    "mini-m3": {
+    "kimi": {
       "enable": true,
-      "id": "minimax/minimax-m3",
-      "description": "標準の選択。特に理由がなければこれを使う。"
+      "id": "moonshotai/kimi-k3.1-pro",
+      "description": "ds-flash の応答が明らかに不十分なときのエスカレーション先（registry/models.yaml の daily）。"
     }
   }
 }
@@ -112,6 +112,7 @@ aim --web --prompt "2026年8月時点の最新ニュースは？"
 - 追加・改名・有効/無効・デフォルト変更・説明の更新は `models.json` を編集するだけ。コードや README の表は触らない
 - `enable` は必須の真偽値。`true` のモデルだけが `--model` / `--list-models` / `--ai-help` とライブラリの `MODELS` に出る。定義は残したまま外すときは削除せず `false` にする
 - `default` は `enable: true` の略記でなければならない
+- example の既定とエスカレーション先はアンブレラの `registry/models.yaml` の役割に従う（`ds-flash` = simple、`kimi` = daily）
 - 人間向けの確認は `aim --help` と `aim --list-models`（略記と実際のモデルID）
 - エージェント向けの確認は `aim --ai-help`（使い方に加えて各モデルの `description` を出す）
 - 略記は元のモデルIDが推測できる形にする
@@ -125,7 +126,7 @@ aim --web --prompt "2026年8月時点の最新ニュースは？"
 - 表示単位は `$/M tokens`（入力=`prompt`、出力=`completion`）。`--format json` なら `prompt_per_million` / `completion_per_million`
 - ライブラリからは `get_model_cost` で単価を取り、入力テキストの概算コストは `estimate_prompt_tokens`（1 token ≈ 4 chars）と `prompt_cost_usd`（入力のみ。出力は含めない）で出す。複数プロンプトは単価取得を1回にして足す。単発なら `estimate_prompt_cost_usd(model, text)`
 - 価格が複数ある場合（`pricing` のベース値と `pricing.overrides[]` のコンテキスト長閾値などによる割増）は、[openrouter-models](../../openrouter/README.md) と同じく**最大値**を採用する（安全側=最悪ケース。閾値条件は判定しない）。プロバイダ別の `/endpoints` 価格差は見ない
-- モデルIDの `:free` variant（例: `openai/gpt-oss-120b:free`）はカタログに無いことがあり、呼び出し単価は `0` として扱う（HTTP は叩かない）
+- モデルIDの `:free` variant（例: `<author>/<slug>:free`）はカタログに無いことがあり、呼び出し単価は `0` として扱う（HTTP は叩かない）
 - その他の variant は完全一致で取得し、404 なら suffix を除いたベース ID を再試行する
 
 ### `@path` によるファイル取り込み
@@ -150,7 +151,7 @@ aim --web --prompt "2026年8月時点の最新ニュースは？"
 
 - 付けない場合は従来通り（ツール定義は送らない）
 - 付けた場合、ツール定義がリクエストに追加される分、使わなかったとしてもprompt tokens・costがわずかに増える
-- モデルによっては関連するプロンプトでも検索を呼ばないことがある（`mini-m3`で検証時、最新情報が必要なプロンプトでも`--web`だけでは検索が呼ばれないケースを確認済み）。使わせたい場合はプロンプト内で明示的にWeb検索の利用を指示すると成功率が上がる
+- モデルによっては関連するプロンプトでも検索を呼ばないことがある（当時の既定モデルで検証時、最新情報が必要なプロンプトでも`--web`だけでは検索が呼ばれないケースを確認済み）。使わせたい場合はプロンプト内で明示的にWeb検索の利用を指示すると成功率が上がる
 - ログ（`calls.jsonl`）にツール使用有無を記録するフィールドは無い。Server Tools分のコストは既存の`cost`フィールド（`usage`由来）に含まれる
 
 ## ログ
@@ -163,7 +164,7 @@ aim --web --prompt "2026年8月時点の最新ニュースは？"
 ```json
 {
   "timestamp": "2026-07-09T22:22:34+09:00",
-  "model": "minimax/minimax-m3",
+  "model": "deepseek/deepseek-v4.1-flash-1214",
   "prompt": "フランスの首都は？",
   "cost": 8.85e-6,
   "prompt_tokens": 15,

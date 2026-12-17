@@ -20,7 +20,7 @@ Python コードから `aim_cli` を import して使う開発者・エージェ
 from aim_cli import MODELS, create_client, call
 
 
-def ask_aim(prompt: str, model: str = "mini-m3") -> str:
+def ask_aim(prompt: str, model: str = "ds-flash") -> str:
     if not prompt.strip():
         raise ValueError("prompt must not be empty")
 
@@ -37,7 +37,7 @@ def ask_aim(prompt: str, model: str = "mini-m3") -> str:
 print(ask_aim("フランスの首都は？"))
 ```
 
-モデル略記を OpenRouter の実 ID に変換するため、`MODELS[model]` を使う。`MODELS` は `tools/llm/aim/models.json` から読み込まれる。略記の一覧をここに複製しない。利用可能な値は `aim --list-models` または `sorted(MODELS)` で確認する。`mini-m3` を通常の既定値とし、単純な下書きや定型変換だけなら `gpt-120b`、より高い精度・推論力が必要なら `glm-5.2` または `gpt-luna` に切り替える。
+モデル略記を OpenRouter の実 ID に変換するため、`MODELS[model]` を使う。`MODELS` は `tools/llm/aim/models.json` から読み込まれる。略記の一覧をここに複製しない。利用可能な値は `aim --list-models` または `sorted(MODELS)` で確認する。`ds-flash` を通常の既定値とし、より高い精度・推論力が必要なら `kimi` に切り替える。
 
 ## 非同期（並列実行）で使う
 
@@ -49,7 +49,7 @@ import asyncio
 from aim_cli import MODELS, create_client, call_async
 
 
-async def ask_aim_many(prompts: list[str], model: str = "mini-m3", max_concurrency: int = 4) -> list[str]:
+async def ask_aim_many(prompts: list[str], model: str = "ds-flash", max_concurrency: int = 4) -> list[str]:
     model_id = MODELS[model]
     semaphore = asyncio.Semaphore(max_concurrency)
 
@@ -89,7 +89,7 @@ with create_client() as client:
 ```python
 from aim_cli import get_model_cost, estimate_prompt_tokens, prompt_cost_usd
 
-cost = get_model_cost("gpt-luna")
+cost = get_model_cost("kimi")
 print(cost.prompt_per_million, cost.completion_per_million)
 
 tokens = estimate_prompt_tokens(prompt)  # tokenizerなし。1 token ≈ 4 chars（切り上げ）
@@ -107,7 +107,7 @@ from aim_cli import AimError
 
 
 try:
-    answer = ask_aim(prompt, model="glm-5.2")
+    answer = ask_aim(prompt, model="kimi")
 except AimError as e:
     # 401 / 402 / 429 など。必要に応じて再試行・フォールバックする
     raise RuntimeError("OpenRouter API request failed") from e
