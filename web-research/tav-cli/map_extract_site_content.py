@@ -23,7 +23,7 @@ from urllib.parse import urlparse
 from tavily.errors import InvalidAPIKeyError
 
 from extract_url_content import run_extract_request
-from map_site_titles import run_map_request
+from map_site_titles import add_map_filter_args, run_map_request
 from tav_core import (
     TOPIC_ARG_HELP,
     ExitCode,
@@ -95,7 +95,6 @@ DETAIL_PRESETS: dict[str, dict[str, dict[str, Any]]] = {
     },
 }
 DEFAULT_DETAIL = "balanced"
-DEFAULT_ALLOW_EXTERNAL = False
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -127,36 +126,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--instruction",
         help="Optional natural-language focus for the map step.",
     )
-    parser.add_argument(
-        "--select-path",
-        action="append",
-        default=[],
-        help="Optional regex path filter to include. Repeat to allow multiple patterns.",
-    )
-    parser.add_argument(
-        "--exclude-path",
-        action="append",
-        default=[],
-        help="Optional regex path filter to exclude. Repeat to allow multiple patterns.",
-    )
-    parser.add_argument(
-        "--select-domain",
-        action="append",
-        default=[],
-        help="Optional regex domain filter to include. Repeat to allow multiple patterns.",
-    )
-    parser.add_argument(
-        "--exclude-domain",
-        action="append",
-        default=[],
-        help="Optional regex domain filter to exclude. Repeat to allow multiple patterns.",
-    )
-    parser.add_argument(
-        "--allow-external",
-        action="store_true",
-        default=DEFAULT_ALLOW_EXTERNAL,
-        help="Include external-domain URLs in the mapped result set.",
-    )
+    add_map_filter_args(parser)
     parser.add_argument(
         "--topic",
         help=TOPIC_ARG_HELP,
