@@ -14,6 +14,7 @@ data, it never claims a session is alive.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import tempfile
 from dataclasses import asdict, dataclass
@@ -99,10 +100,8 @@ def delete(name: str) -> None:
     unlink (already gone, or a concurrent unlink mid-flight on Windows) is
     swallowed rather than surfaced.
     """
-    try:
+    with contextlib.suppress(OSError):
         metadata_path(name).unlink()
-    except OSError:
-        pass
 
 
 def list_names() -> list[str]:

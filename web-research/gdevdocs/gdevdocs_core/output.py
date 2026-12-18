@@ -74,7 +74,9 @@ def _exclusive_file_lock(lock_path: Path) -> Iterator[None]:
                     break
                 except OSError:
                     if time.monotonic() >= deadline:
-                        raise TimeoutError(f"Timed out waiting for sequence lock at {lock_path}")
+                        raise TimeoutError(
+                            f"Timed out waiting for sequence lock at {lock_path}"
+                        ) from None
                     time.sleep(_LOCK_POLL_SECONDS)
         else:
             import fcntl
@@ -85,7 +87,9 @@ def _exclusive_file_lock(lock_path: Path) -> Iterator[None]:
                     break
                 except BlockingIOError:
                     if time.monotonic() >= deadline:
-                        raise TimeoutError(f"Timed out waiting for sequence lock at {lock_path}")
+                        raise TimeoutError(
+                            f"Timed out waiting for sequence lock at {lock_path}"
+                        ) from None
                     time.sleep(_LOCK_POLL_SECONDS)
         yield
     finally:

@@ -325,7 +325,7 @@ def ensure_item_titles(items: Sequence[dict[str, Any]]) -> list[tuple[str, str]]
 
         max_workers = min(DEFAULT_TITLE_OPTIONS["max_workers"], len(to_fetch))
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
-            for index, pair in zip(to_fetch, executor.map(fetch, to_fetch)):
+            for index, pair in zip(to_fetch, executor.map(fetch, to_fetch), strict=False):
                 resolved[index] = pair
 
     return [pair if pair is not None else ("", "url_fallback") for pair in resolved]
@@ -380,7 +380,7 @@ def write_content_pages(
     index = load_pages_index(pages_dir, topic=topic)
     start = next_sequence(pages_dir)
     written_files: list[tuple[str, str]] = []
-    for offset, (item, (title, title_source)) in enumerate(zip(items, titles)):
+    for offset, (item, (title, title_source)) in enumerate(zip(items, titles, strict=False)):
         sequence = start + offset
         file_name = f"{sequence:04d}-{slugify(title)}.md"
         markdown = render_page_markdown(title, item.get("raw_content"))

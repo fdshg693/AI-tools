@@ -29,15 +29,15 @@ def render_table(results: list[dict]) -> str:
         if not windows:
             rows.append((result["tool"], "-", "-", "-"))
             continue
-        for window in windows:
-            rows.append(
-                (
-                    result["tool"],
-                    window["name"],
-                    _format_percent(window["used_percent"]),
-                    _format_resets_at(window["resets_at"]),
-                )
+        rows.extend(
+            (
+                result["tool"],
+                window["name"],
+                _format_percent(window["used_percent"]),
+                _format_resets_at(window["resets_at"]),
             )
+            for window in windows
+        )
 
     widths = [max(len(row[i]) for row in rows) for i in range(len(_COLUMNS))]
     lines = []

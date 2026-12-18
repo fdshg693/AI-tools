@@ -27,6 +27,7 @@ See ``AGENTS.md`` for ``agent``-specific tuning notes (startup grace period,
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import subprocess
@@ -252,10 +253,9 @@ def cmd_stop(args: argparse.Namespace) -> int:
         print(f"session {args.session!r} is not running (no metadata)", file=sys.stderr)
         return 0
 
-    try:
+    # already dead -- fall through to metadata cleanup either way
+    with contextlib.suppress(Exception):
         ipc.call(meta.address, meta.authkey, {"action": "stop"}, timeout=STOP_TIMEOUT_SECONDS)
-    except Exception:
-        pass  # already dead -- fall through to metadata cleanup either way
     registry.delete(args.session)
     print(f"stopped session {args.session!r}")
     return 0

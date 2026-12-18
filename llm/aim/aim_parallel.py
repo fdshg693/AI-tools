@@ -23,10 +23,7 @@ class ResultEntry(TypedDict):
 def format_markdown(entries: list[ResultEntry]) -> str:
     blocks = []
     for entry in entries:
-        if entry["success"]:
-            body = entry["response"]
-        else:
-            body = f"⚠ エラー: {entry['error']}"
+        body = entry["response"] if entry["success"] else f"⚠ エラー: {entry['error']}"
         blocks.append(f"## {_heading(entry)}\n\n{body}\n")
     return "\n".join(blocks)
 

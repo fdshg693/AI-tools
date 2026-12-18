@@ -160,8 +160,9 @@ def _missing_message(key: str, files: list[ConfigFile]) -> str:
     if key not in SECRET_SETTINGS:
         projects = [f for f in files if f.scope == "project"]
         if projects:
-            for f in projects:
-                lines.append(f"プロジェクト設定 {f.path} はありますが、{key} が無いか空です。")
+            lines.extend(
+                f"プロジェクト設定 {f.path} はありますが、{key} が無いか空です。" for f in projects
+            )
         else:
             lines.append(
                 f"プロジェクト設定 {PROJECT_CONFIG_NAME} は cwd から git ルートまでにありません。"
