@@ -92,7 +92,7 @@ export function allocateRunDir(storeRoot: string, session: string): { dir: strin
  * ——実測で確認済み。ヘッダーを付けるのは、後日ファイルだけを見た人（や別セッションの
  * エージェント）が「どのセッションの・何の指示で・どこまで進んだ区間か」を復元できるようにするため。
  */
-export function formatChunk(code: string, meta: ChunkMeta): string {
+function formatChunk(code: string, meta: ChunkMeta): string {
   const body = code.trimEnd().split('\n').map(line => (line.trim() ? '  ' + line : '')).join('\n');
   return [
     `// pwdo ${meta.runId} — session=${meta.session} / model=${meta.model} / status=${meta.status} / steps=${meta.steps}`,

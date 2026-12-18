@@ -11,9 +11,9 @@ import { fileURLToPath } from 'node:url';
  */
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
-export const PACKAGE_ROOT = path.resolve(SCRIPT_DIR, '..');
-export const DEFAULT_MODELS_PATH = path.join(PACKAGE_ROOT, 'models.json');
-export const EXAMPLE_MODELS_PATH = path.join(PACKAGE_ROOT, 'models.json.example');
+const PACKAGE_ROOT = path.resolve(SCRIPT_DIR, '..');
+const DEFAULT_MODELS_PATH = path.join(PACKAGE_ROOT, 'models.json');
+const EXAMPLE_MODELS_PATH = path.join(PACKAGE_ROOT, 'models.json.example');
 
 export class ConfigError extends Error {
   constructor(message: string) {
@@ -22,7 +22,7 @@ export class ConfigError extends Error {
   }
 }
 
-export const DEFAULT_ENV_PATH = path.join(PACKAGE_ROOT, '.env');
+const DEFAULT_ENV_PATH = path.join(PACKAGE_ROOT, '.env');
 
 /**
  * package.json の version を読む（版数の正本。maintenance/docs/tool-conventions.md）。
@@ -39,7 +39,7 @@ export function readPackageVersion(): string {
  * cwd から親へ `.git`（ディレクトリ、または worktree・サブモジュールのファイル）を探す。
  * 見つからなければ undefined。`git` コマンドは呼ばない。
  */
-export function findGitRoot(start: string): string | undefined {
+function findGitRoot(start: string): string | undefined {
   let dir = path.resolve(start);
   for (;;) {
     if (fs.existsSync(path.join(dir, '.git')))
@@ -126,7 +126,7 @@ export function missingKeyMessage(provider: string, env: DotenvResult): string {
 ${fileState}`;
 }
 
-export interface ModelSpec {
+interface ModelSpec {
   enable: boolean;
   provider: string;
   id: string;
@@ -140,7 +140,7 @@ export interface ModelsConfig {
   sourcePath: string;
 }
 
-export function validateModelsConfig(raw: unknown, sourcePath: string): ModelsConfig {
+function validateModelsConfig(raw: unknown, sourcePath: string): ModelsConfig {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw))
     throw new ConfigError(`${sourcePath} は空でないオブジェクトである必要があります`);
   const record = raw as Record<string, unknown>;

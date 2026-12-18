@@ -31,7 +31,7 @@ export interface SnapshotDigest {
   unparsedLines: number;
 }
 
-export interface OutlineItem {
+interface OutlineItem {
   depth: number;
   text: string;
 }
@@ -56,12 +56,12 @@ const LANDMARK_ROLES = new Set([
 /** 本文テキストであって要素ではない疑似ロール */
 const TEXT_ROLES = new Set(['text']);
 
-export interface ParsedAria {
+interface ParsedAria {
   nodes: AriaNode[];
   unparsedLines: number;
 }
 
-export function parseAriaSnapshot(yaml: string): ParsedAria {
+function parseAriaSnapshot(yaml: string): ParsedAria {
   const nodes: AriaNode[] = [];
   const lines = yaml.split(/\r?\n/);
   let unparsed = 0;
