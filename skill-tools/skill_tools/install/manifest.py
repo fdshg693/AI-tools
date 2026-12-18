@@ -54,7 +54,8 @@ def _safe_relative(value: object, label: str) -> PurePosixPath:
     return path
 
 
-def _validate_entry(value: object) -> dict[str, Any]:
+def _check_entry_keys(value: object) -> dict[str, Any]:
+    """Return ``value`` if it is a dict with exactly the allowed entry keys."""
     required = {
         "canonicalId",
         "bundleName",
@@ -70,11 +71,11 @@ def _validate_entry(value: object) -> dict[str, Any]:
         or not set(value) - required <= {"mode", "store", "version"}
     ):
         raise InstallError("managed manifest contains an invalid entry")
-    if "version" in value:
-        _validate_version(value["version"])
-    mode = value.get("mode", "copy")
-    if mode not in INSTALL_MODES:
-        raise InstallError(f"managed manifest entry has an invalid mode: {mode!r}")
+    return value
+
+
+def _check_entry_names(value: dict[str, Any]) -> None:
+    """Check the canonicalId, bundleName and target fields of an entry."""
     for key in ("canonicalId", "bundleName"):
         if not isinstance(value[key], str) or not value[key]:
             raise InstallError(f"managed manifest entry has an invalid {key}")
@@ -85,6 +86,10 @@ def _validate_entry(value: object) -> dict[str, Any]:
     if target is not None and (not isinstance(target, str) or not target):
         raise InstallError("managed manifest entry has an invalid target")
 
+
+def _validate_install_path(value: dict[str, Any]) -> tuple[PurePosixPath, PurePosixPath]:
+    """Return the validated (destination, install_path) of an entry."""
+    name = value["bundleName"]
     destination = _safe_relative(value["destination"], "destination")
     install_path = _safe_relative(value["installPath"], "install")
     if install_path.parts[0].casefold() == ".skill-tools":
@@ -93,9 +98,12 @@ def _validate_entry(value: object) -> dict[str, Any]:
         raise InstallError(
             "managed manifest install path does not match its destination and bundle"
         )
+    return destination, install_path
 
-    _validate_source(value["source"])
 
+def _validate_store(value: dict[str, Any], mode: str) -> str | None:
+    """Return the store path of a link entry (None for copy), checking its files."""
+    name = value["bundleName"]
     files = value["files"]
     store: str | None = None
     if mode == "link":
@@ -111,12 +119,34 @@ def _validate_entry(value: object) -> dict[str, Any]:
         raise InstallError("managed manifest copy entry must not have a store path")
     elif not isinstance(files, dict) or not files:
         raise InstallError("managed manifest entry has an invalid files mapping")
+    return store
+
+
+def _validate_file_hashes(files: dict[Any, Any], label: str) -> dict[str, str]:
+    """Return ``files`` with canonical relative paths and checked SHA-256 digests."""
     validated_files: dict[str, str] = {}
     for relative, digest in files.items():
-        file_path = _safe_relative(relative, "file")
+        file_path = _safe_relative(relative, label)
         if not isinstance(digest, str) or not _SHA256.fullmatch(digest):
             raise InstallError(f"managed manifest has an invalid SHA-256 for {relative!r}")
         validated_files[file_path.as_posix()] = digest
+    return validated_files
+
+
+def _validate_entry(value: object) -> dict[str, Any]:
+    value = _check_entry_keys(value)
+    if "version" in value:
+        _validate_version(value["version"])
+    mode = value.get("mode", "copy")
+    if mode not in INSTALL_MODES:
+        raise InstallError(f"managed manifest entry has an invalid mode: {mode!r}")
+    _check_entry_names(value)
+    destination, install_path = _validate_install_path(value)
+
+    _validate_source(value["source"])
+
+    store = _validate_store(value, mode)
+    validated_files = _validate_file_hashes(value["files"], "file")
     validated = {
         **{key: item for key, item in value.items() if key != "store"},
         "destination": destination.as_posix(),
@@ -191,12 +221,7 @@ def _validate_hook_entry(value: object) -> dict[str, Any]:
     files = value["files"]
     if not isinstance(files, dict) or not files:
         raise InstallError("managed manifest hook entry has an invalid files mapping")
-    validated_files: dict[str, str] = {}
-    for relative, digest in files.items():
-        file_path = _safe_relative(relative, "hook file")
-        if not isinstance(digest, str) or not _SHA256.fullmatch(digest):
-            raise InstallError(f"managed manifest has an invalid SHA-256 for {relative!r}")
-        validated_files[file_path.as_posix()] = digest
+    validated_files = _validate_file_hashes(files, "hook file")
     seeds = value["seedFiles"]
     if not isinstance(seeds, list):
         raise InstallError("managed manifest hook entry has an invalid seedFiles list")
@@ -219,8 +244,8 @@ def hook_file_paths(entry: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(f"{entry['installDir']}/{relative}" for relative in entry["files"])
 
 
-def validate_manifest(value: object) -> dict[str, Any]:
-    """Validate a v1-v4 manifest and return it in the current (v4) shape."""
+def _check_schema(value: object) -> dict[str, Any]:
+    """Check the manifest top level: schemaVersion, supported version and key set."""
 
     if not isinstance(value, dict) or "schemaVersion" not in value:
         raise InstallError("managed manifest must contain schemaVersion and entries")
@@ -235,38 +260,68 @@ def validate_manifest(value: object) -> dict[str, Any]:
         raise InstallError(
             f"managed manifest v{version} must contain exactly {', '.join(sorted(expected_keys))}"
         )
-    entries = value["entries"]
-    if not isinstance(entries, list):
-        raise InstallError("managed manifest entries must be a list")
+    return value
+
+
+def _check_entries_fit_version(entries: list[Any], version: int) -> None:
+    """Reject entry fields that the manifest schema version does not allow."""
+
     if version < 3 and any(
         isinstance(entry, dict) and ({"mode", "store"} & set(entry)) for entry in entries
     ):
         raise InstallError(f"managed manifest v{version} entries must not have mode or store")
     if version < 4 and any(isinstance(entry, dict) and "version" in entry for entry in entries):
         raise InstallError(f"managed manifest v{version} entries must not have version")
-    validated = [_validate_entry(entry) for entry in entries]
-    identities = [entry["installPath"].casefold() for entry in validated]
-    if len(identities) != len(set(identities)):
+
+
+def _check_install_paths(paths: list[str]) -> None:
+    """Reject duplicate or nested casefolded install paths."""
+
+    if len(paths) != len(set(paths)):
         raise InstallError("managed manifest contains duplicate entries")
-    for index, path in enumerate(identities):
-        for other in identities[index + 1 :]:
+    for index, path in enumerate(paths):
+        for other in paths[index + 1 :]:
             if path.startswith(other.rstrip("/") + "/") or other.startswith(path.rstrip("/") + "/"):
                 raise InstallError("managed manifest entries contain overlapping install paths")
 
-    hooks_raw = value.get("hooks", [])
-    if not isinstance(hooks_raw, list):
+
+def _validate_entries(entries: object, version: int) -> list[dict[str, Any]]:
+    """Validate the entries list and return the validated entries."""
+
+    if not isinstance(entries, list):
+        raise InstallError("managed manifest entries must be a list")
+    _check_entries_fit_version(entries, version)
+    validated = [_validate_entry(entry) for entry in entries]
+    _check_install_paths([entry["installPath"].casefold() for entry in validated])
+    return validated
+
+
+def _validate_hooks(hooks: object, skill_paths: list[str]) -> list[dict[str, Any]]:
+    """Validate the hooks list against itself and the casefolded skill paths."""
+
+    if not isinstance(hooks, list):
         raise InstallError("managed manifest hooks must be a list")
-    hooks = [_validate_hook_entry(entry) for entry in hooks_raw]
-    keys = [(entry["hookId"], entry["agent"]) for entry in hooks]
+    validated = [_validate_hook_entry(entry) for entry in hooks]
+    keys = [(entry["hookId"], entry["agent"]) for entry in validated]
     if len(keys) != len(set(keys)):
         raise InstallError("managed manifest contains duplicate hook entries")
-    hook_paths = [path.casefold() for entry in hooks for path in hook_file_paths(entry)]
+    hook_paths = [path.casefold() for entry in validated for path in hook_file_paths(entry)]
     if len(hook_paths) != len(set(hook_paths)):
         raise InstallError("managed manifest hook entries share an installed file")
     for path in hook_paths:
-        if any(path.startswith(skill.rstrip("/") + "/") for skill in identities):
+        if any(path.startswith(skill.rstrip("/") + "/") for skill in skill_paths):
             raise InstallError("managed manifest hook file lies inside a managed skill")
-    return {"schemaVersion": MANIFEST_SCHEMA_VERSION, "entries": validated, "hooks": hooks}
+    return validated
+
+
+def validate_manifest(value: object) -> dict[str, Any]:
+    """Validate a v1-v4 manifest and return it in the current (v4) shape."""
+
+    value = _check_schema(value)
+    entries = _validate_entries(value["entries"], value["schemaVersion"])
+    skill_paths = [entry["installPath"].casefold() for entry in entries]
+    hooks = _validate_hooks(value.get("hooks", []), skill_paths)
+    return {"schemaVersion": MANIFEST_SCHEMA_VERSION, "entries": entries, "hooks": hooks}
 
 
 def load_manifest(path: Path) -> dict[str, Any]:
