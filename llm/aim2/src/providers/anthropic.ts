@@ -13,5 +13,3 @@ export class AnthropicAdapter implements ProviderAdapter {
     return client(modelId);
   }
 }
-
-export default new AnthropicAdapter();

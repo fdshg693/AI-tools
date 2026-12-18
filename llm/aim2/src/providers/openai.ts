@@ -13,5 +13,3 @@ export class OpenAIAdapter implements ProviderAdapter {
     return client(modelId);
   }
 }
-
-export default new OpenAIAdapter();

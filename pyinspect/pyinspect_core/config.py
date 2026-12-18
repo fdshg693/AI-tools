@@ -10,7 +10,6 @@ EXIT_METADATA_ONLY = 4
 EXIT_IMPORT_FAILED = 5
 
 PACKAGE_NAME = "pyinspect-cli"
-CLI_NAME = "pyinspect"
 USER_AGENT_PREFIX = "pyinspect"
 
 DEFAULT_OUTPUT_DIR = "temp/py-inspect"

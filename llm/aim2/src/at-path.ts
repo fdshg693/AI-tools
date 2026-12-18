@@ -20,7 +20,7 @@ export interface AtRef {
 /**
  * 相対パスは cwd 基準で解決し、~ をホームディレクトリに展開して絶対パスを返す。
  */
-export function resolvePath(rawPath: string, cwd: string): string {
+function resolvePath(rawPath: string, cwd: string): string {
   let expanded = rawPath;
   if (expanded === '~') {
     expanded = os.homedir();

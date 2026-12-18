@@ -18,7 +18,8 @@ from openrouter import OpenRouter
 from openrouter.errors import OpenRouterError
 
 if TYPE_CHECKING:
-    from aim_pricing import AimPricingError, ModelCost
+    from aim_pricing import AimPricingError as AimPricingError
+    from aim_pricing import ModelCost
 
 _PRICING_EXPORTS = frozenset(
     {
