@@ -199,6 +199,35 @@ def test_workflow_feedback_has_no_versions(env, capsys) -> None:
     assert data["installed_version"] is None
 
 
+def test_hook_feedback_lists_without_versions_and_resolves(env, capsys, make_hook_repo) -> None:
+    make_hook_repo(env["source"])
+    config = ["--config", str(env["config"])]
+
+    saved = _save(env, capsys, "nested_rules", "--text", "hook")
+
+    data, _body = _frontmatter(saved)
+    assert data["kind"] == "hook"
+    assert data["target"] == "nested_rules"
+    assert data["version"] is None
+    assert data["installed_version"] is None
+
+    listing = ["feedback", "list", "--kind", "hook", "--json", *config]
+    assert main(listing, cwd=env["project"]) == 0
+    rows = json.loads(capsys.readouterr().out)
+    assert [row["path"] for row in rows] == [str(saved)]
+    assert rows[0]["kind"] == "hook"
+    assert rows[0]["current_version"] is None
+
+    resolve = ["feedback", "resolve", str(saved), "--as", "fixed", "--fixed-in", "8f47707"]
+    assert main([*resolve, *config], cwd=env["project"]) == 0
+    data, _body = _frontmatter(saved)
+    assert data["status"] == "resolved"
+    assert data["fixed_in"] == "8f47707"
+    capsys.readouterr()
+    assert main(listing, cwd=env["project"]) == 0
+    assert json.loads(capsys.readouterr().out) == []
+
+
 # --- fb list ----------------------------------------------------------------
 
 

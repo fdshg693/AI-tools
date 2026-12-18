@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.18.2。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.19.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -36,7 +36,8 @@ positional arguments:
       self-update       update this skill-tools CLI to the latest GitHub version (not for editable
                         installs)
     feedback:
-      feedback          save feedback on a skill, tool, or workflow; list it and mark it resolved
+      feedback          save feedback on a skill, tool, workflow, or hook; list it and mark it
+                        resolved
 
 options:
   -h, --help            show this help message and exit
@@ -1422,13 +1423,14 @@ examples:
 ```text
 usage: skill-tools feedback [-h] <feedback command> ...
 
-`feedback add NAME` saves a feedback file for a skill, tool, or workflow. `feedback list` shows
-open feedback with the version it was written against and the source's version now; `feedback
-resolve` records how an item was handled.
+`feedback add NAME` saves a feedback file for a skill, tool, workflow, or hook. `feedback list`
+shows open feedback with the version it was written against and the source's version now;
+`feedback resolve` records how an item was handled.
 
 positional arguments:
   <feedback command>
-    add               save feedback on a skill, tool, or workflow (the body from --text or stdin)
+    add               save feedback on a skill, tool, workflow, or hook (the body from --text or
+                      stdin)
     list              list feedback, open items newest first
     resolve           mark feedback files as resolved
 
@@ -1439,29 +1441,30 @@ options:
 ### skill-tools feedback add
 
 ```text
-usage: skill-tools feedback add [-h] [--kind {skill,tool,workflow}] [--text TEXT] [--title TITLE]
-                                [--config CONFIG] [--source {local,github}] [--repo REPO]
-                                [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
-                                [--github-ref GITHUB_REF]
+usage: skill-tools feedback add [-h] [--kind {skill,tool,workflow,hook}] [--text TEXT]
+                                [--title TITLE] [--config CONFIG] [--source {local,github}]
+                                [--repo REPO] [--github-owner GITHUB_OWNER]
+                                [--github-repo GITHUB_REPOSITORY] [--github-ref GITHUB_REF]
                                 name
 
 Save one feedback file and print its absolute path. NAME is a skill name or canonical ID, a
-repo-tools.yaml key or path, or a repo-workflows.yaml id; without --kind all three catalogs are
-searched, and no match or several matches exit 2 (listing the candidates). The body comes from
---text or stdin; an empty body exits 1. No API key is needed.
+repo-tools.yaml key or path, a repo-workflows.yaml id, or a hook id (`hooks list --all`); without
+--kind all four catalogs are searched, and no match or several matches exit 2 (listing the
+candidates). The body comes from --text or stdin; an empty body exits 1. No API key is needed.
 
-The file is <feedback root>/skills|tools|workflows/<name>/<UTC time>-fb.md, never overwriting an
-existing one, with YAML frontmatter: id, status (open), kind, target, version (the source's
-version), installed_version (what is installed here, or null), cli_version, created, title
-(--title, else the body's first line). `config show` prints the feedback root.
+The file is <feedback root>/skills|tools|workflows|hooks/<name>/<UTC time>-fb.md, never
+overwriting an existing one, with YAML frontmatter: id, status (open), kind, target, version (the
+source's version), installed_version (what is installed here, or null; workflows and hooks have
+neither version), cli_version, created, title (--title, else the body's first line). `config show`
+prints the feedback root.
 
 positional arguments:
-  name                  skill name, tool name, or workflow id
+  name                  skill name, tool name, workflow id, or hook id
 
 options:
   -h, --help            show this help message and exit
-  --kind {skill,tool,workflow}
-                        catalog to search; omit to search skills, tools, and workflows
+  --kind {skill,tool,workflow,hook}
+                        catalog to search; omit to search skills, tools, workflows, and hooks
   --text TEXT           feedback body; read stdin when omitted
   --title TITLE         one-line title for `feedback list`; defaults to the body's first non-empty
                         line
@@ -1480,28 +1483,29 @@ examples:
   skill-tools feedback add alpha --text "results were not in the expected order"
   skill-tools feedback add tools/llm/aim --kind tool --text "install is unclear"
   skill-tools feedback add sample-flow --kind workflow < feedback.txt
+  skill-tools feedback add notify --kind hook --text "the same alert appears twice"
 ```
 
 ### skill-tools feedback list
 
 ```text
-usage: skill-tools feedback list [-h] [--kind {skill,tool,workflow}] [--since YYYY-MM-DD] [--all]
-                                 [--json] [--config CONFIG] [--source {local,github}]
+usage: skill-tools feedback list [-h] [--kind {skill,tool,workflow,hook}] [--since YYYY-MM-DD]
+                                 [--all] [--json] [--config CONFIG] [--source {local,github}]
                                  [--repo REPO] [--github-owner GITHUB_OWNER]
                                  [--github-repo GITHUB_REPOSITORY] [--github-ref GITHUB_REF]
                                  [name]
 
 Columns: created, kind, target, version (recorded), current (the source's version now, marked ` *`
-when it differs), status (`resolved:<resolution>` when handled), title, path. NAME matches the
-folder name or the target. When the source cannot be read, current is left empty with a warning.
-Files from before 0.16.0 (no frontmatter) are read too.
+when it differs; empty for workflows and hooks), status (`resolved:<resolution>` when handled),
+title, path. NAME matches the folder name or the target. When the source cannot be read, current
+is left empty with a warning. Files from before 0.16.0 (no frontmatter) are read too.
 
 positional arguments:
   name                  only this target (folder name or target id)
 
 options:
   -h, --help            show this help message and exit
-  --kind {skill,tool,workflow}
+  --kind {skill,tool,workflow,hook}
                         only this kind of target
   --since YYYY-MM-DD    only feedback from this UTC day on
   --all                 include resolved feedback
@@ -1534,9 +1538,10 @@ usage: skill-tools feedback resolve [-h] --as {fixed,wontfix,invalid,duplicate}
                                     path [path ...]
 
 Write status: resolved, resolution, fixed_in, note, and resolved_at into each file's frontmatter;
-the body is not changed. --as fixed needs --fixed-in. Paths outside the feedback root, not shaped
-like a feedback file, or through a link are refused with exit 2 before anything is written. Prints
-each resolved path.
+the body is not changed. --as fixed needs --fixed-in: the version that fixed it, or the commit for
+a target without versions (a hook). Paths outside the feedback root, not shaped like a feedback
+file, or through a link are refused with exit 2 before anything is written. Prints each resolved
+path.
 
 positional arguments:
   path                  feedback files to resolve
@@ -1544,7 +1549,7 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --as {fixed,wontfix,invalid,duplicate}
-  --fixed-in FIXED_IN   version that fixed it (needed with --as fixed)
+  --fixed-in FIXED_IN   version or commit that fixed it (needed with --as fixed)
   --note NOTE           short note on how it was handled
   --config CONFIG       path to skill-tools.yaml
   --source {local,github}

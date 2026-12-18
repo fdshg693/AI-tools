@@ -8,6 +8,17 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.19.0 - 2026-12-19
+
+### Added
+
+- `feedback add` / `feedback list` の `--kind` に `hook` を足した。名前はフック ID（`hooks list --all` に出るもの。配布しないフックも含む）で、`<fb ルート>/hooks/<フック ID>/` に保存する。フックには版が無いので、`version`・`installed_version` は `null` になる。
+
+### Changed
+
+- `feedback add` は `--kind` を省くとフックも探す。同名のスキル・ツール・workflow があるときは、今までどおり候補を出して終了コード 2 で止まる。
+- `feedback resolve --fixed-in` の説明を「版またはコミット」に改めた（受け付ける値は変わらない）。
+
 ## 0.18.0 - 2026-12-16
 
 ### Changed

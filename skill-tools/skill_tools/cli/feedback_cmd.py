@@ -11,6 +11,7 @@ from pathlib import Path
 from ..config import create_source
 from ..feedback import FbTarget, resolve_fb_root, resolve_fb_target, save_feedback
 from ..feedback.records import (
+    KIND_DIRS,
     RESOLUTIONS,
     STATUS_OPEN,
     FbRecord,
@@ -28,16 +29,17 @@ from ..feedback.versions import (
 from ..models import ConfigError, SkillToolsError
 from .arguments import _examples, _add_runtime_arguments, _load_runtime_config
 
-KINDS = ("skill", "tool", "workflow")
+KINDS = tuple(KIND_DIRS)
+_UNVERSIONED_KINDS = frozenset({"workflow", "hook"})
 _COLUMNS = ("created", "kind", "target", "version", "current", "status", "title", "path")
 
 
 def _add_feedback_command(commands) -> None:
     parser = commands.add_parser(
         "feedback",
-        help="save feedback on a skill, tool, or workflow; list it and mark it resolved",
+        help="save feedback on a skill, tool, workflow, or hook; list it and mark it resolved",
         description=(
-            "`feedback add NAME` saves a feedback file for a skill, tool, or workflow. "
+            "`feedback add NAME` saves a feedback file for a skill, tool, workflow, or hook. "
             "`feedback list` shows open feedback with the version it was written against and "
             "the source's version now; `feedback resolve` records how an item was handled."
         ),
@@ -48,31 +50,32 @@ def _add_feedback_command(commands) -> None:
 
     add = sub.add_parser(
         "add",
-        help="save feedback on a skill, tool, or workflow (the body from --text or stdin)",
+        help="save feedback on a skill, tool, workflow, or hook (the body from --text or stdin)",
         description=(
             "Save one feedback file and print its absolute path. NAME is a skill name or "
-            "canonical ID, a repo-tools.yaml key or path, or a repo-workflows.yaml id; "
-            "without --kind all three catalogs are searched, and no match or several matches "
-            "exit 2 (listing the candidates). The body comes from --text or stdin; an empty "
+            "canonical ID, a repo-tools.yaml key or path, a repo-workflows.yaml id, or a hook id "
+            "(`hooks list --all`); without --kind all four catalogs are searched, and no match or "
+            "several matches exit 2 (listing the candidates). The body comes from --text or stdin; an empty "
             "body exits 1. No API key is needed.\n\n"
-            "The file is <feedback root>/skills|tools|workflows/<name>/<UTC time>-fb.md, never "
-            "overwriting an existing one, with YAML frontmatter: id, status (open), kind, "
+            "The file is <feedback root>/skills|tools|workflows|hooks/<name>/<UTC time>-fb.md, "
+            "never overwriting an existing one, with YAML frontmatter: id, status (open), kind, "
             "target, version (the source's version), installed_version (what is installed "
-            "here, or null), cli_version, created, title (--title, else the body's first "
-            "line). `config show` prints the feedback root."
+            "here, or null; workflows and hooks have neither version), cli_version, "
+            "created, title (--title, else the body's first line). `config show` prints the feedback root."
         ),
         epilog=_examples(
             'skill-tools feedback add alpha --text "results were not in the expected order"',
             'skill-tools feedback add tools/llm/aim --kind tool --text "install is unclear"',
             "skill-tools feedback add sample-flow --kind workflow < feedback.txt",
+            'skill-tools feedback add notify --kind hook --text "the same alert appears twice"',
         ),
     )
-    add.add_argument("name", help="skill name, tool name, or workflow id")
+    add.add_argument("name", help="skill name, tool name, workflow id, or hook id")
     add.add_argument(
         "--kind",
         choices=KINDS,
         default=None,
-        help="catalog to search; omit to search skills, tools, and workflows",
+        help="catalog to search; omit to search skills, tools, workflows, and hooks",
     )
     add.add_argument("--text", default=None, help="feedback body; read stdin when omitted")
     add.add_argument(
@@ -87,8 +90,8 @@ def _add_feedback_command(commands) -> None:
         help="list feedback, open items newest first",
         description=(
             "Columns: created, kind, target, version (recorded), current (the source's version "
-            "now, marked ` *` when it differs), status (`resolved:<resolution>` when handled), "
-            "title, path. NAME matches the folder name or the target. When the source cannot "
+            "now, marked ` *` when it differs; empty for workflows and hooks), status "
+            "(`resolved:<resolution>` when handled), title, path. NAME matches the folder name or the target. When the source cannot "
             "be read, current is left empty with a warning. Files from before 0.16.0 (no "
             "frontmatter) are read too."
         ),
@@ -110,7 +113,8 @@ def _add_feedback_command(commands) -> None:
         help="mark feedback files as resolved",
         description=(
             "Write status: resolved, resolution, fixed_in, note, and resolved_at into each "
-            "file's frontmatter; the body is not changed. --as fixed needs --fixed-in. Paths "
+            "file's frontmatter; the body is not changed. --as fixed needs --fixed-in: the "
+            "version that fixed it, or the commit for a target without versions (a hook). Paths "
             "outside the feedback root, not shaped like a feedback file, or through a link "
             "are refused with exit 2 before anything is written. Prints each resolved path."
         ),
@@ -122,7 +126,9 @@ def _add_feedback_command(commands) -> None:
     resolve.add_argument("paths", nargs="+", metavar="path", help="feedback files to resolve")
     resolve.add_argument("--as", dest="resolution", choices=RESOLUTIONS, required=True)
     resolve.add_argument(
-        "--fixed-in", default=None, help="version that fixed it (needed with --as fixed)"
+        "--fixed-in",
+        default=None,
+        help="version or commit that fixed it (needed with --as fixed)",
     )
     resolve.add_argument("--note", default=None, help="short note on how it was handled")
     _add_runtime_arguments(resolve, index_path=False)
@@ -149,9 +155,9 @@ def _command_feedback_add(args: argparse.Namespace, cwd: Path) -> int:
 
 
 def target_versions(source, target: FbTarget, cwd: Path) -> tuple[str | None, str | None]:
-    """``(source version, installed version)``; workflows have neither."""
+    """``(source version, installed version)``; workflows and hooks have neither."""
 
-    if target.kind == "workflow":
+    if target.kind in _UNVERSIONED_KINDS:
         return None, None
     versions = SourceVersions(source)
     if target.kind == "skill":
@@ -212,7 +218,7 @@ def _command_feedback_list(args: argparse.Namespace, cwd: Path) -> int:
     records.sort(key=lambda item: (item.created, item.path.name), reverse=True)
     versions = _source_versions(config) if records else SourceVersions(None)
     for record in records:
-        if record.kind != "workflow":
+        if record.kind not in _UNVERSIONED_KINDS:
             record.current_version = versions.version(record.kind, record.target) or (
                 versions.version(record.kind, record.folder)
             )
@@ -253,7 +259,7 @@ def _row(record: FbRecord) -> tuple[str, ...]:
 
 def _command_feedback_resolve(args: argparse.Namespace, cwd: Path) -> int:
     if args.resolution == "fixed" and not (args.fixed_in or "").strip():
-        raise ConfigError("--as fixed needs --fixed-in <version>")
+        raise ConfigError("--as fixed needs --fixed-in <version or commit>")
     config = _load_runtime_config(args, cwd)
     root = resolve_fb_root(config)
     located = [locate(root, raw, cwd) for raw in args.paths]

@@ -1,6 +1,6 @@
 ---
 name: skill-tools-cli
-description: ai-tools.yamlに登録済みのAgent Skillを一覧・他プロジェクトへ配置・本文ハイブリッド検索し、目的別workflowを確認し、repo-hooks.yamlのエージェントフックを配置・登録する`skill-tools` CLIの使い方を説明する。手元のプロジェクトへスキルやフックを導入したい、配布対象やworkflowを確認したい、自然文や本文語彙でスキルを検索したい、source（local clone / GitHub）やindexの解決結果を確認したい、スキル・ツール・workflowの使い方フィードバックを`skill-tools feedback add`で残したい場合に使う。スキルの新規作成・SKILL.mdの編集自体は対象外。
+description: ai-tools.yamlに登録済みのAgent Skillを一覧・他プロジェクトへ配置・本文ハイブリッド検索し、目的別workflowを確認し、repo-hooks.yamlのエージェントフックを配置・登録する`skill-tools` CLIの使い方を説明する。手元のプロジェクトへスキルやフックを導入したい、配布対象やworkflowを確認したい、自然文や本文語彙でスキルを検索したい、source（local clone / GitHub）やindexの解決結果を確認したい、スキル・ツール・workflow・フックの使い方フィードバックを`skill-tools feedback add`で残したい場合に使う。スキルの新規作成・SKILL.mdの編集自体は対象外。
 # 前提条件: `skill-tools`コマンドがPATH上にインストール済み（`uv tool install --editable tools/skill-tools`）であり、
 # index search / index build を使う場合は OPENROUTER_API_KEY が設定済みであること。このスキルはインストール・セットアップは一切行わない
 # このスキルの設計意図・前提条件の背景は同階層のREADME.md参照（人間のメンテナ向け）
@@ -14,14 +14,14 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・使い方FBの判断基準
-  version: 1.3.0
+  version: 1.3.1
 ---
 
 # skill-tools の使い方
 
 `skill-tools`は`ai-tools.yaml`に登録された plugin / workspace root 配下の`SKILL.md`バンドルを、一覧（`skills list`）・他プロジェクトへの配置（`skills install`）・本文語彙と意味検索を組み合わせたハイブリッド検索（`index search` / `index build`）で扱うCLI。加えて、同じsourceの`repo-tools.yaml`に登録された`tools/`配下のCLIツールを`tools list`/`tools install`で列挙・インストールし、`repo-workflows.yaml`の目的別workflowを表示し、`repo-hooks.yaml`が指すフックカタログのエージェントフックを`hooks`サブコマンドで配置・登録できる。スキル本文の作成・編集や、各SSOTへの登録自体は扱わない。
 
-このスキルは skill-tools 0.18.0 以降（コマンドが`skills install`のような「グループ + 動詞」になった版）が前提。旧名（`install-skills`・`--fb`等）は未知のコマンドとしてエラーになる。各コマンドのフラグ・出力・例の正本は`skill-tools <group> <command> --help`（まとめたものは`tools/skill-tools/docs/cli-reference.md`）で、このスキルはその上での判断基準だけを書く。
+このスキルは skill-tools 0.19.0 以降（`feedback`の宛先にフックが加わった版）が前提。0.18.0 でコマンドが`skills install`のような「グループ + 動詞」になり、旧名（`install-skills`・`--fb`等）は未知のコマンドとしてエラーになる。各コマンドのフラグ・出力・例の正本は`skill-tools <group> <command> --help`（まとめたものは`tools/skill-tools/docs/cli-reference.md`）で、このスキルはその上での判断基準だけを書く。
 
 ## 前提条件
 
@@ -305,7 +305,7 @@ skill-tools index search --query "ローカルでベクトル検索したい" --
 
 ## `feedback` — 使い方フィードバックを残す
 
-スキル・ツール・workflowの使い方への不満、誤案内、抜け、紛らわしいエラーをユーザーが指摘したとき、またはエージェント自身がスキルの判断基準と実挙動のずれに気づいたときに使う。チャットに残すだけで終わらせず、次で保存する。
+スキル・ツール・workflow・フックの使い方への不満、誤案内、抜け、紛らわしいエラーをユーザーが指摘したとき、またはエージェント自身がスキルの判断基準と実挙動のずれに気づいたときに使う。チャットに残すだけで終わらせず、次で保存する。
 
 ```powershell
 skill-tools feedback list <name>          # 書く前に、同じ指摘が open で残っていないか確かめる
@@ -317,11 +317,12 @@ echo "..." | skill-tools feedback add <name> --title "<要点を1行>"
 - `--title`は「何が・どう困るか」を1行で（例: `feedback list の --since が UTC 基準だと書かれていない`）。省略すると本文の最初の行が題名になり、`feedback list`で見分けにくくなる
 - 書いた時点のsourceの版・実際に入っていた版・skill-tools自身の版は自動で記録される。本文に書き写さなくてよい
 
-- `<name>`はスキル名・ツール名・workflow ID。`--kind`を省略すると3種すべてから探す。同名で曖昧なら保存せず終了コード`2`で候補が出るので、`--kind skill|tool|workflow`か、スキルならcanonical IDで指定し直す
+- `<name>`はスキル名・ツール名・workflow ID・フックID（`skill-tools hooks list --all`に出るもの）。`--kind`を省略すると4種すべてから探す。同名で曖昧なら保存せず終了コード`2`で候補が出るので、`--kind skill|tool|workflow|hook`か、スキルならcanonical IDで指定し直す
 - ツールを使って出た不満は、スキルではなく**ツール名**宛てにする。スキルとツールのどちらの問題か迷ったら、直す対象のほうに残す
+- 配布されたフックの不具合（通知が二重に出る、誤って止められる等）は、`skill-tools`ではなく**フックID**宛てにする。`skill-tools`宛てにするのは、`hooks install`などCLI側の問題だけ
 - 本文は`--text`、またはパイプ（標準入力）。成功すると保存したファイルの絶対パスだけが出る
 - 保存したFBを材料に、その場でスキル・ツールを自動改稿しない。残すことが先。FBファイルの削除・移動もこのスキルの仕事ではない
-- FBの指摘を直すよう頼まれて直したら、そのコミットの後に`skill-tools feedback resolve <path> --as fixed --fixed-in <直した版>`で対応済みにする。直さないと決めたものは`--as wontfix|invalid|duplicate --note "<理由>"`。`fixed`では`--fixed-in`が必須
+- FBの指摘を直すよう頼まれて直したら、そのコミットの後に`skill-tools feedback resolve <path> --as fixed --fixed-in <直した版>`で対応済みにする。直さないと決めたものは`--as wontfix|invalid|duplicate --note "<理由>"`。`fixed`では`--fixed-in`が必須。フックには版が無いので、直したコミットを書く
 - 保存先は`skill-tools config show`の`fb.path`で確認できる。変えるときは設定の`fb.path`、または環境変数`SKILL_TOOLS_FB_DIR`（こちらが優先）
 
 ## やらないこと

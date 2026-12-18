@@ -1,4 +1,4 @@
-"""Resolve a skill, tool, or workflow name and save one feedback file."""
+"""Resolve a skill, tool, workflow, or hook name and save one feedback file."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from pathlib import Path
 
 from ..catalog import discover_catalog
 from ..config import FB_DIR_ENV, SkillToolsConfig
+from ..hooks.catalog import load_hook_catalog
 from ..models import CatalogError, SkillToolsError, SourceError
 from ..repo_tools.load import load_repo_tools
 from ..source import CatalogSource
@@ -43,7 +44,7 @@ def resolve_fb_root(config: SkillToolsConfig) -> Path:
 def resolve_fb_target(source: CatalogSource, name: str, kind: str | None) -> FbTarget:
     """Find exactly one catalog entry. Ambiguous or missing names are catalog errors."""
 
-    kinds: Sequence[str] = (kind,) if kind else ("skill", "tool", "workflow")
+    kinds: Sequence[str] = (kind,) if kind else tuple(_KIND_DIRS)
     matches: list[FbTarget] = []
     failures: list[tuple[str, Exception]] = []
     for item in kinds:
@@ -137,6 +138,13 @@ def _matches(source: CatalogSource, name: str, kind: str) -> list[FbTarget]:
             for workflow_id in list_workflow_ids(source)
             if workflow_id == name
         ]
+    if kind == "hook":
+        # Non-distributable hooks count too: they run in the source repository itself.
+        return [
+            FbTarget("hook", hook.id, hook.id)
+            for hook in load_hook_catalog(source)
+            if hook.id == name
+        ]
     raise CatalogError(f"unknown feedback kind: {kind}")
 
 
@@ -149,7 +157,7 @@ def _missing(name: str, kind: str | None, failures: list[tuple[str, Exception]])
     subject = f"no {kind} named {name!r}" if kind else f"no feedback target named {name!r}"
     hint = (
         "Check names with `skill-tools skills list`, `skill-tools tools list`, "
-        "or `skill-tools workflows list`."
+        "`skill-tools workflows list`, or `skill-tools hooks list --all`."
     )
     if not failures:
         return CatalogError(f"{subject}. {hint}")
