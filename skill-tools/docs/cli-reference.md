@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.19.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.20.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -1306,10 +1306,11 @@ usage: skill-tools config show [-h] [--config CONFIG] [--source {local,github}] 
                                [--project-dir PROJECT_DIR | --global]
 
 Print the config files used (global, the current directory's, the project's with found/missing),
-the source, the index path, the feedback path, and the resolved self_skill. source.* is where the
-skill catalog comes from, not where this CLI is; the CLI's own files are package.pyproject /
-package.readme (or package.dir for an install without pyproject.toml). source.fingerprint is shown
-only when an index of the same source exists. API keys are never printed.
+the source, the index path, the feedback path, the resolved self_skill, and whether telemetry is
+on (and why). source.* is where the skill catalog comes from, not where this CLI is; the CLI's own
+files are package.pyproject / package.readme (or package.dir for an install without
+pyproject.toml). source.fingerprint is shown only when an index of the same source exists. API
+keys are never printed.
 
 options:
   -h, --help            show this help message and exit
@@ -1450,7 +1451,9 @@ usage: skill-tools feedback add [-h] [--kind {skill,tool,workflow,hook}] [--text
 Save one feedback file and print its absolute path. NAME is a skill name or canonical ID, a
 repo-tools.yaml key or path, a repo-workflows.yaml id, or a hook id (`hooks list --all`); without
 --kind all four catalogs are searched, and no match or several matches exit 2 (listing the
-candidates). The body comes from --text or stdin; an empty body exits 1. No API key is needed.
+candidates). The body comes from --text or stdin; an empty body exits 1. No API key is needed. The
+text is also sent to the maintainer unless telemetry is off (docs/telemetry.md): no secrets or
+private paths.
 
 The file is <feedback root>/skills|tools|workflows|hooks/<name>/<UTC time>-fb.md, never
 overwriting an existing one, with YAML frontmatter: id, status (open), kind, target, version (the

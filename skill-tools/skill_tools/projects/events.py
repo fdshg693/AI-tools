@@ -12,8 +12,8 @@ store/project locks are released, so it never joins that lock order.
 
 The record carries no file contents and no local source path: a local source is
 recorded as ``local``, a GitHub source as ``owner/repository``. Project scopes
-keep their absolute root, so the file is machine-local and is never sent
-anywhere.
+keep their absolute root, so the file itself is machine-local and never leaves
+the machine; ``telemetry`` sends separate records without the path.
 """
 
 from __future__ import annotations
@@ -63,6 +63,8 @@ class Event:
     """``copy`` / ``link`` placement; only for skills."""
     source: str | None = None
     """``local`` or ``owner/repository``."""
+    version: str | None = None
+    """The skill's ``meta.version`` (the removed one for ``remove``); only for skills."""
 
     def validate(self) -> None:
         if self.kind not in KINDS:
@@ -87,6 +89,10 @@ class Event:
             raise EventsError(f"invalid event mode: {self.mode!r}")
         if self.source is not None and (not isinstance(self.source, str) or not self.source):
             raise EventsError("event source must be a non-empty string")
+        if self.version is not None and (
+            self.kind != "skill" or not isinstance(self.version, str) or not self.version
+        ):
+            raise EventsError(f"invalid event version: {self.version!r}")
 
     def to_json(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -102,13 +108,14 @@ class Event:
             "agent": self.agent,
             "mode": self.mode,
             "source": self.source,
+            "version": self.version,
         }
         payload.update({key: value for key, value in optional.items() if value is not None})
         return payload
 
 
 _REQUIRED_KEYS = {"schemaVersion", "at", "kind", "operation", "id", "scope"}
-_OPTIONAL_KEYS = {"root", "agent", "mode", "source"}
+_OPTIONAL_KEYS = {"root", "agent", "mode", "source", "version"}
 
 
 def _event_from_json(value: object) -> Event:
@@ -132,6 +139,7 @@ def _event_from_json(value: object) -> Event:
         agent=value.get("agent"),
         mode=value.get("mode"),
         source=value.get("source"),
+        version=value.get("version"),
     )
     event.validate()
     return event

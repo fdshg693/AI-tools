@@ -23,6 +23,7 @@ from ..models import (
 )
 from ..projects.fleet import exit_code_for
 from ..runlog import SessionLog, timestamp
+from ..telemetry import finish as finish_telemetry
 from .arguments import HelpFormatter, SkillToolsParser, command_key
 from .config_cmd import (
     _add_config_command,
@@ -287,9 +288,11 @@ def _execute(argv: Sequence[str], cwd: Path, embedder) -> int:
     if maybe_print_version(argv, "skill-tools"):
         return 0
     try:
-        return _dispatch(build_parser(), argv, cwd=cwd, embedder=embedder, prog="skill-tools")
+        code = _dispatch(build_parser(), argv, cwd=cwd, embedder=embedder, prog="skill-tools")
     except SystemExit as exc:
         return _system_exit_code(exc)
+    finish_telemetry()
+    return code
 
 
 def main(

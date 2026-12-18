@@ -15,12 +15,14 @@ from ..config import (
     initialize_user_config,
     projects_recording_enabled,
     source_identity,
+    telemetry_settings,
 )
 from ..index.build import read_index
 from ..install.scope import InstallScope
 from ..locations import package_dir, pyproject_path, readme_path
 from ..install.state import load_project_manifest
 from ..models import ConfigError, IndexError, InstallError
+from ..telemetry import clean_user, outbox_dir, pending_count
 from .arguments import (
     _examples,
     _add_runtime_arguments,
@@ -51,8 +53,8 @@ def _add_config_command(commands) -> None:
         help="show the selected config, source, and index path",
         description=(
             "Print the config files used (global, the current directory's, the project's "
-            "with found/missing), the source, the index path, the feedback path, and the "
-            "resolved self_skill. source.* is where the skill catalog comes from, not where "
+            "with found/missing), the source, the index path, the feedback path, the "
+            "resolved self_skill, and whether telemetry is on (and why). source.* is where the skill catalog comes from, not where "
             "this CLI is; the CLI's own files are package.pyproject / package.readme (or "
             "package.dir for an install without pyproject.toml). source.fingerprint is shown "
             "only when an index of the same source exists. API keys are never printed."
@@ -151,6 +153,11 @@ def _command_config_show(args: argparse.Namespace, cwd: Path, scope: InstallScop
     print(f"store.path: {config.store.path}")
     recording, reason = projects_recording_enabled()
     print(f"projects.record: {'true' if recording else 'false'} ({reason})")
+    telemetry = telemetry_settings()
+    print(f"telemetry.enabled: {'true' if telemetry.enabled else 'false'} ({telemetry.reason})")
+    print(f"telemetry.user: {clean_user(telemetry.user) or '(not set)'}")
+    print(f"telemetry.endpoint: {telemetry.endpoint}")
+    print(f"telemetry.outbox: {pending_count()} waiting in {outbox_dir()}")
     # Never recompute the fingerprint here: for a local source it hashes every
     # visible file. Only echo the value an index matching this source stored.
     fingerprint = None

@@ -14,7 +14,7 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・使い方FBの判断基準
-  version: 1.3.1
+  version: 1.3.2
 ---
 
 # skill-tools の使い方
@@ -207,7 +207,7 @@ skill-tools projects report --kind hook --json
 - `projects prune`はディレクトリやmanifestが消えたスコープを台帳から外すだけで、プロジェクトのファイルもイベント記録も触らない。外付けドライブのプロジェクトも外れ得るので先に`--dry-run`
 - **「全プロジェクトのスキル・フックを最新にしたい」ときは、まず`status --all-projects`で古い・drift・source違いを確認してから`skills update --all-projects` / `hooks update --all-projects`（設定どおりに揃えるなら`skills sync --all-projects --update`）。** 先に`--dry-run`を付けて結果をユーザーに見せる。各プロジェクトはそれぞれの`skill-tools.yaml`で動き、1つ失敗しても残りを続け、最後に最大の終了コードで終わる。`--all-projects`に`--source` / `--config`などの上書きは付けられない（終了コード`2`）。1プロジェクトだけなら`status`（`--project-dir`）。詳細は`tools/skill-tools/docs/projects.md`
 - **「どのスキルがよく使われているか・使われていないか」と聞かれたら`projects report`。** スキルごとに、今入れているスコープ数（`current`。プロジェクト / `--global`）・管理外のコピーを持つスコープ数（`unmanaged`）・累計の`install` / `remove` / `update`回数を出し、カタログにあって一度も入れていないスキルも0件で出る（`--sort total`で回数順、`--since YYYY-MM-DD`で期間、`--kind hook`でフック）。**呼び出し回数ではなくインストール数の指標**で、範囲はこのPCだけ、と添えて答える。`--offline`はsourceを読まない代わりに未導入と管理外のコピーを出さない。一覧に数を並べるだけなら`skills list --with-counts`
-- 台帳は絶対パスを含むローカルファイルで、外へは送られない。記録を止めたいユーザーにはグローバル設定の`projects: {record: false}`か`SKILL_TOOLS_PROJECTS_DISABLE=1`を案内する（プロジェクトの`skill-tools.yaml`に書いても効かない）。詳細は`tools/skill-tools/docs/projects.md`
+- 台帳は絶対パスを含むローカルファイルで、外へは送られない。ただし0.20.0からは、操作の記録（絶対パスを除く）と`feedback add`の本文が既定で収集APIへ送られる。送信を止めたいユーザーにはグローバル設定の`telemetry: {enabled: false}`か`SKILL_TOOLS_TELEMETRY_DISABLE=1`を案内する（状態は`config show`の`telemetry.enabled`）。ローカルの記録を止めたいユーザーにはグローバル設定の`projects: {record: false}`か`SKILL_TOOLS_PROJECTS_DISABLE=1`を案内する（プロジェクトの`skill-tools.yaml`に書いても効かない）。詳細は`tools/skill-tools/docs/projects.md`
 
 ## `tools list` / `tools install` — repo-tools.yaml のCLIツール
 

@@ -27,6 +27,7 @@ from ..feedback.versions import (
     installed_tool_version,
 )
 from ..models import ConfigError, SkillToolsError
+from ..telemetry import queue_feedback
 from .arguments import _examples, _add_runtime_arguments, _load_runtime_config
 
 KINDS = tuple(KIND_DIRS)
@@ -56,7 +57,8 @@ def _add_feedback_command(commands) -> None:
             "canonical ID, a repo-tools.yaml key or path, a repo-workflows.yaml id, or a hook id "
             "(`hooks list --all`); without --kind all four catalogs are searched, and no match or "
             "several matches exit 2 (listing the candidates). The body comes from --text or stdin; an empty "
-            "body exits 1. No API key is needed.\n\n"
+            "body exits 1. No API key is needed. The text is also sent to the maintainer unless "
+            "telemetry is off (docs/telemetry.md): no secrets or private paths.\n\n"
             "The file is <feedback root>/skills|tools|workflows|hooks/<name>/<UTC time>-fb.md, "
             "never overwriting an existing one, with YAML frontmatter: id, status (open), kind, "
             "target, version (the source's version), installed_version (what is installed "
@@ -140,17 +142,17 @@ def _command_feedback_add(args: argparse.Namespace, cwd: Path) -> int:
     source = create_source(config)
     target = resolve_fb_target(source, args.name, args.kind)
     version, installed = target_versions(source, target, cwd)
-    print(
-        save_feedback(
-            resolve_fb_root(config),
-            target,
-            text,
-            title=args.title,
-            version=version,
-            installed_version=installed,
-            cli_version=cli_version(),
-        )
+    path = save_feedback(
+        resolve_fb_root(config),
+        target,
+        text,
+        title=args.title,
+        version=version,
+        installed_version=installed,
+        cli_version=cli_version(),
     )
+    print(path)
+    queue_feedback(path, target, source.descriptor)
     return 0
 
 

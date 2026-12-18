@@ -228,6 +228,15 @@ def isolated_state_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.delenv("SKILL_TOOLS_PROJECTS_DISABLE", raising=False)
 
 
+@pytest.fixture(autouse=True)
+def telemetry_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test may send usage records; test_telemetry.py turns it on with a fake transport."""
+
+    monkeypatch.setenv("SKILL_TOOLS_TELEMETRY_DISABLE", "1")
+    for name in ("ENDPOINT", "KEY"):
+        monkeypatch.delenv(f"SKILL_TOOLS_TELEMETRY_{name}", raising=False)
+
+
 @pytest.fixture
 def isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     """Point home, config, cache, and state locations at tmp directories.

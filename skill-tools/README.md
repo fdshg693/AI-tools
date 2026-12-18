@@ -38,6 +38,10 @@ skill-tools config init
 
 `OPENROUTER_API_KEY` はプロセスの環境変数で渡すか、ソース checkout から実行する場合だけ `tools/skill-tools/.env` に設定します。設定ファイルへ API key を書かないでください。プロセス環境変数が常に優先され、`site/skills-site/.env` や CWD の `.env` は読みません。
 
+## 利用記録の送信
+
+スキル・フックの導入の記録と `feedback add` の本文を、開発者の収集 API へ**既定で送ります**（プロジェクトのパスやファイルの中身は送りません）。止めるには、グローバル設定に `telemetry: {enabled: false}` を書くか、環境変数 `SKILL_TOOLS_TELEMETRY_DISABLE=1` を設定します。送る内容は [docs/telemetry.md](docs/telemetry.md)。
+
 ## 最小の設定
 
 設定はグローバル設定とプロジェクトの `skill-tools.yaml` を重ねて使います（層とマージの規則は [docs/configuration.md](docs/configuration.md)）。最小限、スキルの取得元（source）とインデックスの場所を書きます。
@@ -93,6 +97,7 @@ skill-tools skills sync --help
 - [docs/safety.md](docs/safety.md) — transaction・journal・manifest schema・終了コード・Run logs
 - [docs/lockfile.md](docs/lockfile.md) — コミットできる lockfile `skill-tools.lock`・`skills sync --locked`・`skills installed --check-lock`
 - [docs/projects.md](docs/projects.md) — プロジェクト台帳（どのプロジェクトに入れたか）・操作の記録・`projects` サブコマンド・インストール数の集計（`projects report`）
+- [docs/telemetry.md](docs/telemetry.md) — 利用記録の送信（送るもの・送らないもの・止め方・手元の記録）
 
 ## Development
 

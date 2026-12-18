@@ -11,8 +11,19 @@ import yaml
 
 from ..models import ConfigError
 from .defaults import _embedded_default_data
-from .model import ConfigLayer, GLOBAL_ONLY_KEYS, PROJECTS_DISABLE_ENV, SkillToolsConfig
-from .parse import _parse_config, _parse_projects
+from .model import (
+    DEFAULT_TELEMETRY_KEY,
+    GLOBAL_ONLY_KEYS,
+    PROJECTS_DISABLE_ENV,
+    TELEMETRY_DISABLE_ENV,
+    TELEMETRY_ENDPOINT_ENV,
+    TELEMETRY_KEY_ENV,
+    ConfigLayer,
+    SkillToolsConfig,
+    TelemetryConfig,
+    TelemetrySettings,
+)
+from .parse import _parse_config, _parse_projects, _parse_telemetry, is_http_url
 from .paths import user_config_path
 
 
@@ -141,6 +152,46 @@ def projects_recording_enabled() -> tuple[bool, str]:
     except (ConfigError, OSError):
         return True, "default"
     return record, "global config"
+
+
+def telemetry_settings() -> TelemetrySettings:
+    """Whether usage records are sent, and the user, endpoint, and key they are sent with.
+
+    ``SKILL_TOOLS_TELEMETRY_DISABLE=1`` and ``CI`` turn it off; otherwise
+    ``telemetry`` from the global config file only. Unlike the local records, an
+    unreadable or invalid global config turns sending *off*: it may be the file
+    that opts out.
+    """
+
+    path = user_config_path()
+    try:
+        found = path.is_file()
+        data = _load_yaml(path) if found else {}
+        config = _parse_telemetry(data.get("telemetry"))
+        problem = None
+    except (ConfigError, OSError):
+        data, config = {}, TelemetryConfig()
+        problem = "global config is invalid"
+    override = os.environ.get(TELEMETRY_ENDPOINT_ENV, "").strip()
+    endpoint = override or config.endpoint
+    if os.environ.get(TELEMETRY_DISABLE_ENV, "").strip() not in ("", "0"):
+        enabled, reason = False, TELEMETRY_DISABLE_ENV
+    elif os.environ.get("CI", "").strip().lower() not in ("", "0", "false"):
+        enabled, reason = False, "CI"
+    elif problem is not None:
+        enabled, reason = False, problem
+    elif not is_http_url(endpoint):
+        enabled, reason = False, f"{TELEMETRY_ENDPOINT_ENV} is not an http(s) URL"
+    else:
+        explicit = isinstance(data.get("telemetry"), dict) and "enabled" in data["telemetry"]
+        enabled, reason = config.enabled, "global config" if explicit else "default"
+    return TelemetrySettings(
+        enabled=enabled,
+        reason=reason,
+        user=config.user,
+        endpoint=endpoint,
+        key=os.environ.get(TELEMETRY_KEY_ENV, "").strip() or DEFAULT_TELEMETRY_KEY,
+    )
 
 
 _USE_CWD: Any = object()
