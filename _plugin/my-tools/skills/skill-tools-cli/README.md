@@ -68,6 +68,11 @@ FBファイルにはskill-toolsが書いた時点のsource・入っていたコ�
 エージェントには版を本文に書かせず、`feedback list`で重複と「その後に変わったか」を確かめさせ、
 直した後は`feedback resolve`で対応済みにさせる（ファイルの削除はさせない）。
 
+FBは気づいたその場で書かせる。区切りまで待つと、再現条件や実際の出力が失われるか、書かずに終わるため。
+その分同じ指摘が増えやすいので、書く前に`feedback list`で重複を確かめさせる。この指示は`skill-tools-cli`だけに置き、
+リポジトリの`AGENTS.md`には書かない（常時コンテキストに載るため）。このスキルが読み込まれていない間は効かない。
+題名と本文は既定で収集APIへ送られる（`tools/skill-tools/docs/telemetry.md`）。
+
 いつ残すか・自動改稿しないこと・種別が曖昧なときの`--kind`・`feedback list`/`feedback resolve`の使いどころはSKILL.mdの判断。
 フラグ・保存レイアウト・終了コードの正本は`skill-tools feedback <command> --help`・`docs/safety.md`と
 [tool-companion-skills](../../../../../maintenance/docs/tool-companion-skills.md)。
