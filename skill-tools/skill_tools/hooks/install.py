@@ -153,12 +153,12 @@ def select_install_targets(
             warnings.append(
                 f"hook {hook_id} does not support {', '.join(unsupported)}; skipping those agents"
             )
-        for tool in hook.requires_tools:
-            if shutil.which(tool) is None:
-                warnings.append(
-                    f"hook {hook_id} requires the tool {tool!r}, which is not on PATH; "
-                    f"install it with `skill-tools tools install {tool}`"
-                )
+        warnings.extend(
+            f"hook {hook_id} requires the tool {tool!r}, which is not on PATH; "
+            f"install it with `skill-tools tools install {tool}`"
+            for tool in hook.requires_tools
+            if shutil.which(tool) is None
+        )
         targets.extend(
             HookTarget(hook, spec, install_dir_for(agent, config, global_scope=global_scope))
             for agent in supported

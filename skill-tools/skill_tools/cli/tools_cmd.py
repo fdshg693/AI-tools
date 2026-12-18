@@ -84,16 +84,15 @@ def _add_install_tools_command(sub) -> None:
 def _command_list_tools(args: argparse.Namespace, cwd: Path) -> int:
     config = _load_runtime_config(args, cwd)
     source = create_source(config)
-    rows: list[dict[str, str]] = []
-    for tool in load_repo_tools(source):
-        rows.append(
-            {
-                "name": tool.key,
-                "path": display_skill_path(tool.path.as_posix(), source.descriptor),
-                "install": tool.install,
-                "description": resolve_description(tool, source),
-            }
-        )
+    rows: list[dict[str, str]] = [
+        {
+            "name": tool.key,
+            "path": display_skill_path(tool.path.as_posix(), source.descriptor),
+            "install": tool.install,
+            "description": resolve_description(tool, source),
+        }
+        for tool in load_repo_tools(source)
+    ]
     if args.json:
         print(json.dumps(rows, indent=2))
     else:

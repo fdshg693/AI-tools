@@ -117,7 +117,7 @@ def _event_from_json(value: object) -> Event:
     if value.get("schemaVersion") != EVENTS_SCHEMA_VERSION:
         raise EventsError("event is from a newer skill-tools or has no schemaVersion")
     keys = set(value)
-    if not _REQUIRED_KEYS <= keys or not keys <= _REQUIRED_KEYS | _OPTIONAL_KEYS:
+    if not keys >= _REQUIRED_KEYS or not keys <= _REQUIRED_KEYS | _OPTIONAL_KEYS:
         raise EventsError("event has missing or unknown fields")
     root = value.get("root")
     if root is not None and not isinstance(root, str):

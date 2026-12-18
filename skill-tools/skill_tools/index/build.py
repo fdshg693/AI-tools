@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import math
@@ -187,10 +188,8 @@ def write_index(index: Mapping[str, Any], path: Path, source: CatalogSource | No
     path.parent.mkdir(parents=True, exist_ok=True)
     prefix = _temporary_prefix(path, source) if source is not None else f".{path.name}."
     for temporary in path.parent.glob(f"{prefix}*.tmp"):
-        try:
+        with contextlib.suppress(OSError):
             temporary.unlink()
-        except OSError:
-            pass
     fd, temporary_name = tempfile.mkstemp(prefix=prefix, suffix=".tmp", dir=path.parent)
     temporary_path = Path(temporary_name)
     try:
@@ -201,10 +200,8 @@ def write_index(index: Mapping[str, Any], path: Path, source: CatalogSource | No
             os.fsync(handle.fileno())
         os.replace(temporary_path, path)
     except OSError as exc:
-        try:
+        with contextlib.suppress(OSError):
             temporary_path.unlink()
-        except OSError:
-            pass
         raise IndexError(f"could not atomically write CLI skill index: {exc}") from exc
 
 

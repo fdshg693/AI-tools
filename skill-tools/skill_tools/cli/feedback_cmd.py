@@ -225,7 +225,7 @@ def _command_feedback_list(args: argparse.Namespace, cwd: Path) -> int:
     rows = [_COLUMNS] + [_row(record) for record in records]
     widths = [max(len(row[index]) for row in rows) for index in range(len(_COLUMNS) - 1)]
     for row in rows:
-        cells = [cell.ljust(width) for cell, width in zip(row, widths)]
+        cells = [cell.ljust(width) for cell, width in zip(row, widths, strict=False)]
         print("  ".join(cells + [row[-1]]))
     return 0
 

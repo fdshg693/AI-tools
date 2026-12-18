@@ -162,7 +162,9 @@ def _warn_about_unknown_results(
 ) -> None:
     if in_catalog is None:
         return
-    unknown = [result.canonical_id for result, ok in zip(results, in_catalog) if not ok]
+    unknown = [
+        result.canonical_id for result, ok in zip(results, in_catalog, strict=False) if not ok
+    ]
     if not unknown:
         return
     shown = ", ".join(unknown[:_UNKNOWN_IDS_SHOWN])
@@ -234,7 +236,9 @@ def _command_search(
     _warn_about_unknown_results(results, in_catalog)
     if args.json:
         flags = in_catalog if in_catalog is not None else [None] * len(results)
-        payload = [_result_payload(result, flag) for result, flag in zip(results, flags)]
+        payload = [
+            _result_payload(result, flag) for result, flag in zip(results, flags, strict=False)
+        ]
         print(json.dumps(payload, indent=2))
     else:
         _print_search_table(results)

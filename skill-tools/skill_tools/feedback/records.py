@@ -152,7 +152,7 @@ def split_frontmatter(text: str, path: Path) -> tuple[dict[str, Any] | None, str
         if looks_ours:
             print(f"warning: broken feedback frontmatter in {path}: {exc}", file=sys.stderr)
         return None, text
-    if not isinstance(data, dict) or not REQUIRED_KEYS <= set(data):
+    if not isinstance(data, dict) or not set(data) >= REQUIRED_KEYS:
         if looks_ours:
             print(
                 f"warning: feedback frontmatter in {path} lacks "

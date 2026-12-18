@@ -595,7 +595,7 @@ def _posix_relpath(target: str, start_dir: str) -> str:
     start_parts = [part for part in start_dir.split("/") if part not in ("", ".")]
     target_parts = [part for part in target.split("/") if part not in ("", ".")]
     common = 0
-    for left, right in zip(start_parts, target_parts):
+    for left, right in zip(start_parts, target_parts, strict=False):
         if left != right:
             break
         common += 1
