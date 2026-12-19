@@ -140,12 +140,23 @@ projects:
   record: false
 ```
 
-このキーは**グローバル設定でだけ**読みます。プロジェクトの `skill-tools.yaml`・`--config`・`SKILL_TOOLS_CONFIG` に書いた `projects:` は警告を出して無視します。設定のトップレベルの未知のキーは `ConfigError`（終了コード `2`）になるので、この版で足したキーをコミットされ得るプロジェクトの設定に書くと、旧版の skill-tools がそのプロジェクトで全コマンドを止めてしまうためです。
+`telemetry`（`enabled`・`user`・`endpoint`）は、利用記録を収集 API へ送るかどうかと、付けるユーザー名・送信先です。**既定で有効**です。送る内容・止め方・環境変数は [telemetry.md](telemetry.md)。`config show` が `telemetry.enabled: true (default)` のように値と根拠を出します。旧版が止まらないよう、`config init` はこのキーを書き出しません。
+
+```yaml
+telemetry:
+  enabled: false
+```
+
+`doctor`（`profile`・`skip`）は、`skill-tools doctor` と導入時の警告がこの端末で何を調べるかです。`--config`・`SKILL_TOOLS_CONFIG` を使っても、グローバル設定のファイルから読みます。書き方は [doctor.md](doctor.md#端末側の設定)。`config show` が `doctor.profile`・`doctor.skip` を出し、`config init` はこのキーを書き出しません。
+
+この 3 つのキーは**グローバル設定でだけ**読みます。プロジェクトの `skill-tools.yaml`・`--config`・`SKILL_TOOLS_CONFIG` に書いた `projects:`・`telemetry:`・`doctor:` は警告を出して無視します。設定のトップレベルの未知のキーは `ConfigError`（終了コード `2`）になるので、この版で足したキーをコミットされ得るプロジェクトの設定に書くと、旧版の skill-tools がそのプロジェクトで全コマンドを止めてしまうためです。
 
 | キー              | 足した版 | 旧版での扱い                                                                                       |
 | ----------------- | -------- | -------------------------------------------------------------------------------------------------- |
 | `projects.record` | 0.9.0    | グローバル設定にあると旧版は全コマンドが終了コード `2`。旧版に戻すときはグローバル設定から消す     |
 | `lockfile`        | 0.10.0   | プロジェクトの設定にでも書けるキー（下記）。書いたプロジェクトでは旧版の全コマンドが終了コード `2` |
+| `telemetry`       | 0.20.0   | グローバル設定にあると旧版は全コマンドが終了コード `2`。旧版に戻すときはグローバル設定から消す     |
+| `doctor`          | 0.21.0   | グローバル設定にあると旧版は全コマンドが終了コード `2`。先に skill-tools を更新してから書く        |
 | `sync.update`     | 0.11.0   | プロジェクトの設定にでも書けるキー（下記）。書いたプロジェクトでは旧版の全コマンドが終了コード `2` |
 
 ## lockfile

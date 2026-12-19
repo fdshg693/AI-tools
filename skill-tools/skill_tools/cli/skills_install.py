@@ -35,6 +35,7 @@ from .arguments import (
     _load_runtime_config,
     _source_description,
 )
+from .doctor_cmd import warn_missing_setup
 from .recording import SkillChange, record_skill_changes
 from .skills_common import SELF_SELECTOR, _forget_referrers, _managed_entries, _version_column
 
@@ -71,6 +72,7 @@ def _command_install(args: argparse.Namespace, cwd: Path, scope: InstallScope) -
     )
     if not args.dry_run:
         _apply_install(scope, config, source, plan, mode, args.overwrite)
+        warn_missing_setup(source, scope=scope, skills=selected)
     return 0
 
 
@@ -171,6 +173,7 @@ def _apply_install(
                 item.bundle.canonical_id,
                 mode,
                 source.descriptor,
+                item.bundle.version,
             )
             for item in plan
         ),

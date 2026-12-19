@@ -22,6 +22,7 @@ from .arguments import (
     _load_runtime_config,
     _source_description,
 )
+from .doctor_cmd import warn_missing_setup
 
 
 def _add_tools_command(commands) -> None:
@@ -114,6 +115,7 @@ def _command_install_tools(args: argparse.Namespace, cwd: Path) -> int:
         return 0
     install_repo_tools(selected, root)
     print(f"source: {_source_description(source)}", file=sys.stderr)
+    warn_missing_setup(source, tools=[tool.key for tool in selected])
     return 0
 
 

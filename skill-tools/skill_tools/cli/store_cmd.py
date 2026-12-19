@@ -189,12 +189,13 @@ def _command_store_update(args: argparse.Namespace, cwd: Path) -> int:
         before = {entry["canonicalId"]: entry.get("files") for entry in matching}
         refreshed = store.ensure(source, tuple(bundles), refresh=True, force=args.force)
         # Every selected entry is re-copied; only those whose files changed are updates.
+        versions = {bundle.canonical_id: bundle.version for bundle in bundles}
         record_store_updates(
-            [
-                item.canonical_id
+            {
+                item.canonical_id: versions.get(item.canonical_id)
                 for item in refreshed
                 if item.entry.get("files") != before.get(item.canonical_id)
-            ],
+            },
             source.descriptor,
         )
     return 0

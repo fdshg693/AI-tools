@@ -259,8 +259,11 @@ def _apply_update(scope: InstallScope, config, source, plan: _UpdatePlan, force:
     record_skill_changes(
         scope,
         (
-            SkillChange("update", entry["canonicalId"], entry["mode"], source.descriptor)
-            for entry in [*plan.copied, *(entry for entry, _, _ in plan.shown_links)]
+            SkillChange("update", entry["canonicalId"], entry["mode"], source.descriptor, version)
+            for entry, version in [
+                *((entry, item.bundle.version) for entry, item in zip(plan.copied, plan.plans)),
+                *((entry, version) for entry, _, version in plan.shown_links),
+            ]
         ),
     )
 

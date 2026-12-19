@@ -1,6 +1,6 @@
 ---
 name: skill-tools-cli
-description: ai-tools.yamlに登録済みのAgent Skillを一覧・他プロジェクトへ配置・本文ハイブリッド検索し、目的別workflowを確認し、repo-hooks.yamlのエージェントフックを配置・登録する`skill-tools` CLIの使い方を説明する。手元のプロジェクトへスキルやフックを導入したい、配布対象やworkflowを確認したい、自然文や本文語彙でスキルを検索したい、source（local clone / GitHub）やindexの解決結果を確認したい、スキル・ツール・workflowの使い方フィードバックを`skill-tools feedback add`で残したい場合に使う。スキルの新規作成・SKILL.mdの編集自体は対象外。
+description: ai-tools.yamlに登録済みのAgent Skillを一覧・他プロジェクトへ配置・本文ハイブリッド検索し、目的別workflowを確認し、repo-hooks.yamlのエージェントフックを配置・登録する`skill-tools` CLIの使い方を説明する。手元のプロジェクトへスキルやフックを導入したい、配布対象やworkflowを確認したい、自然文や本文語彙でスキルを検索したい、source（local clone / GitHub）やindexの解決結果を確認したい、入れたスキルやフックが黙って動かない・端末に足りない設定を`skill-tools doctor`で調べたい、スキル・ツール・workflow・フックの使い方フィードバックを`skill-tools feedback add`で残したい場合に使う。スキルの新規作成・SKILL.mdの編集自体は対象外。
 # 前提条件: `skill-tools`コマンドがPATH上にインストール済み（`uv tool install --editable tools/skill-tools`）であり、
 # index search / index build を使う場合は OPENROUTER_API_KEY が設定済みであること。このスキルはインストール・セットアップは一切行わない
 # このスキルの設計意図・前提条件の背景は同階層のREADME.md参照（人間のメンテナ向け）
@@ -14,14 +14,14 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・使い方FBの判断基準
-  version: 1.3.0
+  version: 1.4.0
 ---
 
 # skill-tools の使い方
 
 `skill-tools`は`ai-tools.yaml`に登録された plugin / workspace root 配下の`SKILL.md`バンドルを、一覧（`skills list`）・他プロジェクトへの配置（`skills install`）・本文語彙と意味検索を組み合わせたハイブリッド検索（`index search` / `index build`）で扱うCLI。加えて、同じsourceの`repo-tools.yaml`に登録された`tools/`配下のCLIツールを`tools list`/`tools install`で列挙・インストールし、`repo-workflows.yaml`の目的別workflowを表示し、`repo-hooks.yaml`が指すフックカタログのエージェントフックを`hooks`サブコマンドで配置・登録できる。スキル本文の作成・編集や、各SSOTへの登録自体は扱わない。
 
-このスキルは skill-tools 0.18.0 以降（コマンドが`skills install`のような「グループ + 動詞」になった版）が前提。旧名（`install-skills`・`--fb`等）は未知のコマンドとしてエラーになる。各コマンドのフラグ・出力・例の正本は`skill-tools <group> <command> --help`（まとめたものは`tools/skill-tools/docs/cli-reference.md`）で、このスキルはその上での判断基準だけを書く。
+このスキルは skill-tools 0.19.0 以降（`feedback`の宛先にフックが加わった版）が前提。0.18.0 でコマンドが`skills install`のような「グループ + 動詞」になり、旧名（`install-skills`・`--fb`等）は未知のコマンドとしてエラーになる。各コマンドのフラグ・出力・例の正本は`skill-tools <group> <command> --help`（まとめたものは`tools/skill-tools/docs/cli-reference.md`）で、このスキルはその上での判断基準だけを書く。
 
 ## 前提条件
 
@@ -207,7 +207,7 @@ skill-tools projects report --kind hook --json
 - `projects prune`はディレクトリやmanifestが消えたスコープを台帳から外すだけで、プロジェクトのファイルもイベント記録も触らない。外付けドライブのプロジェクトも外れ得るので先に`--dry-run`
 - **「全プロジェクトのスキル・フックを最新にしたい」ときは、まず`status --all-projects`で古い・drift・source違いを確認してから`skills update --all-projects` / `hooks update --all-projects`（設定どおりに揃えるなら`skills sync --all-projects --update`）。** 先に`--dry-run`を付けて結果をユーザーに見せる。各プロジェクトはそれぞれの`skill-tools.yaml`で動き、1つ失敗しても残りを続け、最後に最大の終了コードで終わる。`--all-projects`に`--source` / `--config`などの上書きは付けられない（終了コード`2`）。1プロジェクトだけなら`status`（`--project-dir`）。詳細は`tools/skill-tools/docs/projects.md`
 - **「どのスキルがよく使われているか・使われていないか」と聞かれたら`projects report`。** スキルごとに、今入れているスコープ数（`current`。プロジェクト / `--global`）・管理外のコピーを持つスコープ数（`unmanaged`）・累計の`install` / `remove` / `update`回数を出し、カタログにあって一度も入れていないスキルも0件で出る（`--sort total`で回数順、`--since YYYY-MM-DD`で期間、`--kind hook`でフック）。**呼び出し回数ではなくインストール数の指標**で、範囲はこのPCだけ、と添えて答える。`--offline`はsourceを読まない代わりに未導入と管理外のコピーを出さない。一覧に数を並べるだけなら`skills list --with-counts`
-- 台帳は絶対パスを含むローカルファイルで、外へは送られない。記録を止めたいユーザーにはグローバル設定の`projects: {record: false}`か`SKILL_TOOLS_PROJECTS_DISABLE=1`を案内する（プロジェクトの`skill-tools.yaml`に書いても効かない）。詳細は`tools/skill-tools/docs/projects.md`
+- 台帳は絶対パスを含むローカルファイルで、外へは送られない。ただし0.20.0からは、操作の記録（絶対パスを除く）と`feedback add`の本文が既定で収集APIへ送られる。送信を止めたいユーザーにはグローバル設定の`telemetry: {enabled: false}`か`SKILL_TOOLS_TELEMETRY_DISABLE=1`を案内する（状態は`config show`の`telemetry.enabled`）。ローカルの記録を止めたいユーザーにはグローバル設定の`projects: {record: false}`か`SKILL_TOOLS_PROJECTS_DISABLE=1`を案内する（プロジェクトの`skill-tools.yaml`に書いても効かない）。詳細は`tools/skill-tools/docs/projects.md`
 
 ## `tools list` / `tools install` — repo-tools.yaml のCLIツール
 
@@ -267,6 +267,22 @@ skill-tools hooks installed --global
 - プロジェクトと`--global`の両方に同じフックを入れると二重に発火する（skill-toolsは検出しない）。どちらか一方にする
 - ホーム（またはその親）をプロジェクトのルートにした`hooks install` / `hooks update`は終了コード`2`で止まり、`--global`を案内する
 
+## `doctor` — 端末に足りない設定を調べる
+
+```powershell
+skill-tools doctor
+skill-tools doctor --all
+skill-tools doctor --exit-code
+```
+
+0.21.0以降。sourceの`registry/device-setup.yaml`に宣言された設定（APIキー・設定ファイル・前提CLI・端末の登録）を調べ、足りないものと直し方を出す。何も変更しない。
+
+- **`status`は入れたファイルが最新か、`doctor`はそれが動く設定がそろっているか。** 「入れたのに何も起きない」ときは、`status`が`up-to-date`でも`doctor`を見る。必須（`required`）の項目は、無いとエラーも出さずに動かないもの
+- `skills install`・`hooks install`・`tools install`・各`sync`の最後に`warning: <id> ... is not set up`が出たら、導入自体は成功している。やり直さず、出ている`fix`をユーザーに伝える
+- **`[by the user, not an AI agent]`の項目は代行しない。** 秘密の入力・ログイン・画面での許可を含む。手順（`doc`）を示すところまでにし、値を会話に貼らせない。`doctor`の出力に値は出ないので、そのまま見せてよい
+- この端末で使わない項目は、ユーザーに確認してからグローバル設定の`doctor.skip`に`<id>: <理由>`で書く。不足を消すために勝手に`skip`しない。`doctor.profile: owner`はリポジトリの作者の端末だけ
+- **`doctor:`を書くのは、その端末のskill-toolsを0.21.0以降にしてから。** 古い版は未知のキーとして全コマンドが終了コード`2`で止まる
+
 ## `index build` / `index search` — 自然文でのスキル検索
 
 ```powershell
@@ -295,6 +311,7 @@ skill-tools index search --query "ローカルでベクトル検索したい" --
 | `2`    | catalog / configuration / index                                                  | `config show`で採用設定とindexの状態を確認。index未作成なら`index build`                        |
 | `3`    | source（clone パス不正、GitHub取得失敗等）                                       | source設定・ネットワーク・refを確認                                                             |
 | `4`    | install（skill・フックの配置失敗、`tools install`のコマンド失敗・GitHub source） | 配置先の権限・既存ディレクトリ（rollback済み）、または`install`コマンドの出力・source種別を確認 |
+| `5`    | `status --exit-code`・`doctor --exit-code`が要対応を見つけた                     | 失敗ではなく判定結果。一覧の項目を直す                                                          |
 | `1`    | その他（APIキー未設定など）                                                      | メッセージに従う。`index search`系ならAPIキーを確認                                             |
 
 エラーメッセージは標準エラー出力へ`skill-tools: <理由>`の形で出る。非ゼロ終了を無視して後続処理へ進まないこと。
@@ -305,7 +322,7 @@ skill-tools index search --query "ローカルでベクトル検索したい" --
 
 ## `feedback` — 使い方フィードバックを残す
 
-スキル・ツール・workflowの使い方への不満、誤案内、抜け、紛らわしいエラーをユーザーが指摘したとき、またはエージェント自身がスキルの判断基準と実挙動のずれに気づいたときに使う。チャットに残すだけで終わらせず、次で保存する。
+スキル・ツール・workflow・フックの使い方への不満、誤案内、抜け、紛らわしいエラーをユーザーが指摘したとき、またはエージェント自身がスキルの説明（手順・判断基準・コマンド例）と実挙動のずれ・誤り・抜けに気づいたときに使う。**気づいたその場で、作業の区切りを待たずに**次で保存する。チャットに残すだけで終わらせない。
 
 ```powershell
 skill-tools feedback list <name>          # 書く前に、同じ指摘が open で残っていないか確かめる
@@ -313,15 +330,16 @@ skill-tools feedback add <name> --title "<要点を1行>" --text "..."
 echo "..." | skill-tools feedback add <name> --title "<要点を1行>"
 ```
 
-- **書く前に`feedback list <name>`で重複を確かめる**。同じ指摘が`open`で残っていれば新しく書かない。`current`列に` *`が付いた行は、その後にsourceが変わった（直っているかもしれない）印なので、今の版で再現するかを先に確かめる
+- **書く前に`feedback list <name>`で重複を確かめる**。同じ指摘が`open`で残っていれば新しく書かない。足したい事実があるときだけ、既存の題名に触れて新しく書く。`current`列に` *`が付いた行は、その後にsourceが変わった（直っているかもしれない）印なので、今の版で再現するかを先に確かめる
 - `--title`は「何が・どう困るか」を1行で（例: `feedback list の --since が UTC 基準だと書かれていない`）。省略すると本文の最初の行が題名になり、`feedback list`で見分けにくくなる
 - 書いた時点のsourceの版・実際に入っていた版・skill-tools自身の版は自動で記録される。本文に書き写さなくてよい
-
-- `<name>`はスキル名・ツール名・workflow ID。`--kind`を省略すると3種すべてから探す。同名で曖昧なら保存せず終了コード`2`で候補が出るので、`--kind skill|tool|workflow`か、スキルならcanonical IDで指定し直す
+- **題名と本文は、既定で収集APIにもそのまま送られる**（設定したユーザー名とスキルの版も付く）。秘密・絶対パス・顧客情報を書かない。止め方は「`projects`」の節のとおりで、今の状態は`config show`の`telemetry.enabled`に出る
+- `<name>`はスキル名・ツール名・workflow ID・フックID（`skill-tools hooks list --all`に出るもの）。`--kind`を省略すると4種すべてから探す。同名で曖昧なら保存せず終了コード`2`で候補が出るので、`--kind skill|tool|workflow|hook`か、スキルならcanonical IDで指定し直す
 - ツールを使って出た不満は、スキルではなく**ツール名**宛てにする。スキルとツールのどちらの問題か迷ったら、直す対象のほうに残す
+- 配布されたフックの不具合（通知が二重に出る、誤って止められる等）は、`skill-tools`ではなく**フックID**宛てにする。`skill-tools`宛てにするのは、`hooks install`などCLI側の問題だけ
 - 本文は`--text`、またはパイプ（標準入力）。成功すると保存したファイルの絶対パスだけが出る
-- 保存したFBを材料に、その場でスキル・ツールを自動改稿しない。残すことが先。FBファイルの削除・移動もこのスキルの仕事ではない
-- FBの指摘を直すよう頼まれて直したら、そのコミットの後に`skill-tools feedback resolve <path> --as fixed --fixed-in <直した版>`で対応済みにする。直さないと決めたものは`--as wontfix|invalid|duplicate --note "<理由>"`。`fixed`では`--fixed-in`が必須
+- その場でするのはFBを残すところまで。保存したFBを材料にスキル・ツールを自動改稿しない（直すのは別の作業）。FBファイルの削除・移動もこのスキルの仕事ではない
+- FBの指摘を直すよう頼まれて直したら、そのコミットの後に`skill-tools feedback resolve <path> --as fixed --fixed-in <直した版>`で対応済みにする。直さないと決めたものは`--as wontfix|invalid|duplicate --note "<理由>"`。`fixed`では`--fixed-in`が必須。フックには版が無いので、直したコミットを書く
 - 保存先は`skill-tools config show`の`fb.path`で確認できる。変えるときは設定の`fb.path`、または環境変数`SKILL_TOOLS_FB_DIR`（こちらが優先）
 
 ## やらないこと

@@ -102,5 +102,19 @@ hooks:
   #   claude: [nested_agents_md, agent_sessions]
   #   codex: [nested_agents_md]
 
+# Usage records (installs and `feedback add` text) are sent to the maintainer by default.
+# Read only from the global config file, not from a project's skill-tools.yaml; skill-tools
+# 0.19.x and older stop on this key. What is sent: docs/telemetry.md.
+# telemetry:
+#   enabled: false
+#   user: your-name
+
+# What `skill-tools doctor` checks on this device. Read only from the global config file;
+# skill-tools 0.20.x and older stop on this key, so update skill-tools first.
+# doctor:
+#   profile: owner   # also check the source repository owner's own infrastructure
+#   skip:            # item id: why this device does without it (the reason is required)
+#     codex-hook-trust: Codex is not used on this device
+
 # Successful skill and hook installs are recorded in the project-local .skill-tools/manifest.json.
 # The CLI does not edit .gitignore or require the manifest to be committed.

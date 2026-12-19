@@ -75,6 +75,12 @@ def events_path() -> Path:
     return _state_home() / "events.jsonl"
 
 
+def telemetry_dir() -> Path:
+    """Records waiting to be sent, what was sent, and this machine's random install id."""
+
+    return _state_home() / "telemetry"
+
+
 def default_index_path() -> Path:
     return _cache_home() / "skill-index.json"
 

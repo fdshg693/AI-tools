@@ -8,6 +8,34 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.21.0 - 2026-12-19
+
+### Added
+
+- **`skill-tools doctor`**: スキル・フック・ツールが動くために、この端末でまだ足りない設定を一覧にする。source の `registry/device-setup.yaml` を読むだけで、何も変更せず、設定の値も表示しない。`--exit-code` を付けると、必須の不足があるとき終了コード `5`。詳細は [docs/doctor.md](docs/doctor.md)。
+- グローバル設定の `doctor.profile`・`doctor.skip`。グローバル設定だけで読むキーで、0.20.x 以前はこのキーがあると全コマンドが終了コード `2` で止まる。先に skill-tools を更新してから書く。
+- `skills install`・`skills sync`・`hooks install`・`hooks sync`・`tools install` の最後に、新しく入れたものに関係する不足を標準エラーに警告する。終了コードは変わらない。
+
+## 0.20.0 - 2026-12-19
+
+### Added
+
+- **利用記録を開発者の収集 API へ既定で送る。** 対象は、スキル・フックの install / update / remove などの操作と、`feedback add` のフィードバック（本文を含む）。プロジェクトの絶対パスやファイルの中身は送らない。初回は送らずに stderr で 1 度だけ知らせ、次のコマンドから送る。送信に失敗しても、コマンドの結果と終了コードは変わらない。送る内容・手元の記録は [docs/telemetry.md](docs/telemetry.md)。
+- 送信を止めるには、グローバル設定に `telemetry: {enabled: false}` を書くか、環境変数 `SKILL_TOOLS_TELEMETRY_DISABLE=1` を設定する。`CI` があるときは自動で止まる。`telemetry` はグローバル設定だけで読むキーで、0.19.x 以前はこのキーがあると全コマンドが終了コード `2` で止まる。
+- `config show` に `telemetry.enabled`（理由つき）・`telemetry.user`・`telemetry.endpoint`・`telemetry.outbox`（送信待ちの件数）を足した。
+- `events.jsonl` のスキルのイベントに `version`（`meta.version`）を足した。0.19.x 以前の `projects report` は、`version` の付いた行を読めない行として飛ばす。
+
+## 0.19.0 - 2026-12-19
+
+### Added
+
+- `feedback add` / `feedback list` の `--kind` に `hook` を足した。名前はフック ID（`hooks list --all` に出るもの。配布しないフックも含む）で、`<fb ルート>/hooks/<フック ID>/` に保存する。フックには版が無いので、`version`・`installed_version` は `null` になる。
+
+### Changed
+
+- `feedback add` は `--kind` を省くとフックも探す。同名のスキル・ツール・workflow があるときは、今までどおり候補を出して終了コード 2 で止まる。
+- `feedback resolve --fixed-in` の説明を「版またはコミット」に改めた（受け付ける値は変わらない）。
+
 ## 0.18.0 - 2026-12-16
 
 ### Changed

@@ -23,7 +23,7 @@
 
 ## 終了コード
 
-終了コードは `0`（成功）、`2`（catalog / configuration / index、プロジェクト台帳・イベント記録が読めない・不正、`projects forget` の対象が台帳に無い、`feedback resolve` の対象が FB ルートの外・FB ファイルの形でない・リンクを経由する、`feedback list --since` の書式誤り、および `feedback add` の名前不一致・曖昧・使用法エラー）、`3`（source）、`4`（install: skill・フックの配置と drift・tool install コマンド）、`1`（API key、`feedback add` の空本文、FB ファイルの書き込み失敗などその他）です。`5` は `status --exit-code` だけが返し、要対応の entry（最新でない・drift・欠落など）があることを表します（[cli-reference.md](cli-reference.md#skill-tools-status)）。`--all-projects` を付けた変更系コマンドは、全スコープを処理し終えてから、失敗したスコープの終了コードのうち最大の値で終わります（[projects.md](projects.md#全スコープへの操作--all-projects)）。
+終了コードは `0`（成功）、`2`（catalog / configuration / index、プロジェクト台帳・イベント記録が読めない・不正、`projects forget` の対象が台帳に無い、`feedback resolve` の対象が FB ルートの外・FB ファイルの形でない・リンクを経由する、`feedback list --since` の書式誤り、および `feedback add` の名前不一致・曖昧・使用法エラー）、`3`（source）、`4`（install: skill・フックの配置と drift・tool install コマンド）、`1`（API key、`feedback add` の空本文、FB ファイルの書き込み失敗などその他）です。`5` は `status --exit-code` と `doctor --exit-code` だけが返します。`status` では、要対応の entry（最新でない・drift・欠落など）があることを表します（[cli-reference.md](cli-reference.md#skill-tools-status)）。`doctor --exit-code` も同じ `5` を返し、必須の設定が足りない・確かめられない、または source に `device-setup.yaml` が無いことを表します（[doctor.md](doctor.md)）。導入コマンドの最後に出る設定不足の警告は、終了コードを変えません。`--all-projects` を付けた変更系コマンドは、全スコープを処理し終えてから、失敗したスコープの終了コードのうち最大の値で終わります（[projects.md](projects.md#全スコープへの操作--all-projects)）。
 
 ## Run logs
 
@@ -42,4 +42,4 @@ logs/
 - ローテーションはサイズのみで判定し、アイテム（1 回の実行）の途中では切りません。閾値を超える大きなアイテムは 1 件だけそのまま書き切ります。
 - ログの書き込みに失敗してもコマンドの結果や終了コードには影響しません。
 
-プロジェクト台帳 `projects.json` とイベント記録 `events.jsonl` も、書き込みに失敗したときは警告だけでコマンドの結果や終了コードを変えません（[projects.md](projects.md)）。
+プロジェクト台帳 `projects.json` とイベント記録 `events.jsonl` も、書き込みに失敗したときは警告だけでコマンドの結果や終了コードを変えません（[projects.md](projects.md)）。利用記録の送信は、失敗しても警告も出しません（[telemetry.md](telemetry.md)）。

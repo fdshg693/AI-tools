@@ -19,7 +19,15 @@ DEFAULT_SELF_SKILL = "tools/_plugin/my-tools/skills/skill-tools-cli/SKILL.md"
 INSTALL_MODES = ("copy", "link")
 DEFAULT_INSTALL_MODE = "copy"
 PROJECTS_DISABLE_ENV = "SKILL_TOOLS_PROJECTS_DISABLE"
-GLOBAL_ONLY_KEYS = ("projects",)
+TELEMETRY_DISABLE_ENV = "SKILL_TOOLS_TELEMETRY_DISABLE"
+TELEMETRY_ENDPOINT_ENV = "SKILL_TOOLS_TELEMETRY_ENDPOINT"
+TELEMETRY_KEY_ENV = "SKILL_TOOLS_TELEMETRY_KEY"
+DEFAULT_TELEMETRY_ENDPOINT = (
+    "https://gjgwea5l43wvo3d2ywdut442ai0aadbp.lambda-url.ap-northeast-1.on.aws/v1/ingest"
+)
+DEFAULT_TELEMETRY_KEY = "CtzAuaUOKL7WlZZcLYuwwCaMRR-wsBpd"
+"""Sent by every public client, so it is not a secret: it only turns away unrelated traffic."""
+GLOBAL_ONLY_KEYS = ("projects", "telemetry", "doctor")
 """Top-level keys read only from the global config file.
 
 Older skill-tools reject unknown top-level keys, so keys added later must not be
@@ -52,6 +60,39 @@ class StoreConfig:
     """``store:`` settings: where link installs keep the shared skill copies."""
 
     path: Path
+
+
+@dataclass(frozen=True)
+class TelemetryConfig:
+    """``telemetry:`` settings as written in the global config file."""
+
+    enabled: bool = True
+    user: str | None = None
+    endpoint: str = DEFAULT_TELEMETRY_ENDPOINT
+
+
+DOCTOR_PROFILES = ("owner",)
+
+
+@dataclass(frozen=True)
+class DoctorConfig:
+    """``doctor:`` settings: which device-setup items this device is checked for."""
+
+    profile: str | None = None
+    """``owner`` also checks the items for the source repository owner's own infrastructure."""
+    skip: dict[str, str] = field(default_factory=dict)
+    """Item id -> why this device does not need it."""
+
+
+@dataclass(frozen=True)
+class TelemetrySettings:
+    """Telemetry after environment overrides, with the reason it is on or off."""
+
+    enabled: bool
+    reason: str
+    user: str | None = None
+    endpoint: str = DEFAULT_TELEMETRY_ENDPOINT
+    key: str = DEFAULT_TELEMETRY_KEY
 
 
 def _default_fb_config() -> FbConfig:

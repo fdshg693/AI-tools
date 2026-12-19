@@ -16,6 +16,8 @@ from .model import (
     DEFAULT_GITHUB_REPOSITORY,
     DEFAULT_INSTALL_MODE,
     DEFAULT_SELF_SKILL,
+    DOCTOR_PROFILES,
+    DoctorConfig,
     FbConfig,
     HooksConfig,
     INSTALL_MODES,
@@ -23,6 +25,7 @@ from .model import (
     SkillToolsConfig,
     SourceConfig,
     StoreConfig,
+    TelemetryConfig,
 )
 from .model import _default_fb_config, _default_store_config
 from .paths import default_index_path
@@ -323,6 +326,64 @@ def _parse_projects(data: object) -> bool:
     return record
 
 
+def is_http_url(value: str) -> bool:
+    return value.startswith(("https://", "http://"))
+
+
+def _parse_telemetry(data: object) -> TelemetryConfig:
+    """``telemetry``: whether, as whom, and where usage records are sent."""
+
+    if data is None:
+        return TelemetryConfig()
+    if not isinstance(data, dict):
+        raise ConfigError("telemetry must be a mapping")
+    unknown = set(data) - {"enabled", "user", "endpoint"}
+    if unknown:
+        names = ", ".join(sorted(map(str, unknown)))
+        raise ConfigError(f"telemetry contains unknown keys: {names}")
+    enabled = data.get("enabled", True)
+    if not isinstance(enabled, bool):
+        raise ConfigError("telemetry.enabled must be true or false")
+    user = data.get("user")
+    if user is not None and not isinstance(user, str):
+        raise ConfigError("telemetry.user must be a string")
+    endpoint = data.get("endpoint")
+    if endpoint is None:
+        return TelemetryConfig(enabled, user)
+    if not isinstance(endpoint, str) or not is_http_url(endpoint):
+        raise ConfigError("telemetry.endpoint must be an http(s) URL")
+    return TelemetryConfig(enabled, user, endpoint)
+
+
+def _parse_doctor(data: object) -> DoctorConfig:
+    """``doctor``: the profile to check and the items this device does without."""
+
+    if data is None:
+        return DoctorConfig()
+    if not isinstance(data, dict):
+        raise ConfigError("doctor must be a mapping")
+    unknown = set(data) - {"profile", "skip"}
+    if unknown:
+        names = ", ".join(sorted(map(str, unknown)))
+        raise ConfigError(f"doctor contains unknown keys: {names}")
+    profile = data.get("profile")
+    if profile is not None and profile not in DOCTOR_PROFILES:
+        raise ConfigError(f"doctor.profile must be one of: {', '.join(DOCTOR_PROFILES)}")
+    skip = data.get("skip")
+    if skip is None:
+        return DoctorConfig(profile)
+    if not isinstance(skip, dict):
+        raise ConfigError("doctor.skip must map item ids to the reason for skipping them")
+    reasons: dict[str, str] = {}
+    for item_id, reason in skip.items():
+        if not isinstance(item_id, str) or not item_id:
+            raise ConfigError("doctor.skip keys must be item ids")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ConfigError(f"doctor.skip.{item_id} needs a reason (a non-empty text)")
+        reasons[item_id] = " ".join(reason.split())
+    return DoctorConfig(profile, reasons)
+
+
 def _parse_config(data: dict[str, Any], path: Path | None) -> SkillToolsConfig:
     allowed = {
         "source",
@@ -339,11 +400,15 @@ def _parse_config(data: dict[str, Any], path: Path | None) -> SkillToolsConfig:
         "lockfile",
         "sync",
         "projects",
+        "telemetry",
+        "doctor",
     }
     unknown = set(data) - allowed
     if unknown:
         raise ConfigError(f"configuration contains unknown keys: {', '.join(sorted(unknown))}")
     _parse_projects(data.get("projects"))
+    _parse_telemetry(data.get("telemetry"))
+    _parse_doctor(data.get("doctor"))
     source = _parse_source(
         data.get(
             "source",

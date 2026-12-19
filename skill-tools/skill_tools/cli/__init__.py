@@ -23,6 +23,7 @@ from ..models import (
 )
 from ..projects.fleet import exit_code_for
 from ..runlog import SessionLog, timestamp
+from ..telemetry import finish as finish_telemetry
 from .arguments import HelpFormatter, SkillToolsParser, command_key
 from .config_cmd import (
     _add_config_command,
@@ -30,6 +31,7 @@ from .config_cmd import (
     _command_config_init,
     _command_config_show,
 )
+from .doctor_cmd import _add_doctor_command, _command_doctor
 from .feedback_cmd import FEEDBACK_COMMANDS, _add_feedback_command
 from .hooks import (
     _add_hooks_command,
@@ -70,7 +72,7 @@ def maybe_print_version(argv: Sequence[str] | None, command_name: str) -> bool:
 COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("install & manage", ("skills", "hooks", "lock", "store")),
     ("browse the source", ("tools", "workflows", "index")),
-    ("state & setup", ("status", "projects", "config", "self-update")),
+    ("state & setup", ("status", "doctor", "projects", "config", "self-update")),
     ("feedback", ("feedback",)),
 )
 """Display groups for `skill-tools --help`. A new command goes into one of these;
@@ -111,7 +113,7 @@ def build_parser(*, prog: str = "skill-tools") -> argparse.ArgumentParser:
             "(config, store, index, feedback), and the same verb means the same thing in "
             "every group (list: the catalog; installed: what is managed here; install / "
             "update / sync / remove). Only commands that span groups stand alone: status, "
-            "lock, self-update."
+            "doctor, lock, self-update."
         ),
     )
     commands = parser.add_subparsers(dest="command", required=True, metavar="<command>")
@@ -123,6 +125,7 @@ def build_parser(*, prog: str = "skill-tools") -> argparse.ArgumentParser:
     _add_workflow_command(commands)
     _add_index_command(commands)
     _add_status_command(commands)
+    _add_doctor_command(commands)
     _add_projects_command(commands)
     _add_config_command(commands)
     _add_self_update_command(commands)
@@ -154,6 +157,7 @@ _PLAIN_COMMANDS = {
     **{("projects", name): handler for name, handler in PROJECTS_COMMANDS.items()},
     **{("feedback", name): handler for name, handler in FEEDBACK_COMMANDS.items()},
     ("status", None): _command_status,
+    ("doctor", None): _command_doctor,
     ("self-update", None): _command_self_update,
 }
 """Commands called as ``handler(args, cwd)``."""
@@ -287,9 +291,13 @@ def _execute(argv: Sequence[str], cwd: Path, embedder) -> int:
     if maybe_print_version(argv, "skill-tools"):
         return 0
     try:
-        return _dispatch(build_parser(), argv, cwd=cwd, embedder=embedder, prog="skill-tools")
+        code = _dispatch(build_parser(), argv, cwd=cwd, embedder=embedder, prog="skill-tools")
     except SystemExit as exc:
         return _system_exit_code(exc)
+    # doctor promises to write nothing and stay offline; the next command sends instead.
+    if argv[:1] != ["doctor"]:
+        finish_telemetry()
+    return code
 
 
 def main(
