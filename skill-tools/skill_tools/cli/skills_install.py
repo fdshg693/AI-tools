@@ -171,6 +171,7 @@ def _apply_install(
                 item.bundle.canonical_id,
                 mode,
                 source.descriptor,
+                item.bundle.version,
             )
             for item in plan
         ),

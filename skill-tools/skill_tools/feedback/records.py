@@ -26,7 +26,7 @@ import yaml
 from ..fs_links import is_link_like
 from ..models import ConfigError, SkillToolsError
 
-KIND_DIRS = {"skill": "skills", "tool": "tools", "workflow": "workflows"}
+KIND_DIRS = {"skill": "skills", "tool": "tools", "workflow": "workflows", "hook": "hooks"}
 _DIR_KINDS = {folder: kind for kind, folder in KIND_DIRS.items()}
 
 FRONTMATTER_KEYS = (
@@ -217,7 +217,7 @@ def locate(root: Path, raw: str, cwd: Path) -> tuple[Path, str, str]:
     parts = relative.parts
     if len(parts) != 3 or parts[0] not in _DIR_KINDS or not FB_FILE_RE.match(parts[2]):
         raise ConfigError(
-            f"not a feedback file (<root>/skills|tools|workflows/<name>/<stamp>-fb.md): {raw}"
+            f"not a feedback file (<root>/{'|'.join(_DIR_KINDS)}/<name>/<stamp>-fb.md): {raw}"
         )
     current = base
     for part in parts:

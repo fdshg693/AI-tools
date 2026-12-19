@@ -7,7 +7,7 @@
 どちらも状態ディレクトリにあります。`SKILL_TOOLS_HOME`、無ければ Windows は `%LOCALAPPDATA%\skill-tools`、それ以外は `$XDG_STATE_HOME/skill-tools`（既定 `~/.local/state/skill-tools`）です。`global/`・`store/` と同じく、キャッシュ領域には置きません（キャッシュを消しても記録は残ります）。
 
 - `projects.json` — skill-tools が管理するスコープの一覧です。プロジェクトはルートの絶対パス、`--global` は `global` として 1 件ずつ持ち、最初と最後に確認した時刻だけを記録します。**何が入っているかは記録しません**。`projects list` が毎回各スコープの manifest を読みます（manifest が正本）。
-- `events.jsonl` — スキル・フックの `install` / `reinstall` / `update` / `remove`（スキルは `adopt` も）を 1 行 1 件の JSON で追記します。時刻・種別（`skill` / `hook`）・スキルの canonical ID かフック ID・スコープ（`project` / `global` / `store`）・プロジェクトのルート・方式（`copy` / `link`）・フックのエージェント・source（local は `local` とだけ、GitHub は `owner/repository`）を持ちます。ファイルの中身や local source のパスは記録しません。行は追記するだけで、`projects prune` / `forget` でも消さず、圧縮もしません（累計の回数が失われるため）。追記の間は同じフォルダの `events.lock` を取ります（台帳の `projects.lock` とは別）。他のプロセスが 2 秒ほど持ったままなら、その 1 件は記録せず警告だけを出します。
+- `events.jsonl` — スキル・フックの `install` / `reinstall` / `update` / `remove`（スキルは `adopt` も）を 1 行 1 件の JSON で追記します。時刻・種別（`skill` / `hook`）・スキルの canonical ID かフック ID・スキルの版（`meta.version`。0.20.0 から）・スコープ（`project` / `global` / `store`）・プロジェクトのルート・方式（`copy` / `link`）・フックのエージェント・source（local は `local` とだけ、GitHub は `owner/repository`）を持ちます。ファイルの中身や local source のパスは記録しません。行は追記するだけで、`projects prune` / `forget` でも消さず、圧縮もしません（累計の回数が失われるため）。追記の間は同じフォルダの `events.lock` を取ります（台帳の `projects.lock` とは別）。他のプロセスが 2 秒ほど持ったままなら、その 1 件は記録せず警告だけを出します。
 
 ## 自動で記録するもの
 
@@ -28,7 +28,7 @@
 
 ## プライバシー
 
-台帳とイベントはプロジェクトの**絶対パス**を含みます。どちらもこの PC のローカルファイルで、skill-tools が外へ送ることはありません。共有・公開するときは中身を確認してください。複数 PC の集計はしません。
+台帳とイベントはプロジェクトの**絶対パス**を含みます。どちらもこの PC のローカルファイルで、skill-tools がファイルを外へ送ることはありません。共有・公開するときは中身を確認してください。ただし同じ操作の記録を、絶対パスを除いた別の形で、既定で収集 API へ送ります（内容と止め方は [telemetry.md](telemetry.md)）。`projects.record: false` では送信は止まりません。複数 PC の集計はしません。
 
 ## `projects` サブコマンド
 
@@ -62,7 +62,7 @@
 
 台帳のスコープのうち、ディレクトリが無い（`missing`）・manifest が無い（`no-manifest`）・manifest が読めない（`unreadable`）・ホームやその祖先（`home`）のものは数えず、外した件数を stderr に `warning:` で出します。`events.jsonl` の壊れた行も飛ばして件数を stderr に出し、集計は止めません。管理外のコピーの照合に失敗したスコープ（source が読めないなど）も、件数と理由を stderr に出して続けます。台帳や `events.jsonl` 自体が読めないときは終了コード `2`、カタログの source が読めないときは `3` です。
 
-`--json` は ID ごとの数だけでパスを含まないので、複数の PC の出力を手で足し合わせられます。skill-tools が集計を外へ送ることはありません。
+`--json` は ID ごとの数だけでパスを含まないので、複数の PC の出力を手で足し合わせられます。skill-tools が集計の結果を外へ送ることはありません（操作ごとの記録は送ります。[telemetry.md](telemetry.md)）。
 
 `skills list --with-counts` は、一覧の末尾に `current` の合計を足します（`index search` の並び順は変えません）。
 

@@ -168,7 +168,10 @@ def test_unknown_name_exits_2(
     captured = capsys.readouterr()
     assert code == 2
     assert captured.out == ""
-    assert "skills", "list" in captured.err
+    assert (
+        "Check names with `skill-tools skills list`, `skill-tools tools list`, "
+        "`skill-tools workflows list`, or `skill-tools hooks list --all`."
+    ) in captured.err
     assert not fb_dir.exists()
 
 
@@ -313,16 +316,91 @@ def test_broken_workflows_file_still_saves_skill_feedback(
     assert _body(saved) == "still saved"
 
 
+@pytest.mark.parametrize("extra", [[], ["--kind", "hook"]])
+@pytest.mark.parametrize("hook_id", ["nested_rules", "repo_only"])
+def test_hook_target_including_non_distributable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+    make_repo,
+    make_hook_repo,
+    write_config,
+    hook_id: str,
+    extra: list[str],
+) -> None:
+    source, config, fb_dir = _prepare(tmp_path, monkeypatch, make_repo, write_config)
+    make_hook_repo(source)
+
+    code = main(
+        ["feedback", "add", "--config", str(config), hook_id, *extra, "--text", "hook body"],
+        cwd=tmp_path,
+    )
+
+    assert code == 0
+    saved = Path(capsys.readouterr().out.strip())
+    assert saved == (fb_dir / "hooks" / hook_id / "20260913-123456-fb.md").resolve()
+    assert _body(saved) == "hook body"
+
+
+def test_hook_sharing_a_tool_name_needs_kind(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+    make_repo,
+    make_hook_repo,
+    write_config,
+) -> None:
+    source, config, fb_dir = _prepare(tmp_path, monkeypatch, make_repo, write_config)
+    make_hook_repo(source)
+    _add_tool(source, "nested_rules")
+    command = ["feedback", "add", "--config", str(config), "nested_rules", "--text", "body"]
+
+    assert main(command, cwd=tmp_path) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "tool: nested_rules" in captured.err
+    assert "hook: nested_rules" in captured.err
+    assert not fb_dir.exists()
+
+    assert main([*command, "--kind", "hook"], cwd=tmp_path) == 0
+    saved = Path(capsys.readouterr().out.strip())
+    assert saved.parent == fb_dir / "hooks" / "nested_rules"
+    frontmatter, _ = split_frontmatter(saved.read_text(encoding="utf-8"), saved)
+    assert frontmatter is not None
+    assert frontmatter["version"] is None  # not the version of the tool with the same name
+    assert frontmatter["installed_version"] is None
+
+
+def test_broken_hook_catalog_only_stops_kind_hook(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, make_repo, write_config
+) -> None:
+    source, config, fb_dir = _prepare(tmp_path, monkeypatch, make_repo, write_config)
+    (source / "repo-hooks.yaml").write_text("catalog: [\n", encoding="utf-8")
+    command = ["feedback", "add", "--config", str(config)]
+
+    assert main([*command, "nested_rules", "--kind", "hook", "--text", "x"], cwd=tmp_path) == 2
+    assert "repo-hooks.yaml" in capsys.readouterr().err
+    assert not fb_dir.exists()
+
+    assert main([*command, "alpha", "--text", "still saved"], cwd=tmp_path) == 0
+    saved = Path(capsys.readouterr().out.strip())
+    assert saved.parent == fb_dir / "skills" / "alpha"
+
+
 def _add_tool_named_alpha(source: Path) -> None:
-    tool_dir = source / "tools" / "alpha"
+    _add_tool(source, "alpha")
+
+
+def _add_tool(source: Path, name: str) -> None:
+    tool_dir = source / "tools" / name
     tool_dir.mkdir(parents=True)
     (tool_dir / "pyproject.toml").write_text(
-        '[project]\nname = "alpha"\nversion = "0.1.0"\n',
+        f'[project]\nname = "{name}"\nversion = "0.1.0"\n',
         encoding="utf-8",
     )
     catalog = source / "repo-tools.yaml"
     catalog.write_text(
         catalog.read_text(encoding="utf-8")
-        + '  alpha:\n    path: tools/alpha\n    install: "echo alpha"\n',
+        + f'  {name}:\n    path: tools/{name}\n    install: "echo {name}"\n',
         encoding="utf-8",
     )

@@ -58,7 +58,7 @@ Claudeが会話の中からすぐ使えるようにするためのコンパニ�
 
 ## 使い方フィードバック（`feedback add`）
 
-各ツールにFBの入口を持たせず、`skill-tools feedback add`へ一本化した。スキル名・ツール名・workflow idを
+各ツールにFBの入口を持たせず、`skill-tools feedback add`へ一本化した。スキル名・ツール名・workflow id・フックidを
 同じ入口で受け、保存先も`fb.path` / `SKILL_TOOLS_FB_DIR`で実行ログと同様に設定できる。
 同名のスキルとツール（`linear-cli`等）を混ぜないよう、ツール利用中の不満はツール名宛て、
 直す対象がスキル本文ならスキル名宛て、とSKILL.mdで分けている。個別スキルはFBの入口に言及しない。
@@ -67,6 +67,11 @@ FB導線はこのスキルだけが持つ。
 FBファイルにはskill-toolsが書いた時点のsource・入っていたコピー・CLI自身の版をfrontmatterで記録する。
 エージェントには版を本文に書かせず、`feedback list`で重複と「その後に変わったか」を確かめさせ、
 直した後は`feedback resolve`で対応済みにさせる（ファイルの削除はさせない）。
+
+FBは気づいたその場で書かせる。区切りまで待つと、再現条件や実際の出力が失われるか、書かずに終わるため。
+その分同じ指摘が増えやすいので、書く前に`feedback list`で重複を確かめさせる。この指示は`skill-tools-cli`だけに置き、
+リポジトリの`AGENTS.md`には書かない（常時コンテキストに載るため）。このスキルが読み込まれていない間は効かない。
+題名と本文は既定で収集APIへ送られる（`tools/skill-tools/docs/telemetry.md`）。
 
 いつ残すか・自動改稿しないこと・種別が曖昧なときの`--kind`・`feedback list`/`feedback resolve`の使いどころはSKILL.mdの判断。
 フラグ・保存レイアウト・終了コードの正本は`skill-tools feedback <command> --help`・`docs/safety.md`と

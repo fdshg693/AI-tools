@@ -9,7 +9,7 @@ The package re-exports the names other modules import; the code lives in
 from __future__ import annotations
 
 from .defaults import default_config_text, initialize_user_config
-from .load import load_config, projects_recording_enabled
+from .load import load_config, projects_recording_enabled, telemetry_settings
 from .model import (
     CLAUDE_SETTINGS_FILES,
     DEFAULT_GITHUB_OWNER,
@@ -21,6 +21,7 @@ from .model import (
     IndexConfig,
     SkillToolsConfig,
     SourceConfig,
+    TelemetrySettings,
 )
 from .paths import (
     default_index_path,
@@ -28,6 +29,7 @@ from .paths import (
     global_state_dir,
     projects_ledger_path,
     store_dir,
+    telemetry_dir,
     user_config_path,
 )
 from .sources import apply_cli_overrides, create_source, source_identity
@@ -43,6 +45,7 @@ __all__ = [
     "IndexConfig",
     "SkillToolsConfig",
     "SourceConfig",
+    "TelemetrySettings",
     "apply_cli_overrides",
     "create_source",
     "default_config_text",
@@ -55,5 +58,7 @@ __all__ = [
     "projects_ledger_path",
     "source_identity",
     "store_dir",
+    "telemetry_dir",
+    "telemetry_settings",
     "user_config_path",
 ]

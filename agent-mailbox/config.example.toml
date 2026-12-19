@@ -1,0 +1,16 @@
+# agent-mailbox settings example. `agent-mailbox init` writes this file for you, after checking
+# the connection. To write it by hand, copy it to:
+#   ~/.config/agent-mailbox/config.toml
+#   ($AGENT_MAILBOX_CONFIG_HOME/config.toml or $XDG_CONFIG_HOME/agent-mailbox/config.toml if set)
+# and make it readable only by you (chmod 600). No file inside a repository is ever read.
+# Check what is in effect with `agent-mailbox config` (the token is never shown).
+
+# Name of this device, as registered in the mailbox. Env: AGENT_MAILBOX_DEVICE
+device = ""
+
+# Entry URL of the mailbox (https only). Env: AGENT_MAILBOX_URL
+url = ""
+
+# Device token, "<device>.<random>". Env: AGENT_MAILBOX_TOKEN
+# The environment must give both the URL and the token, or neither.
+token = ""

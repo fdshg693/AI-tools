@@ -232,7 +232,13 @@ def _record_removals(scope: InstallScope, selected: Sequence[dict]) -> None:
     record_skill_changes(
         scope,
         (
-            SkillChange("remove", entry["canonicalId"], entry["mode"], entry["source"])
+            SkillChange(
+                "remove",
+                entry["canonicalId"],
+                entry["mode"],
+                entry["source"],
+                entry.get("version"),
+            )
             for entry in selected
             if entry["canonicalId"] not in remaining
         ),

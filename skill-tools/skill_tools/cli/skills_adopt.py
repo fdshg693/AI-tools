@@ -301,7 +301,13 @@ def _command_adopt(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> 
     record_skill_changes(
         scope,
         (
-            SkillChange("adopt", plan.record.canonical_id, "copy", source.descriptor)
+            SkillChange(
+                "adopt",
+                plan.record.canonical_id,
+                "copy",
+                source.descriptor,
+                plan.record.version,
+            )
             for plan in plans
         ),
     )
