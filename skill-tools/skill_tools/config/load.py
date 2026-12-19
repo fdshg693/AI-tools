@@ -19,11 +19,18 @@ from .model import (
     TELEMETRY_ENDPOINT_ENV,
     TELEMETRY_KEY_ENV,
     ConfigLayer,
+    DoctorConfig,
     SkillToolsConfig,
     TelemetryConfig,
     TelemetrySettings,
 )
-from .parse import _parse_config, _parse_projects, _parse_telemetry, is_http_url
+from .parse import (
+    _parse_config,
+    _parse_doctor,
+    _parse_projects,
+    _parse_telemetry,
+    is_http_url,
+)
 from .paths import user_config_path
 
 
@@ -192,6 +199,19 @@ def telemetry_settings() -> TelemetrySettings:
         endpoint=endpoint,
         key=os.environ.get(TELEMETRY_KEY_ENV, "").strip() or DEFAULT_TELEMETRY_KEY,
     )
+
+
+def doctor_settings() -> DoctorConfig:
+    """``doctor`` from the global config file only, also with ``--config`` / ``SKILL_TOOLS_CONFIG``.
+
+    An unreadable or invalid global config raises: guessing a profile or
+    dropping a skip would make the result of ``doctor`` wrong.
+    """
+
+    path = user_config_path()
+    if not path.is_file():
+        return DoctorConfig()
+    return _parse_doctor(_load_yaml(path).get("doctor"))
 
 
 _USE_CWD: Any = object()

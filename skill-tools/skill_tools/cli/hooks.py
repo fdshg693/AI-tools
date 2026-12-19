@@ -24,6 +24,7 @@ from ..install.transaction import recover_transaction
 from ..models import EmptyInstallListError, InstallError
 from ..install.scope import InstallScope, ensure_outside_store, ensure_project_root_allowed
 from ..projects.fleet import SourceCache
+from .doctor_cmd import warn_missing_setup
 from .recording import record_hook_changes
 from .arguments import (
     _manifest_source_label,
@@ -255,6 +256,8 @@ def _command_hooks_install(args: argparse.Namespace, cwd: Path, scope: InstallSc
     _print_hook_changes(result, args.dry_run, scope)
     _record(scope, result, args.dry_run, source=source, install=targets)
     print(f"source: {_source_description(source)}", file=sys.stderr)
+    if not args.dry_run:
+        warn_missing_setup(source, scope=scope, hooks=[target.key for target in targets])
     return 0
 
 
@@ -445,6 +448,7 @@ def _command_hooks_sync(
         )
         targets.extend(selected)
         warnings_.extend(selection_warnings)
+    added = [target.key for target in targets]
     if update:
         kept = [entry for entry in managed if (entry["hookId"], entry["agent"]) in wanted]
         matching = _hooks_matching_source(kept, source, scope, warnings_, explicit=False)
@@ -469,6 +473,8 @@ def _command_hooks_sync(
     _print_hook_changes(result, args.dry_run, scope)
     _record(scope, result, args.dry_run, source=source, install=targets, remove=removals)
     print(f"source: {_source_description(source)}", file=sys.stderr)
+    if not args.dry_run:
+        warn_missing_setup(source, scope=scope, hooks=added)
     return 0
 
 

@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.20.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.21.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -13,7 +13,7 @@ repo-workflows.yaml, and search the skills. Commands are `skill-tools <group> <v
 a plural noun for things you can count (skills, hooks, tools, workflows, projects) or a singular
 one (config, store, index, feedback), and the same verb means the same thing in every group (list:
 the catalog; installed: what is managed here; install / update / sync / remove). Only commands
-that span groups stand alone: status, lock, self-update.
+that span groups stand alone: status, doctor, lock, self-update.
 
 positional arguments:
   <command>
@@ -31,6 +31,8 @@ positional arguments:
     state & setup:
       status            show whether managed skills and hooks are up to date, drifted, or gone
                         (changes nothing)
+      doctor            show the settings this device still needs for the skills, hooks, and tools
+                        to work (changes nothing)
       projects          show and maintain the ledger of projects skill-tools manages
       config            inspect the resolved configuration
       self-update       update this skill-tools CLI to the latest GitHub version (not for editable
@@ -1148,6 +1150,59 @@ examples:
   skill-tools status
   skill-tools status --offline
   skill-tools status --all-projects --exit-code
+```
+
+## skill-tools doctor
+
+```text
+usage: skill-tools doctor [-h] [--config CONFIG] [--source {local,github}] [--repo REPO]
+                          [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
+                          [--github-ref GITHUB_REF] [--all] [--json] [--exit-code]
+
+Judge every item of the source's registry/device-setup.yaml on this device and print how to fix
+what is not set up. Changes nothing and tests no connection; with a GitHub source only the list
+itself is downloaded. Values are never printed, only the names of keys and files.
+
+States:
+- ok: confirmed
+- missing: not set up, or not the expected value
+- manual: cannot be judged by a program; the output says how to check
+- unknown: a file could not be read, the check is newer than this skill-tools, or it needs a local
+  clone
+- skipped: left out by doctor.skip
+- n/a: does not apply here (another OS, or what needs it is not installed)
+
+Without --all, only missing, manual, and unknown items are listed. Items whose condition no
+program can judge are only counted.
+
+The global config holds this device's settings: `doctor.profile: owner` also checks the repository
+owner's own infrastructure, and `doctor.skip` maps an item id to the reason this device does
+without it. They are read from there even with --config or SKILL_TOOLS_CONFIG. No project
+skill-tools.yaml is read.
+
+Exit 0 whenever the list is printed; with --exit-code, 5 when a required item is missing or
+unknown, or the source has no device-setup.yaml.
+
+options:
+  -h, --help            show this help message and exit
+  --config CONFIG       path to skill-tools.yaml
+  --source {local,github}
+                        override the configured skill catalog source
+  --repo REPO           local repository clone (with --source local)
+  --github-owner GITHUB_OWNER
+                        GitHub owner override
+  --github-repo GITHUB_REPOSITORY
+                        GitHub repository override
+  --github-ref GITHUB_REF
+                        GitHub ref override
+  --all                 list every item, whatever its state
+  --json                write every item as JSON
+  --exit-code           exit 5 when a required item is missing or unknown
+
+examples:
+  skill-tools doctor
+  skill-tools doctor --all
+  skill-tools doctor --exit-code
 ```
 
 ## skill-tools projects

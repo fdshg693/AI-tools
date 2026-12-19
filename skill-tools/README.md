@@ -8,7 +8,7 @@
 
 `skill-tools` は、`ai-tools.yaml` に登録された Agent Skill の一覧・配置・検索を一つの CLI にまとめたツールです。`maintenance/plugin/` のような未登録領域は対象にしません。目的別の組み合わせは `repo-workflows.yaml` の read-only catalog で確認できます。スキルの取得元（ローカル clone または GitHub）と CLI 専用インデックスの場所は、実行時の CWD から推測せず、設定ファイルで明示します。
 
-source の SSOT yaml（`ai-tools.yaml`・`repo-tools.yaml`・`repo-workflows.yaml`・`repo-hooks.yaml`）は `registry/<name>` を先に探し、無ければ source ルートの `<name>` を読みます。yaml 内のパスはどちらでもリポジトリルート相対です。
+source の SSOT yaml（`ai-tools.yaml`・`repo-tools.yaml`・`repo-workflows.yaml`・`repo-hooks.yaml`・`device-setup.yaml`）は `registry/<name>` を先に探し、無ければ source ルートの `<name>` を読みます。yaml 内のパスはどちらでもリポジトリルート相対です。
 
 同じ source（設定中の `source`）の `repo-tools.yaml` に登録された `tools/` 配下の first-class CLI ツールも、`tools list` で列挙し `tools install` でインストールコマンドを実行できます。`release` の値はここでは参照しません（タグ+GitHub Release の対象判定は別の関心事で、全エントリが列挙・インストール対象です）。
 
@@ -59,7 +59,7 @@ index:
 
 ## コマンド
 
-コマンドは `skill-tools <グループ> <動詞>` の形です（例外はグループをまたぐ `status`・`lock`・`self-update` だけ）。コマンドごとの挙動と例は `skill-tools <グループ> [<動詞>] --help` が正本で、全コマンド分を 1 枚にしたものが [docs/cli-reference.md](docs/cli-reference.md)（生成物）です。
+コマンドは `skill-tools <グループ> <動詞>` の形です（例外はグループをまたぐ `status`・`doctor`・`lock`・`self-update` だけ）。コマンドごとの挙動と例は `skill-tools <グループ> [<動詞>] --help` が正本で、全コマンド分を 1 枚にしたものが [docs/cli-reference.md](docs/cli-reference.md)（生成物）です。
 
 | グループ      | 動詞                                                          | 対象                                                   |
 | ------------- | ------------------------------------------------------------- | ------------------------------------------------------ |
@@ -71,6 +71,7 @@ index:
 | `workflows`   | `list` `show`                                                 | `repo-workflows.yaml` のワークフロー                   |
 | `index`       | `build` `search`                                              | CLI 専用のスキル検索インデックス                       |
 | `status`      | （単独）                                                      | 管理下のスキル・フックが最新か                         |
+| `doctor`      | （単独）                                                      | この端末に足りない設定                                 |
 | `projects`    | `list` `scan` `prune` `forget` `report`                       | 管理しているプロジェクトの台帳とインストール数の集計   |
 | `config`      | `show` `explain` `init`                                       | 解決済みの設定                                         |
 | `self-update` | （単独）                                                      | skill-tools 自身の更新                                 |
@@ -97,6 +98,7 @@ skill-tools skills sync --help
 - [docs/safety.md](docs/safety.md) — transaction・journal・manifest schema・終了コード・Run logs
 - [docs/lockfile.md](docs/lockfile.md) — コミットできる lockfile `skill-tools.lock`・`skills sync --locked`・`skills installed --check-lock`
 - [docs/projects.md](docs/projects.md) — プロジェクト台帳（どのプロジェクトに入れたか）・操作の記録・`projects` サブコマンド・インストール数の集計（`projects report`）
+- [docs/doctor.md](docs/doctor.md) — この端末に足りない設定のチェック（`doctor`）と、導入時の警告
 - [docs/telemetry.md](docs/telemetry.md) — 利用記録の送信（送るもの・送らないもの・止め方・手元の記録）
 
 ## Development

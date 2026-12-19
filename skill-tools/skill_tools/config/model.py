@@ -27,7 +27,7 @@ DEFAULT_TELEMETRY_ENDPOINT = (
 )
 DEFAULT_TELEMETRY_KEY = "CtzAuaUOKL7WlZZcLYuwwCaMRR-wsBpd"
 """Sent by every public client, so it is not a secret: it only turns away unrelated traffic."""
-GLOBAL_ONLY_KEYS = ("projects", "telemetry")
+GLOBAL_ONLY_KEYS = ("projects", "telemetry", "doctor")
 """Top-level keys read only from the global config file.
 
 Older skill-tools reject unknown top-level keys, so keys added later must not be
@@ -69,6 +69,19 @@ class TelemetryConfig:
     enabled: bool = True
     user: str | None = None
     endpoint: str = DEFAULT_TELEMETRY_ENDPOINT
+
+
+DOCTOR_PROFILES = ("owner",)
+
+
+@dataclass(frozen=True)
+class DoctorConfig:
+    """``doctor:`` settings: which device-setup items this device is checked for."""
+
+    profile: str | None = None
+    """``owner`` also checks the items for the source repository owner's own infrastructure."""
+    skip: dict[str, str] = field(default_factory=dict)
+    """Item id -> why this device does not need it."""
 
 
 @dataclass(frozen=True)

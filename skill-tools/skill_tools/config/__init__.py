@@ -9,7 +9,7 @@ The package re-exports the names other modules import; the code lives in
 from __future__ import annotations
 
 from .defaults import default_config_text, initialize_user_config
-from .load import load_config, projects_recording_enabled, telemetry_settings
+from .load import doctor_settings, load_config, projects_recording_enabled, telemetry_settings
 from .model import (
     CLAUDE_SETTINGS_FILES,
     DEFAULT_GITHUB_OWNER,
@@ -17,6 +17,7 @@ from .model import (
     FB_DIR_ENV,
     INSTALL_MODES,
     LAYER_LABELS,
+    DoctorConfig,
     HooksConfig,
     IndexConfig,
     SkillToolsConfig,
@@ -41,6 +42,7 @@ __all__ = [
     "FB_DIR_ENV",
     "INSTALL_MODES",
     "LAYER_LABELS",
+    "DoctorConfig",
     "HooksConfig",
     "IndexConfig",
     "SkillToolsConfig",
@@ -50,6 +52,7 @@ __all__ = [
     "create_source",
     "default_config_text",
     "default_index_path",
+    "doctor_settings",
     "events_path",
     "global_state_dir",
     "initialize_user_config",
