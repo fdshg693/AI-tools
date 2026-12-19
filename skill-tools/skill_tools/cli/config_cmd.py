@@ -12,6 +12,7 @@ from ..config import (
     FB_DIR_ENV,
     LAYER_LABELS,
     create_source,
+    doctor_settings,
     initialize_user_config,
     projects_recording_enabled,
     source_identity,
@@ -158,6 +159,9 @@ def _command_config_show(args: argparse.Namespace, cwd: Path, scope: InstallScop
     print(f"telemetry.user: {clean_user(telemetry.user) or '(not set)'}")
     print(f"telemetry.endpoint: {telemetry.endpoint}")
     print(f"telemetry.outbox: {pending_count()} waiting in {outbox_dir()}")
+    doctor = doctor_settings()
+    print(f"doctor.profile: {doctor.profile or '(not set)'}")
+    print(f"doctor.skip: {', '.join(doctor.skip) or '(none)'}")
     # Never recompute the fingerprint here: for a local source it hashes every
     # visible file. Only echo the value an index matching this source stored.
     fingerprint = None

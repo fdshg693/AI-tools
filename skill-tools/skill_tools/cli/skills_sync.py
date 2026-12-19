@@ -34,6 +34,7 @@ from .arguments import (
     _source_description,
     resolve_sync_update,
 )
+from .doctor_cmd import warn_missing_setup
 from .lock_cmd import ensure_project_scope
 from .skills_common import _managed_entries, _missing_hint, _source_and_catalog
 from .skills_install import _apply_install, _plan_install, _resolve_install_mode, _select_bundles
@@ -107,6 +108,8 @@ def _command_sync(
         if plan:
             _apply_install(scope, config, source, plan, mode, args.overwrite)
     print(f"source: {_source_description(source)}", file=sys.stderr)
+    if not args.dry_run:
+        warn_missing_setup(source, scope=scope, skills=missing)
     return 0
 
 

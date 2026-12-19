@@ -6,14 +6,14 @@ description: 複数プロバイダ（OpenAI, Anthropic, Google Gemini, OpenRoute
 meta:
   tag: []
   requires_repo_tools: tools/llm/aim2
-  requires_env: none
+  requires_env: OPENROUTER_API_KEY
   dependencies: none
   requires_install: cd tools/llm/aim2 && pnpm add -g .
   requires_hooks: none
   requires_skills: none
   status: stable
   description: 複数プロバイダ対応 AI モデル単発呼び出し CLI ツールの使い方
-  version: 1.0.4
+  version: 1.0.5
 ---
 
 # aim2 CLI の使い方

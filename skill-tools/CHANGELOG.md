@@ -8,6 +8,14 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.21.0 - 2026-12-19
+
+### Added
+
+- **`skill-tools doctor`**: スキル・フック・ツールが動くために、この端末でまだ足りない設定を一覧にする。source の `registry/device-setup.yaml` を読むだけで、何も変更せず、設定の値も表示しない。`--exit-code` を付けると、必須の不足があるとき終了コード `5`。詳細は [docs/doctor.md](docs/doctor.md)。
+- グローバル設定の `doctor.profile`・`doctor.skip`。グローバル設定だけで読むキーで、0.20.x 以前はこのキーがあると全コマンドが終了コード `2` で止まる。先に skill-tools を更新してから書く。
+- `skills install`・`skills sync`・`hooks install`・`hooks sync`・`tools install` の最後に、新しく入れたものに関係する不足を標準エラーに警告する。終了コードは変わらない。
+
 ## 0.20.0 - 2026-12-19
 
 ### Added

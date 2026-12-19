@@ -1,6 +1,6 @@
 ---
 name: skill-tools-cli
-description: ai-tools.yamlに登録済みのAgent Skillを一覧・他プロジェクトへ配置・本文ハイブリッド検索し、目的別workflowを確認し、repo-hooks.yamlのエージェントフックを配置・登録する`skill-tools` CLIの使い方を説明する。手元のプロジェクトへスキルやフックを導入したい、配布対象やworkflowを確認したい、自然文や本文語彙でスキルを検索したい、source（local clone / GitHub）やindexの解決結果を確認したい、スキル・ツール・workflow・フックの使い方フィードバックを`skill-tools feedback add`で残したい場合に使う。スキルの新規作成・SKILL.mdの編集自体は対象外。
+description: ai-tools.yamlに登録済みのAgent Skillを一覧・他プロジェクトへ配置・本文ハイブリッド検索し、目的別workflowを確認し、repo-hooks.yamlのエージェントフックを配置・登録する`skill-tools` CLIの使い方を説明する。手元のプロジェクトへスキルやフックを導入したい、配布対象やworkflowを確認したい、自然文や本文語彙でスキルを検索したい、source（local clone / GitHub）やindexの解決結果を確認したい、入れたスキルやフックが黙って動かない・端末に足りない設定を`skill-tools doctor`で調べたい、スキル・ツール・workflow・フックの使い方フィードバックを`skill-tools feedback add`で残したい場合に使う。スキルの新規作成・SKILL.mdの編集自体は対象外。
 # 前提条件: `skill-tools`コマンドがPATH上にインストール済み（`uv tool install --editable tools/skill-tools`）であり、
 # index search / index build を使う場合は OPENROUTER_API_KEY が設定済みであること。このスキルはインストール・セットアップは一切行わない
 # このスキルの設計意図・前提条件の背景は同階層のREADME.md参照（人間のメンテナ向け）
@@ -14,7 +14,7 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・使い方FBの判断基準
-  version: 1.3.3
+  version: 1.4.0
 ---
 
 # skill-tools の使い方
@@ -267,6 +267,22 @@ skill-tools hooks installed --global
 - プロジェクトと`--global`の両方に同じフックを入れると二重に発火する（skill-toolsは検出しない）。どちらか一方にする
 - ホーム（またはその親）をプロジェクトのルートにした`hooks install` / `hooks update`は終了コード`2`で止まり、`--global`を案内する
 
+## `doctor` — 端末に足りない設定を調べる
+
+```powershell
+skill-tools doctor
+skill-tools doctor --all
+skill-tools doctor --exit-code
+```
+
+0.21.0以降。sourceの`registry/device-setup.yaml`に宣言された設定（APIキー・設定ファイル・前提CLI・端末の登録）を調べ、足りないものと直し方を出す。何も変更しない。
+
+- **`status`は入れたファイルが最新か、`doctor`はそれが動く設定がそろっているか。** 「入れたのに何も起きない」ときは、`status`が`up-to-date`でも`doctor`を見る。必須（`required`）の項目は、無いとエラーも出さずに動かないもの
+- `skills install`・`hooks install`・`tools install`・各`sync`の最後に`warning: <id> ... is not set up`が出たら、導入自体は成功している。やり直さず、出ている`fix`をユーザーに伝える
+- **`[by the user, not an AI agent]`の項目は代行しない。** 秘密の入力・ログイン・画面での許可を含む。手順（`doc`）を示すところまでにし、値を会話に貼らせない。`doctor`の出力に値は出ないので、そのまま見せてよい
+- この端末で使わない項目は、ユーザーに確認してからグローバル設定の`doctor.skip`に`<id>: <理由>`で書く。不足を消すために勝手に`skip`しない。`doctor.profile: owner`はリポジトリの作者の端末だけ
+- **`doctor:`を書くのは、その端末のskill-toolsを0.21.0以降にしてから。** 古い版は未知のキーとして全コマンドが終了コード`2`で止まる
+
 ## `index build` / `index search` — 自然文でのスキル検索
 
 ```powershell
@@ -295,6 +311,7 @@ skill-tools index search --query "ローカルでベクトル検索したい" --
 | `2`    | catalog / configuration / index                                                  | `config show`で採用設定とindexの状態を確認。index未作成なら`index build`                        |
 | `3`    | source（clone パス不正、GitHub取得失敗等）                                       | source設定・ネットワーク・refを確認                                                             |
 | `4`    | install（skill・フックの配置失敗、`tools install`のコマンド失敗・GitHub source） | 配置先の権限・既存ディレクトリ（rollback済み）、または`install`コマンドの出力・source種別を確認 |
+| `5`    | `status --exit-code`・`doctor --exit-code`が要対応を見つけた                     | 失敗ではなく判定結果。一覧の項目を直す                                                          |
 | `1`    | その他（APIキー未設定など）                                                      | メッセージに従う。`index search`系ならAPIキーを確認                                             |
 
 エラーメッセージは標準エラー出力へ`skill-tools: <理由>`の形で出る。非ゼロ終了を無視して後続処理へ進まないこと。
