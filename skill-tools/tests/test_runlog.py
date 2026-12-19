@@ -9,7 +9,7 @@ from skill_tools.runlog import SessionLog
 
 def _record(log: SessionLog, cwd: Path, *, stdout: str = "", stderr: str = "") -> None:
     log.record(
-        argv=["list-skills"],
+        argv=["skills", "list"],
         cwd=cwd,
         started="2026-09-23T00:00:00.000Z",
         ended="2026-09-23T00:00:01.000Z",
@@ -93,13 +93,13 @@ def test_cli_records_input_and_output(
     source = make_repo(tmp_path / "source")
     config = write_config(tmp_path / "cfg.yaml", source, tmp_path / "index.json")
 
-    assert main(["list-skills", "--config", str(config)], cwd=tmp_path) == 0
+    assert main(["skills", "list", "--config", str(config)], cwd=tmp_path) == 0
     capsys.readouterr()
 
     input_text = (log_dir / "input" / "0001.log").read_text(encoding="utf-8")
     output_text = (log_dir / "output" / "0001.log").read_text(encoding="utf-8")
     assert f"cwd: {tmp_path}" in input_text
-    assert '"list-skills"' in input_text
+    assert '"skills", "list"' in input_text
     assert "alpha" in output_text
 
 
@@ -115,12 +115,12 @@ def test_cli_redacts_search_snippets_from_runlog(
         encoding="utf-8",
     )
     config = write_config(tmp_path / "cfg.yaml", source, tmp_path / "index.json")
-    assert main(["build-index", "--config", str(config)], cwd=tmp_path, embedder=embedder) == 0
+    assert main(["index", "build", "--config", str(config)], cwd=tmp_path, embedder=embedder) == 0
     capsys.readouterr()
 
     assert (
         main(
-            ["search", "--config", str(config), "--query", "private-index-only", "--json"],
+            ["index", "search", "--config", str(config), "--query", "private-index-only", "--json"],
             cwd=tmp_path,
             embedder=embedder,
         )
@@ -146,7 +146,7 @@ def test_cli_redacts_fb_text_from_runlog(
 
     assert (
         main(
-            ["--config", str(config), "--fb", "alpha", "--fb-text", "secret feedback body"],
+            ["feedback", "add", "alpha", "--text", "secret feedback body", "--config", str(config)],
             cwd=tmp_path,
         )
         == 0
@@ -155,4 +155,4 @@ def test_cli_redacts_fb_text_from_runlog(
     input_text = (log_dir / "input" / "0001.log").read_text(encoding="utf-8")
 
     assert "secret feedback body" not in input_text
-    assert "[fb text redacted]" in input_text
+    assert "[feedback text redacted]" in input_text

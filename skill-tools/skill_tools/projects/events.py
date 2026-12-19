@@ -2,13 +2,18 @@
 
 One JSON object per line. Lines are only ever appended, never rewritten, so
 concurrent runs cannot drop each other's records. Each append is a single
-``write`` on an ``O_APPEND`` descriptor without a lock: a line is small, and no
-new lock joins the store -> project lock order.
+``write`` on an ``O_APPEND`` descriptor, made while holding ``events.lock``
+beside the record: on Windows an append is a seek plus a write, so two
+processes could otherwise overwrite each other's line. The lock is separate
+from ``projects.lock`` (appends never wait for a ledger update) and is taken
+without blocking, retried for about two seconds; when it cannot be taken the
+event is not recorded and the caller only warns. It is taken after the
+store/project locks are released, so it never joins that lock order.
 
 The record carries no file contents and no local source path: a local source is
 recorded as ``local``, a GitHub source as ``owner/repository``. Project scopes
-keep their absolute root, so the file is machine-local and is never sent
-anywhere.
+keep their absolute root, so the file itself is machine-local and never leaves
+the machine; ``telemetry`` sends separate records without the path.
 """
 
 from __future__ import annotations
@@ -16,7 +21,8 @@ from __future__ import annotations
 import json
 import os
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -27,6 +33,9 @@ from ..models import SkillToolsError
 from .ledger import LedgerError, normalize_root
 
 EVENTS_SCHEMA_VERSION = 1
+LOCK_FILE = "events.lock"
+LOCK_TIMEOUT_SECONDS = 2.0
+_LOCK_RETRY_SECONDS = 0.05
 KINDS = ("skill", "hook")
 OPERATIONS = ("install", "reinstall", "update", "remove", "adopt")
 SCOPES = ("project", "global", "store")
@@ -54,6 +63,8 @@ class Event:
     """``copy`` / ``link`` placement; only for skills."""
     source: str | None = None
     """``local`` or ``owner/repository``."""
+    version: str | None = None
+    """The skill's ``meta.version`` (the removed one for ``remove``); only for skills."""
 
     def validate(self) -> None:
         if self.kind not in KINDS:
@@ -78,6 +89,10 @@ class Event:
             raise EventsError(f"invalid event mode: {self.mode!r}")
         if self.source is not None and (not isinstance(self.source, str) or not self.source):
             raise EventsError("event source must be a non-empty string")
+        if self.version is not None and (
+            self.kind != "skill" or not isinstance(self.version, str) or not self.version
+        ):
+            raise EventsError(f"invalid event version: {self.version!r}")
 
     def to_json(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -93,13 +108,14 @@ class Event:
             "agent": self.agent,
             "mode": self.mode,
             "source": self.source,
+            "version": self.version,
         }
         payload.update({key: value for key, value in optional.items() if value is not None})
         return payload
 
 
 _REQUIRED_KEYS = {"schemaVersion", "at", "kind", "operation", "id", "scope"}
-_OPTIONAL_KEYS = {"root", "agent", "mode", "source"}
+_OPTIONAL_KEYS = {"root", "agent", "mode", "source", "version"}
 
 
 def _event_from_json(value: object) -> Event:
@@ -123,6 +139,7 @@ def _event_from_json(value: object) -> Event:
         agent=value.get("agent"),
         mode=value.get("mode"),
         source=value.get("source"),
+        version=value.get("version"),
     )
     event.validate()
     return event
@@ -147,6 +164,61 @@ def _resolve_path(path: Path | None) -> Path:
     return events_path() if path is None else path
 
 
+def _try_lock(lock_file) -> bool:
+    if os.name == "nt":
+        import msvcrt
+
+        try:
+            msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            return False
+        return True
+    import fcntl
+
+    try:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
+
+
+def _unlock(lock_file) -> None:
+    if os.name == "nt":
+        import msvcrt
+
+        lock_file.seek(0)
+        msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+
+@contextmanager
+def _append_lock(path: Path) -> Iterator[None]:
+    """Exclusive ``events.lock`` beside the record, retried briefly without blocking."""
+
+    lock_path = path.parent / LOCK_FILE
+    if is_link_like(lock_path):
+        raise EventsError(f"event record lock must not be a symlink: {lock_path}")
+    with lock_path.open("a+b") as lock_file:
+        if os.name == "nt":
+            lock_file.seek(0)
+            if lock_file.read(1) == b"":
+                lock_file.write(b"0")
+                lock_file.flush()
+            lock_file.seek(0)
+        deadline = time.monotonic() + LOCK_TIMEOUT_SECONDS
+        while not _try_lock(lock_file):
+            if time.monotonic() >= deadline:
+                raise EventsError(f"event record is locked by another process: {lock_path}")
+            time.sleep(_LOCK_RETRY_SECONDS)
+        try:
+            yield
+        finally:
+            _unlock(lock_file)
+
+
 def append_event(event: Event, *, path: Path | None = None) -> Event:
     """Append one event (stamped with the current time when ``at`` is 0) as one line."""
 
@@ -162,11 +234,12 @@ def append_event(event: Event, *, path: Path | None = None) -> Event:
     flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        descriptor = os.open(path, flags, 0o644)
-        try:
-            written = os.write(descriptor, line)
-        finally:
-            os.close(descriptor)
+        with _append_lock(path):
+            descriptor = os.open(path, flags, 0o644)
+            try:
+                written = os.write(descriptor, line)
+            finally:
+                os.close(descriptor)
     except OSError as exc:
         raise EventsError(f"could not append to event record: {path}: {exc}") from exc
     if written != len(line):
@@ -208,7 +281,7 @@ def read_events(*, path: Path | None = None) -> tuple[Event, ...]:
 def read_events_lenient(*, path: Path | None = None) -> tuple[tuple[Event, ...], int]:
     """``(events, skipped)``: like ``read_events`` but an unusable line is counted, not raised.
 
-    For aggregation (``skill-tools report``), where one broken line must not
+    For aggregation (``skill-tools projects report``), where one broken line must not
     stop the whole count. An unreadable file still raises ``EventsError``.
     """
 

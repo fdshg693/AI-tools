@@ -8,8 +8,9 @@ without walking the tree. Validation is strict because Step 4 installs from
 these records: unknown keys, unsafe paths, and files missing from the source
 are errors. A source without ``repo-hooks.yaml`` simply has no hooks.
 
-The hook catalog is independent of the skill catalog: only ``hooks``
-subcommands load it, so a broken hook catalog never stops skill commands.
+The hook catalog is independent of the skill catalog: ``hooks``, ``status``,
+``projects report``, and ``feedback add`` load it, and a broken hook catalog
+never stops skill commands.
 """
 
 from __future__ import annotations

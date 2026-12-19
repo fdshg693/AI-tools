@@ -209,12 +209,12 @@ export function printHelp(): void {
 例:
   aim2 --prompt "フランスの首都は？"
   aim2 --cost
-  aim2 --cost --model glm-5.3-flash
-  aim2 -m gpt-4o --prompt "@src/index.ts をレビューして"
+  aim2 --cost --model ds-flash
+  aim2 -m gpt-6.1-terra --prompt "@src/index.ts をレビューして"
   aim2 --session-id project-a --prompt "前回の続きで直して"
   aim2 --parallel --prompt "質問A" "質問B"
   aim2 --parallel --format json --prompt "@a.py 要約" "@b.py 要約"
-  echo "コードをリファクタリングして" | aim2 -m claude-sonnet
+  echo "コードをリファクタリングして" | aim2 -m claude-haiku-5-5
 `);
 }
 

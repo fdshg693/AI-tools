@@ -1,0 +1,25 @@
+# Packaging for the agent-mailbox CLI (work requests between devices, worktrees and repositories).
+#
+# Install once so the `agent-mailbox` command is on PATH:
+#
+#     uv tool install --editable tools/agent-mailbox
+#
+# For tests in the shared workspace venv, run `uv sync && uv run pytest tools/agent-mailbox`
+# from the repo root.
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-mailbox"
+version = "0.1.0"
+description = "Send, receive, claim and answer work requests between AI coding sessions on different devices, worktrees and repositories"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+agent-mailbox = "agent_mailbox.cli:main"
+
+[tool.setuptools]
+packages = ["agent_mailbox"]

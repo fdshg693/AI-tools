@@ -1,4 +1,4 @@
-"""Search and build-index commands."""
+"""`index build` / `index search`."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from ..index.embedding import EMBEDDING_MODEL, missing_api_key_message, resolve_
 from ..index.search import search_index
 from ..models import CatalogError, EmbeddingError, IndexError, SearchResult, SourceError
 from .arguments import (
+    _examples,
     _add_runtime_arguments,
     _configured_source_description,
     _index_matches_configured_source,
@@ -33,17 +34,54 @@ from .arguments import (
 )
 
 
-def _add_search_command(commands) -> None:
-    search = commands.add_parser("search", help="search the CLI-only global index snapshot")
+def _add_index_command(commands) -> None:
+    index = commands.add_parser(
+        "index",
+        help="build and search the CLI-only skill index (lexical + embeddings)",
+        description=(
+            "The CLI's own index (index.path), separate from the skills site's index. "
+            "Building needs OPENROUTER_API_KEY in the environment (or in tools/skill-tools/.env "
+            "of a source checkout). Freshness gate, embedding reuse, and ranking: "
+            "docs/index-and-search.md."
+        ),
+    )
+    sub = index.add_subparsers(dest="index_command", required=True, metavar="<index command>")
+    _add_build_index_command(sub)
+    _add_search_command(sub)
+
+
+def _add_search_command(sub) -> None:
+    search = sub.add_parser(
+        "search",
+        help="search the CLI-only global index snapshot",
+        description=(
+            "Search the saved index only; a GitHub source is not fetched again. A missing "
+            "index, a missing API key, or an index of another source exits non-zero; a "
+            "fingerprint mismatch or an old index only warns. With a local source, results no "
+            "longer in the source's catalog are warned about (`inSourceCatalog: false` in "
+            "--json); run `index build` to refresh."
+        ),
+        epilog=_examples(
+            'skill-tools index search --query "search skills locally with vectors"',
+            'skill-tools index search -q "..." --top 5 --json',
+        ),
+    )
     _add_runtime_arguments(search)
     search.add_argument("--query", "-q", required=True, help="search query")
     search.add_argument("--top", "-k", type=int, default=10, help="number of results to show")
     search.add_argument("--json", action="store_true", help="write results as JSON")
 
 
-def _add_build_index_command(commands) -> None:
-    build_index = commands.add_parser(
-        "build-index", help="rebuild the CLI-only global index from the configured source"
+def _add_build_index_command(sub) -> None:
+    build_index = sub.add_parser(
+        "build",
+        help="rebuild the CLI-only global index from the configured source",
+        description=(
+            "Write the CLI index for the configured source. The rebuild is skipped while the "
+            "index is younger than --max-age-days and the registered skills' text and the "
+            "embedding settings are unchanged."
+        ),
+        epilog=_examples("skill-tools index build", "skill-tools index build --force"),
     )
     _add_runtime_arguments(build_index)
     build_index.add_argument(
@@ -77,18 +115,18 @@ def _read_search_index(config):
 
     index = read_index(config.index.path)
     if not _index_matches_configured_source(index, config):
-        raise IndexError("CLI skill index belongs to another source; run `skill-tools build-index`")
+        raise IndexError("CLI skill index belongs to another source; run `skill-tools index build`")
     age = index_age(index)
     if age is None:
         print(
             "warning: CLI skill index has no known build time; "
-            "consider running `skill-tools build-index`",
+            "consider running `skill-tools index build`",
             file=sys.stderr,
         )
     elif age.days > DEFAULT_MAX_AGE_DAYS:
         print(
             f"warning: CLI skill index is {age.days} days old; "
-            "consider running `skill-tools build-index`",
+            "consider running `skill-tools index build`",
             file=sys.stderr,
         )
     return index
@@ -133,7 +171,7 @@ def _warn_about_unknown_results(
     print(
         f"warning: {len(unknown)} of {len(results)} result(s) are not in the source's current "
         f"catalog (the index is out of sync with the source): {shown}; "
-        "run `skill-tools build-index`",
+        "run `skill-tools index build`",
         file=sys.stderr,
     )
 

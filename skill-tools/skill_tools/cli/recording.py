@@ -4,19 +4,24 @@ The CLI layer (not ``installer``) calls these, so store placements done through
 the installer are never counted as project installs. Every call runs after the
 project/store lock is released, and a failure only prints a warning: the ledger
 and the event record are auxiliary and never change a command's outcome.
+
+The same events are queued for telemetry. That is switched separately
+(``telemetry.enabled``), so it also happens with ``projects.record: false``.
 """
 
 from __future__ import annotations
 
 import sys
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+import time
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ..config import projects_recording_enabled
 from ..install.manifest import MANIFEST_RELATIVE_PATH
-from ..install.scope import InstallScope
+from ..install.scope import InstallScope, is_home_or_ancestor
 from ..projects import Event, record_event, record_scope, source_label
+from ..telemetry import queue_event
 
 _HOOK_INSTALL_VERBS = {"install", "seed", "keep-seed", "register"}
 _HOOK_REMOVE_VERBS = {"remove", "unregister"}
@@ -30,15 +35,35 @@ class SkillChange:
     canonical_id: str
     mode: str | None
     source: Mapping[str, str] | None
+    version: str | None = None
+    """``meta.version`` now in place (the removed one for ``remove``)."""
 
 
 def _enabled() -> bool:
     return projects_recording_enabled()[0]
 
 
+def _is_managed_scope(scope: InstallScope) -> bool:
+    """False for a home-rooted project (the old per-home manifest), which is never recorded."""
+
+    try:
+        return scope.is_global or not is_home_or_ancestor(scope.root)
+    except OSError:
+        return False
+
+
 def _warn(message: str | None) -> None:
     if message is not None:
         print(message, file=sys.stderr)
+
+
+def _record(event: Event) -> None:
+    """Append to the local record and queue for telemetry, each when it is on."""
+
+    event = replace(event, at=time.time())
+    if _enabled():
+        _warn(record_event(event))
+    queue_event(event)
 
 
 def _manifest_exists(scope: InstallScope) -> bool:
@@ -51,7 +76,7 @@ def _manifest_exists(scope: InstallScope) -> bool:
 def touch_scope(scope: InstallScope) -> None:
     """Register the scope / refresh its last-seen time when it has a manifest."""
 
-    if not _enabled() or not _manifest_exists(scope):
+    if not _enabled() or not _is_managed_scope(scope) or not _manifest_exists(scope):
         return
     _warn(record_scope(None if scope.is_global else scope.root))
 
@@ -63,7 +88,7 @@ def _scope_fields(scope: InstallScope) -> tuple[str, Path | None]:
 def record_skill_changes(scope: InstallScope, changes: Iterable[SkillChange]) -> None:
     """One event per skill (canonical ID); a skill placed in several targets counts once."""
 
-    if not _enabled():
+    if not _is_managed_scope(scope):
         return
     kind, root = _scope_fields(scope)
     seen: set[tuple[str, str]] = set()
@@ -72,36 +97,37 @@ def record_skill_changes(scope: InstallScope, changes: Iterable[SkillChange]) ->
         if key in seen:
             continue
         seen.add(key)
-        _warn(
-            record_event(
-                Event(
-                    kind="skill",
-                    operation=change.operation,
-                    id=change.canonical_id,
-                    scope=kind,
-                    root=root,
-                    mode=change.mode,
-                    source=source_label(change.source),
-                )
+        _record(
+            Event(
+                kind="skill",
+                operation=change.operation,
+                id=change.canonical_id,
+                scope=kind,
+                root=root,
+                mode=change.mode,
+                source=source_label(change.source),
+                version=change.version,
             )
         )
 
 
-def record_store_updates(canonical_ids: Sequence[str], source: Mapping[str, str] | None) -> None:
-    """``store update``: one ``store``-scope event per refreshed entry whose files changed."""
+def record_store_updates(
+    versions: Mapping[str, str | None], source: Mapping[str, str] | None
+) -> None:
+    """``store update``: one ``store``-scope event per refreshed entry whose files changed.
 
-    if not _enabled():
-        return
-    for canonical_id in dict.fromkeys(canonical_ids):
-        _warn(
-            record_event(
-                Event(
-                    kind="skill",
-                    operation="update",
-                    id=canonical_id,
-                    scope="store",
-                    source=source_label(source),
-                )
+    ``versions`` maps each canonical ID to its new version.
+    """
+
+    for canonical_id, version in versions.items():
+        _record(
+            Event(
+                kind="skill",
+                operation="update",
+                id=canonical_id,
+                scope="store",
+                source=source_label(source),
+                version=version,
             )
         )
 
@@ -139,20 +165,18 @@ def record_hook_changes(
 ) -> None:
     """One event per (hook id, agent) that was installed, updated, or removed."""
 
-    if not _enabled():
+    if not _is_managed_scope(scope):
         return
     kind, root = _scope_fields(scope)
     for (hook_id, agent), operation in hook_operations(actions).items():
-        _warn(
-            record_event(
-                Event(
-                    kind="hook",
-                    operation=operation,
-                    id=hook_id,
-                    scope=kind,
-                    root=root,
-                    agent=agent,
-                    source=source_label(sources.get((hook_id, agent))),
-                )
+        _record(
+            Event(
+                kind="hook",
+                operation=operation,
+                id=hook_id,
+                scope=kind,
+                root=root,
+                agent=agent,
+                source=source_label(sources.get((hook_id, agent))),
             )
         )

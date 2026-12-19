@@ -8,9 +8,9 @@
 
 `skill-tools` は、`ai-tools.yaml` に登録された Agent Skill の一覧・配置・検索を一つの CLI にまとめたツールです。`maintenance/plugin/` のような未登録領域は対象にしません。目的別の組み合わせは `repo-workflows.yaml` の read-only catalog で確認できます。スキルの取得元（ローカル clone または GitHub）と CLI 専用インデックスの場所は、実行時の CWD から推測せず、設定ファイルで明示します。
 
-source の SSOT yaml（`ai-tools.yaml`・`repo-tools.yaml`・`repo-workflows.yaml`・`repo-hooks.yaml`）は `registry/<name>` を先に探し、無ければ source ルートの `<name>` を読みます。yaml 内のパスはどちらでもリポジトリルート相対です。
+source の SSOT yaml（`ai-tools.yaml`・`repo-tools.yaml`・`repo-workflows.yaml`・`repo-hooks.yaml`・`device-setup.yaml`）は `registry/<name>` を先に探し、無ければ source ルートの `<name>` を読みます。yaml 内のパスはどちらでもリポジトリルート相対です。
 
-同じ source（設定中の `source`）の `repo-tools.yaml` に登録された `tools/` 配下の first-class CLI ツールも、`list-tools` で列挙し `install-tools` でインストールコマンドを実行できます。`release` の値はここでは参照しません（タグ+GitHub Release の対象判定は別の関心事で、全エントリが列挙・インストール対象です）。
+同じ source（設定中の `source`）の `repo-tools.yaml` に登録された `tools/` 配下の first-class CLI ツールも、`tools list` で列挙し `tools install` でインストールコマンドを実行できます。`release` の値はここでは参照しません（タグ+GitHub Release の対象判定は別の関心事で、全エントリが列挙・インストール対象です）。
 
 同じ source の `repo-hooks.yaml` が指すフックカタログ（agent-tooling が生成する `catalog.json`）から、Claude Code / Codex / Cursor / Antigravity / GitHub Copilot / Kilo 向けのエージェントフックを `hooks list` で一覧し、`hooks install` でプロジェクト（既定は CWD、`--project-dir` で変更）またはユーザー全体（`--global`）へファイル配置と登録ファイル（`.claude/settings.json` / `.codex/hooks.json` 等）へのエントリ追加まで行えます。`hooks installed` / `hooks update` / `hooks remove` はスキルと同じ manifest で管理します。
 
@@ -28,7 +28,7 @@ clone なしで GitHub `main` から導入・更新する場合:
 uv tool install --force "git+https://github.com/fdshg693/AI-tools.git#subdirectory=skill-tools"
 ```
 
-`uv tool install` 済みの CLI は `skill-tools self-update` で最新の GitHub 版へ更新できます（[`self-update`](docs/commands.md#self-update) 参照）。
+`uv tool install` 済みの CLI は `skill-tools self-update` で最新の GitHub 版へ更新できます（[`skill-tools self-update --help`](docs/cli-reference.md#skill-tools-self-update) 参照）。版ごとに何が変わったかは [CHANGELOG.md](CHANGELOG.md) にあります。
 
 インストール後、グローバル設定ファイルを作成します。設定ファイルには埋め込み既定値が明記されるため、以後はこのファイルだけを編集すれば全プロジェクトの既定動作を変更できます。
 
@@ -37,6 +37,10 @@ skill-tools config init
 ```
 
 `OPENROUTER_API_KEY` はプロセスの環境変数で渡すか、ソース checkout から実行する場合だけ `tools/skill-tools/.env` に設定します。設定ファイルへ API key を書かないでください。プロセス環境変数が常に優先され、`site/skills-site/.env` や CWD の `.env` は読みません。
+
+## 利用記録の送信
+
+スキル・フックの導入の記録と `feedback add` の本文を、開発者の収集 API へ**既定で送ります**（プロジェクトのパスやファイルの中身は送りません）。止めるには、グローバル設定に `telemetry: {enabled: false}` を書くか、環境変数 `SKILL_TOOLS_TELEMETRY_DISABLE=1` を設定します。送る内容は [docs/telemetry.md](docs/telemetry.md)。
 
 ## 最小の設定
 
@@ -53,54 +57,49 @@ index:
 
 設定例は [skill-tools.yaml.example](skill-tools.yaml.example) を参照してください。
 
-## よく使うコマンド
+## コマンド
 
-サブコマンドは `skill-tools --help` で「skills」「hooks」「tools」「search」「status & config」のまとまりで表示されます。全例とコマンドごとの詳細な挙動は [docs/commands.md](docs/commands.md)。
+コマンドは `skill-tools <グループ> <動詞>` の形です（例外はグループをまたぐ `status`・`doctor`・`lock`・`self-update` だけ）。コマンドごとの挙動と例は `skill-tools <グループ> [<動詞>] --help` が正本で、全コマンド分を 1 枚にしたものが [docs/cli-reference.md](docs/cli-reference.md)（生成物）です。
+
+| グループ      | 動詞                                                          | 対象                                                   |
+| ------------- | ------------------------------------------------------------- | ------------------------------------------------------ |
+| `skills`      | `list` `install` `installed` `update` `sync` `remove` `adopt` | `ai-tools.yaml` に登録されたスキル                     |
+| `hooks`       | `list` `install` `installed` `update` `sync` `remove`         | `repo-hooks.yaml` のエージェントフック                 |
+| `lock`        | （単独）                                                      | `skill-tools.lock` の書き出し                          |
+| `store`       | `list` `update` `gc`                                          | `--mode link` の共有ストア                             |
+| `tools`       | `list` `install`                                              | `repo-tools.yaml` のツール                             |
+| `workflows`   | `list` `show`                                                 | `repo-workflows.yaml` のワークフロー                   |
+| `index`       | `build` `search`                                              | CLI 専用のスキル検索インデックス                       |
+| `status`      | （単独）                                                      | 管理下のスキル・フックが最新か                         |
+| `doctor`      | （単独）                                                      | この端末に足りない設定                                 |
+| `projects`    | `list` `scan` `prune` `forget` `report`                       | 管理しているプロジェクトの台帳とインストール数の集計   |
+| `config`      | `show` `explain` `init`                                       | 解決済みの設定                                         |
+| `self-update` | （単独）                                                      | skill-tools 自身の更新                                 |
+| `feedback`    | `add` `list` `resolve`                                        | スキル・ツール・ワークフロー・フックへのフィードバック |
 
 ```powershell
-skill-tools config show
-skill-tools config explain alpha
-skill-tools list-skills
-skill-tools install-skills alpha
-skill-tools install-skills self
-skill-tools installed-skills
-skill-tools update-skills --dry-run
-skill-tools remove-skills alpha --dry-run
-skill-tools sync-skills --dry-run
-skill-tools installed-skills --unmanaged
-skill-tools adopt --all --dry-run
-skill-tools sync-skills --update
-skill-tools lock
-skill-tools sync-skills --locked
-skill-tools install-skills --global alpha
-skill-tools install-skills --mode link alpha
-skill-tools hooks list
-skill-tools hooks install --agent claude nested_agents_md
-skill-tools list-tools
-skill-tools install-tools aim tav
-skill-tools build-index
-skill-tools search --query "ローカルでベクトル検索したい"
-skill-tools --fb alpha --fb-text "検索結果の並びが期待と違った"
+skill-tools skills install alpha
+skill-tools skills sync --dry-run
 skill-tools status
-skill-tools update-skills --all-projects --dry-run
-skill-tools projects list
-skill-tools report
-skill-tools self-update
+skill-tools skills sync --help
 ```
 
 通常利用では `--source` を毎回付けず、`skill-tools.yaml` に source を書いてください。`--source` / `--repo` / `--github-*` / `--index-path` は CI と移行用の override です。
 
 ## ドキュメント
 
+- [CHANGELOG.md](CHANGELOG.md) — 版ごとの利用者向けの変更（0.8.4 以降）
 - [docs/configuration.md](docs/configuration.md) — 設定の層・source・index・targets・`--global` の配置先・`install_skills`・fb・`repo-tools.yaml` の `description` locator
-- [docs/commands.md](docs/commands.md) — コマンドごとの詳細な挙動（スキル・ストア・workflow・ツール・検索・状態（`status`）・設定・`projects`・`--fb`）
+- [docs/cli-reference.md](docs/cli-reference.md) — 全コマンドの `--help` を 1 枚にした生成物（手編集しない。正本は `--help`）
 - [docs/hooks.md](docs/hooks.md) — フックの配置先・登録ファイル・runner と `hooks` サブコマンド
 - [docs/link-mode-and-store.md](docs/link-mode-and-store.md) — `--mode link` とストア
 - [docs/bundle-policy.md](docs/bundle-policy.md) — バンドルコピーの除外/包含ポリシー
 - [docs/index-and-search.md](docs/index-and-search.md) — インデックスの鮮度ゲート・埋め込みの再利用・検索
 - [docs/safety.md](docs/safety.md) — transaction・journal・manifest schema・終了コード・Run logs
-- [docs/lockfile.md](docs/lockfile.md) — コミットできる lockfile `skill-tools.lock`・`sync-skills --locked`・`installed-skills --check-lock`
-- [docs/projects.md](docs/projects.md) — プロジェクト台帳（どのプロジェクトに入れたか）・操作の記録・`projects` サブコマンド・インストール数の集計（`report`）
+- [docs/lockfile.md](docs/lockfile.md) — コミットできる lockfile `skill-tools.lock`・`skills sync --locked`・`skills installed --check-lock`
+- [docs/projects.md](docs/projects.md) — プロジェクト台帳（どのプロジェクトに入れたか）・操作の記録・`projects` サブコマンド・インストール数の集計（`projects report`）
+- [docs/doctor.md](docs/doctor.md) — この端末に足りない設定のチェック（`doctor`）と、導入時の警告
+- [docs/telemetry.md](docs/telemetry.md) — 利用記録の送信（送るもの・送らないもの・止め方・手元の記録）
 
 ## Development
 

@@ -12,16 +12,20 @@ from ..config import (
     FB_DIR_ENV,
     LAYER_LABELS,
     create_source,
+    doctor_settings,
     initialize_user_config,
     projects_recording_enabled,
     source_identity,
+    telemetry_settings,
 )
 from ..index.build import read_index
 from ..install.scope import InstallScope
 from ..locations import package_dir, pyproject_path, readme_path
-from ..install.installer import load_project_manifest
+from ..install.state import load_project_manifest
 from ..models import ConfigError, IndexError, InstallError
+from ..telemetry import clean_user, outbox_dir, pending_count
 from .arguments import (
+    _examples,
     _add_runtime_arguments,
     _add_scope_arguments,
     _configured_source_description,
@@ -34,16 +38,48 @@ CONFIG_FILE_NAME = "skill-tools.yaml"
 
 
 def _add_config_command(commands) -> None:
-    config_command = commands.add_parser("config", help="inspect the resolved configuration")
-    config_commands = config_command.add_subparsers(dest="config_command", required=True)
+    config_command = commands.add_parser(
+        "config",
+        help="inspect the resolved configuration",
+        description=(
+            "The configuration is the global config file plus the project's skill-tools.yaml "
+            "(or one file given by --config). Layers and keys: docs/configuration.md."
+        ),
+    )
+    config_commands = config_command.add_subparsers(
+        dest="config_command", required=True, metavar="<config command>"
+    )
     show = config_commands.add_parser(
-        "show", help="show the selected config, source, and index path"
+        "show",
+        help="show the selected config, source, and index path",
+        description=(
+            "Print the config files used (global, the current directory's, the project's "
+            "with found/missing), the source, the index path, the feedback path, the "
+            "resolved self_skill, and whether telemetry is on (and why). source.* is where the skill catalog comes from, not where "
+            "this CLI is; the CLI's own files are package.pyproject / package.readme (or "
+            "package.dir for an install without pyproject.toml). source.fingerprint is shown "
+            "only when an index of the same source exists. API keys are never printed."
+        ),
+        epilog=_examples(
+            "skill-tools config show",
+            "skill-tools config show --global",
+            "skill-tools config show --config <repo>/tools/skill-tools/skill-tools.yaml.example",
+        ),
     )
     _add_runtime_arguments(show)
     _add_scope_arguments(show, global_option=True)
     explain = config_commands.add_parser(
         "explain",
         help="show where skills install and which config key of which layer decides it",
+        description=(
+            "For each skill and target, print the destination and the key and layer (built-in "
+            "default, global config, project skill-tools.yaml, or --config) that decided it, "
+            "plus `managed at ...` for entries already in the manifest. Changes nothing. "
+            "Resolution order: docs/configuration.md."
+        ),
+        epilog=_examples(
+            "skill-tools config explain alpha", "skill-tools config explain --target agents"
+        ),
     )
     _add_runtime_arguments(explain)
     _add_scope_arguments(explain, global_option=True)
@@ -64,7 +100,9 @@ def _add_config_command(commands) -> None:
         ),
     )
     init = config_commands.add_parser(
-        "init", help="create the global config file with explicit default values"
+        "init",
+        help="create the global config file with explicit default values",
+        epilog=_examples("skill-tools config init"),
     )
     init.add_argument("--force", action="store_true", help="replace an existing global config")
 
@@ -116,6 +154,14 @@ def _command_config_show(args: argparse.Namespace, cwd: Path, scope: InstallScop
     print(f"store.path: {config.store.path}")
     recording, reason = projects_recording_enabled()
     print(f"projects.record: {'true' if recording else 'false'} ({reason})")
+    telemetry = telemetry_settings()
+    print(f"telemetry.enabled: {'true' if telemetry.enabled else 'false'} ({telemetry.reason})")
+    print(f"telemetry.user: {clean_user(telemetry.user) or '(not set)'}")
+    print(f"telemetry.endpoint: {telemetry.endpoint}")
+    print(f"telemetry.outbox: {pending_count()} waiting in {outbox_dir()}")
+    doctor = doctor_settings()
+    print(f"doctor.profile: {doctor.profile or '(not set)'}")
+    print(f"doctor.skip: {', '.join(doctor.skip) or '(none)'}")
     # Never recompute the fingerprint here: for a local source it hashes every
     # visible file. Only echo the value an index matching this source stored.
     fingerprint = None
@@ -193,7 +239,7 @@ def _explain_managed(scope: InstallScope) -> list[dict]:
 
 
 def _command_config_explain(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> int:
-    from .skills import _select_bundles
+    from .skills_install import _select_bundles
 
     config = _load_runtime_config(args, cwd, scope=scope)
     if args.target is not None:
@@ -254,7 +300,7 @@ def _command_config_explain(args: argparse.Namespace, cwd: Path, scope: InstallS
                 else:
                     print(
                         f"    managed at {prefix}{recorded} (recorded install path; "
-                        "update-skills keeps it, a new install uses the path above)"
+                        "skills update keeps it, a new install uses the path above)"
                     )
         for key in ignored:
             print(f"  ignored with --global: {key} (per-skill keys are project-only)")

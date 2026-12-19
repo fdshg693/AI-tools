@@ -1,4 +1,4 @@
-"""`installed-skills --unmanaged`: skills in the destinations the manifest does not record."""
+"""`skills installed --unmanaged`: skills in the destinations the manifest does not record."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from skill_tools.cli import main
-from skill_tools.install.installer import manifest_path
+from skill_tools.install.state import manifest_path
 from skill_tools.install.policy import BundlePolicy
 from skill_tools.install.unmanaged import (
     IDENTICAL,
@@ -46,7 +46,7 @@ def _copy_alpha(source: Path, destination: Path) -> Path:
 def _unmanaged(config: Path | None, cwd: Path, *argv: str, capsys) -> tuple[int, dict]:
     capsys.readouterr()
     selected = [] if config is None else ["--config", str(config)]
-    code = main(["installed-skills", "--unmanaged", "--json", *selected, *argv], cwd=cwd)
+    code = main(["skills", "installed", "--unmanaged", "--json", *selected, *argv], cwd=cwd)
     return code, json.loads(capsys.readouterr().out)
 
 
@@ -109,7 +109,7 @@ def test_unknown_and_invalid_skill_md_do_not_stop_the_listing(env, capsys) -> No
 
 def test_managed_skills_are_not_listed(env, capsys) -> None:
     source, project, config = env
-    assert main(["install-skills", "beta", "--config", str(config)], cwd=project) == 0
+    assert main(["skills", "install", "beta", "--config", str(config)], cwd=project) == 0
     _copy_alpha(source, project / ".claude" / "skills")
 
     _, payload = _unmanaged(config, project, capsys=capsys)
@@ -144,7 +144,7 @@ def test_offline_does_not_read_the_source(env, tmp_path, write_config, capsys) -
 
 def test_link_into_the_store_missing_from_the_manifest(env, capsys) -> None:
     source, project, config = env
-    args = ["install-skills", "alpha", "--mode", "link", "--config", str(config)]
+    args = ["skills", "install", "alpha", "--mode", "link", "--config", str(config)]
     assert main(args, cwd=project) == 0
     manifest_path(project).unlink()
 
@@ -159,7 +159,7 @@ def test_text_output(env, capsys) -> None:
     _copy_alpha(source, project / ".claude" / "skills")
     capsys.readouterr()
 
-    assert main(["installed-skills", "--unmanaged", "--config", str(config)], cwd=project) == 0
+    assert main(["skills", "installed", "--unmanaged", "--config", str(config)], cwd=project) == 0
     out, err = capsys.readouterr()
     assert out.splitlines()[0] == "install_path\tname\tstatus\tcanonical_id\tdetail"
     assert f".claude/skills/alpha\talpha\tidentical\t{ALPHA_ID}\t" in out
@@ -168,12 +168,12 @@ def test_text_output(env, capsys) -> None:
 
 def test_options_need_unmanaged_and_plain_listing_is_unchanged(env, capsys) -> None:
     source, project, config = env
-    assert main(["installed-skills", "--offline"], cwd=project) == 2
-    assert main(["installed-skills", "--config", str(config)], cwd=project) == 2
-    assert main(["installed-skills", "--all-projects"], cwd=project) == 2
-    assert main(["installed-skills", "--unmanaged", "--check-lock"], cwd=project) == 2
+    assert main(["skills", "installed", "--offline"], cwd=project) == 2
+    assert main(["skills", "installed", "--config", str(config)], cwd=project) == 2
+    assert main(["skills", "installed", "--all-projects"], cwd=project) == 2
+    assert main(["skills", "installed", "--unmanaged", "--check-lock"], cwd=project) == 2
     capsys.readouterr()
-    assert main(["installed-skills"], cwd=project) == 0
+    assert main(["skills", "installed"], cwd=project) == 0
     assert capsys.readouterr().out == "(no managed skills)\n"
 
 
@@ -182,7 +182,7 @@ def test_global_scope(env, isolated_home, capsys) -> None:
     _copy_alpha(source, isolated_home["home"] / ".claude" / "skills")
 
     capsys.readouterr()
-    args = ["installed-skills", "--unmanaged", "--global", "--config", str(config)]
+    args = ["skills", "installed", "--unmanaged", "--global", "--config", str(config)]
     assert main(args, cwd=project) == 0
     out = capsys.readouterr().out
     assert f"~/.claude/skills/alpha\talpha\tidentical\t{ALPHA_ID}" in out
@@ -191,7 +191,7 @@ def test_global_scope(env, isolated_home, capsys) -> None:
 def test_all_projects_walks_the_ledger(env, tmp_path, capsys) -> None:
     source, project, config = env
     shutil.copyfile(config, project / "skill-tools.yaml")
-    assert main(["install-skills", "beta"], cwd=project) == 0
+    assert main(["skills", "install", "beta"], cwd=project) == 0
     _copy_alpha(source, project / ".claude" / "skills")
 
     code, payload = _unmanaged(None, tmp_path, "--all-projects", capsys=capsys)
@@ -203,7 +203,7 @@ def test_all_projects_walks_the_ledger(env, tmp_path, capsys) -> None:
     assert _skills(payload, scope)[".claude/skills/alpha"]["status"] == IDENTICAL
     assert (
         main(
-            ["installed-skills", "--unmanaged", "--all-projects", "--config", str(config)],
+            ["skills", "installed", "--unmanaged", "--all-projects", "--config", str(config)],
             cwd=project,
         )
         == 2

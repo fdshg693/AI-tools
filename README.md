@@ -43,6 +43,7 @@
 
 ## カテゴリに入れていないツール
 
+- [agent-mailbox](agent-mailbox/README.md) — 別の端末・worktree・リポジトリのセッションと、作業依頼と返信をやり取りする
 - [azspeech](azspeech/README.md) — Azure AI Speech の音声合成（将来は音声認識も）
 - [interactive-cli-wrapper](interactive-cli-wrapper/README.md) — `repo-tools.yaml` のキーは `icw`
 - [linear-cli](linear-cli/README.md)
@@ -56,4 +57,4 @@
 ## 他の置き場所
 
 - カタログ生成・スキル meta・pre-commit などリポジトリ保守用のスクリプトは [maintenance/scripts](../maintenance/scripts/AGENTS.md) にある（tools/ ではない）。
-- AI コーディングツールの CLI ラッパー（`wrapper` など）と、sandbox・schedule のようなエージェントの自動実行は、カスタマイズして使うワークフローとして [workflow/](../workflow/README.md) サブモジュールに置く。
+- AI コーディングツールの CLI ラッパー（`agentflow` など）と、sandbox・schedule のようなエージェントの自動実行は、カスタマイズして使うワークフローとして [workflow/](../workflow/README.md) サブモジュールに置く。

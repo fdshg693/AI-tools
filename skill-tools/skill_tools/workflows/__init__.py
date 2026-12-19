@@ -95,6 +95,19 @@ def _csv_metadata(meta: Mapping[str, Any], key: str, canonical_id: str) -> tuple
     )
 
 
+def skill_requirements(
+    source: CatalogSource, canonical_id: str, tools: Sequence[RepoTool]
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """``(registered tool keys, variable names)`` a skill declares in its ``meta``."""
+
+    meta = _metadata(source, canonical_id)
+    identity = {tool.key: tool.key for tool in tools}
+    identity.update({tool.path.as_posix(): tool.key for tool in tools})
+    required = _csv_metadata(meta, "requires_repo_tools", canonical_id)
+    keys = dict.fromkeys(identity[item] for item in required if item in identity)
+    return tuple(keys), _csv_metadata(meta, "requires_env", canonical_id)
+
+
 def _parse_steps(raw_steps: Any, workflow_id: str, skill_ids: set[str], tool_keys: set[str]):
     if not isinstance(raw_steps, list) or not raw_steps:
         raise CatalogError(f"workflow {workflow_id}: steps must be a non-empty list")

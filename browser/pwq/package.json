@@ -1,6 +1,6 @@
 {
   "name": "pwq",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Context-saving wrapper around playwright-cli: keeps snapshots and large results in a local store and prints a deterministic digest",
   "type": "module",
   "private": true,

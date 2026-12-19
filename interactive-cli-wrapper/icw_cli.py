@@ -37,7 +37,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from icw_core import ipc, registry
-from icw_core.session import DEFAULT_DIMENSIONS
+from icw_core.screen import DEFAULT_DIMENSIONS
 
 # Parent dir of icw_core/ -- prepended to the spawned daemon's PYTHONPATH so
 # `python -m icw_core.daemon` resolves even without an editable install of

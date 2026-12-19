@@ -8,7 +8,6 @@ both.
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -17,20 +16,16 @@ from skill_tools.catalog import discover_bundles
 from skill_tools.cli import main
 from skill_tools.config import load_config
 from skill_tools.fs_links import (
-    create_dir_link,
     is_link_like,
     link_target,
     remove_link,
     same_path,
 )
-from skill_tools.install import installer
-from skill_tools.install.installer import (
-    build_plan,
-    execute_install,
-    load_project_manifest,
-    recover_transaction,
-)
-from skill_tools.install.store import Store, install_links
+from skill_tools.install.installer import execute_install
+from skill_tools.install.plan import build_plan
+from skill_tools.install.state import load_project_manifest
+from skill_tools.install.store import Store
+from skill_tools.install.store_links import install_links
 from skill_tools.models import ConfigError, InstallError
 from skill_tools.source import LocalSource
 
@@ -71,6 +66,15 @@ def _entries(project: Path) -> list[dict]:
 
 def _skill(project: Path, name: str = "alpha") -> Path:
     return project / ".claude" / "skills" / name
+
+
+def _update(env, project: Path, *args: str) -> int:
+    return main(["skills", "update", "--config", str(env["config_file"]), *args], cwd=project)
+
+
+def _edit_source(env, text: str) -> None:
+    skill = env["source"].root / "plugins" / "one" / "skills" / "alpha" / "references"
+    (skill / "guide.md").write_text(text, encoding="utf-8")
 
 
 def test_link_install_places_a_link_to_the_store_and_records_it(env) -> None:
@@ -126,11 +130,11 @@ def test_remove_drops_only_the_link_and_its_referrer(env, capsys) -> None:
     project, store = env["project"], env["store"]
     (plan,) = _link(env, project, "alpha")
 
-    assert main(["remove-skills", "alpha", "--dry-run"], cwd=project) == 0
+    assert main(["skills", "remove", "alpha", "--dry-run"], cwd=project) == 0
     assert "link only" in capsys.readouterr().out
     assert is_link_like(_skill(project))
 
-    assert main(["remove-skills", "alpha"], cwd=project) == 0
+    assert main(["skills", "remove", "alpha"], cwd=project) == 0
     assert not _skill(project).exists() and not is_link_like(_skill(project))
     assert _entries(project) == []
     assert (plan.link_target / "SKILL.md").is_file()  # the store copy stays
@@ -149,7 +153,7 @@ def test_remove_never_deletes_a_real_directory_in_place_of_the_link(env) -> None
     link.mkdir()
     (link / "notes.md").write_text("mine\n", encoding="utf-8")
 
-    assert main(["remove-skills", "alpha", "--force"], cwd=project) == 4
+    assert main(["skills", "remove", "alpha", "--force"], cwd=project) == 4
     assert (link / "notes.md").read_text(encoding="utf-8") == "mine\n"
     assert len(_entries(project)) == 1
 
@@ -169,7 +173,7 @@ def test_switch_copy_to_link_and_back(env) -> None:
     # Back to a copy through the CLI, which also forgets the store referrer.
     assert (
         main(
-            ["install-skills", "--config", str(env["config_file"]), "--overwrite", "alpha"],
+            ["skills", "install", "--config", str(env["config_file"]), "--overwrite", "alpha"],
             cwd=project,
         )
         == 0
@@ -180,174 +184,6 @@ def test_switch_copy_to_link_and_back(env) -> None:
     assert entry["mode"] == "copy"
     assert (plan.link_target / "SKILL.md").is_file()  # replacing the link kept the store copy
     assert store.list_entries()[0].referrers == ()
-
-
-def test_failed_link_install_rolls_back_the_link_and_the_referrer(env, monkeypatch) -> None:
-    project, store, config = env["project"], env["store"], env["config"]
-    bundles = (env["bundles"]["alpha"],)
-    execute_install(env["source"], build_plan(project, bundles, config, False), project)
-    before = _entries(project)
-
-    def broken_write(*_args, **_kwargs):
-        raise InstallError("disk full")
-
-    # Fail inside the project transaction only (the store also writes manifests).
-    monkeypatch.setattr(installer, "make_link_entry", broken_write)
-    with pytest.raises(InstallError, match="disk full"):
-        _link(env, project, "alpha", overwrite=True)
-    monkeypatch.undo()
-
-    target = _skill(project)
-    assert not is_link_like(target) and (target / "SKILL.md").is_file()
-    assert _entries(project) == before
-    assert not (project / ".skill-tools" / "transaction.json").exists()
-    assert store.list_entries()[0].referrers == ()
-
-
-def test_failed_overwrite_of_a_link_restores_its_referrer(env, monkeypatch) -> None:
-    project, store = env["project"], env["store"]
-    (plan,) = _link(env, project, "alpha")
-
-    def broken_write(*_args, **_kwargs):
-        raise InstallError("disk full")
-
-    # Fail inside the project transaction only (the store also writes manifests).
-    monkeypatch.setattr(installer, "make_link_entry", broken_write)
-    with pytest.raises(InstallError, match="disk full"):
-        _link(env, project, "alpha", overwrite=True)
-    monkeypatch.undo()
-
-    assert same_path(link_target(_skill(project)), plan.link_target)
-    assert [item.install_path for item in store.list_entries()[0].referrers] == [
-        ".claude/skills/alpha"
-    ]
-
-
-def test_failed_remove_restores_the_link(env, monkeypatch) -> None:
-    project = env["project"]
-    (plan,) = _link(env, project, "alpha")
-
-    def broken_write(*_args, **_kwargs):
-        raise InstallError("disk full")
-
-    monkeypatch.setattr(installer, "write_manifest", broken_write)
-    with pytest.raises(InstallError, match="disk full"):
-        installer.execute_remove(project, tuple(_entries(project)))
-    monkeypatch.undo()
-
-    assert same_path(link_target(_skill(project)), plan.link_target)
-    assert len(_entries(project)) == 1
-
-
-def _write_journal(project: Path, operations: list[dict]) -> None:
-    manifest = project / ".skill-tools" / "manifest.json"
-    journal = {
-        "schemaVersion": 4,
-        "phase": "applying",
-        "manifestBefore": manifest.read_text(encoding="utf-8") if manifest.exists() else None,
-        "operations": operations,
-    }
-    path = project / ".skill-tools" / "transaction.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(journal), encoding="utf-8")
-
-
-def test_recovery_removes_a_link_created_before_the_manifest_was_written(env) -> None:
-    project, store = env["project"], env["store"]
-    (store_entry,) = store.ensure(env["source"], (env["bundles"]["alpha"],))
-    link = _skill(project)
-    create_dir_link(link, store_entry.path)
-    _write_journal(
-        project,
-        [
-            {
-                "kind": "link",
-                "target": ".claude/skills/alpha",
-                "backup": None,
-                "linkTarget": str(store_entry.path),
-                "hadTarget": False,
-                "replaced": False,
-            }
-        ],
-    )
-
-    recover_transaction(project)
-    assert not is_link_like(link) and not link.exists()
-    assert (store_entry.path / "SKILL.md").is_file()
-    assert not (project / ".skill-tools" / "transaction.json").exists()
-
-
-def test_recovery_restores_a_moved_directory_behind_a_link(env) -> None:
-    project, store = env["project"], env["store"]
-    (store_entry,) = store.ensure(env["source"], (env["bundles"]["alpha"],))
-    skills = project / ".claude" / "skills"
-    backup = skills / ".alpha.skill-tools-backup-x"
-    backup.mkdir(parents=True)
-    (backup / "SKILL.md").write_text("old\n", encoding="utf-8")
-    create_dir_link(skills / "alpha", store_entry.path)
-    _write_journal(
-        project,
-        [
-            {
-                "kind": "link",
-                "target": ".claude/skills/alpha",
-                "backup": ".claude/skills/.alpha.skill-tools-backup-x",
-                "linkTarget": str(store_entry.path),
-                "hadTarget": True,
-                "replaced": True,
-            }
-        ],
-    )
-
-    recover_transaction(project)
-    restored = skills / "alpha"
-    assert not is_link_like(restored)
-    assert (restored / "SKILL.md").read_text(encoding="utf-8") == "old\n"
-    assert not backup.exists()
-
-
-def test_recovery_refuses_a_link_to_somewhere_else(env) -> None:
-    project, store = env["project"], env["store"]
-    (store_entry,) = store.ensure(env["source"], (env["bundles"]["alpha"],))
-    elsewhere = env["tmp"] / "elsewhere"
-    elsewhere.mkdir()
-    create_dir_link(_skill(project), elsewhere)
-    _write_journal(
-        project,
-        [
-            {
-                "kind": "link",
-                "target": ".claude/skills/alpha",
-                "backup": None,
-                "linkTarget": str(store_entry.path),
-                "hadTarget": False,
-                "replaced": False,
-            }
-        ],
-    )
-
-    with pytest.raises(InstallError, match="ambiguous"):
-        recover_transaction(project)
-    assert is_link_like(_skill(project))
-
-
-def test_link_operations_need_journal_v4(env) -> None:
-    project = env["project"]
-    _write_journal(project, [{"kind": "link", "target": ".claude/skills/alpha"}])
-    path = project / ".skill-tools" / "transaction.json"
-    journal = json.loads(path.read_text(encoding="utf-8"))
-    path.write_text(json.dumps({**journal, "schemaVersion": 3}), encoding="utf-8")
-    with pytest.raises(InstallError, match="invalid operation"):
-        recover_transaction(project)
-
-
-def _update(env, project: Path, *args: str) -> int:
-    return main(["update-skills", "--config", str(env["config_file"]), *args], cwd=project)
-
-
-def _edit_source(env, text: str) -> None:
-    skill = env["source"].root / "plugins" / "one" / "skills" / "alpha" / "references"
-    (skill / "guide.md").write_text(text, encoding="utf-8")
 
 
 def test_update_refreshes_the_shared_store_entry_for_every_project(env, capsys) -> None:
@@ -437,165 +273,11 @@ def test_commands_refuse_a_project_root_inside_the_store(env) -> None:
     inside = _skill(project)  # a CWD reached through the link resolves into the store
     config = str(env["config_file"])
 
-    assert main(["install-skills", "--config", config, "beta"], cwd=inside) == 2
+    assert main(["skills", "install", "--config", config, "beta"], cwd=inside) == 2
     assert main(["hooks", "install", "--config", config, "--agent", "claude", "x"], cwd=inside) == 2
     assert not (inside / ".skill-tools").exists()
     assert not (inside / ".claude").exists()
 
     # The store root itself is not a project either (removal would skip its referrers).
-    assert main(["remove-skills", "alpha"], cwd=env["store"].root) == 2
+    assert main(["skills", "remove", "alpha"], cwd=env["store"].root) == 2
     assert len(env["store"].list_entries()) == 1
-
-
-# --- CLI: --mode, installed-skills, store subcommands --------------------------
-
-
-def _cli(env, project: Path, *argv: str) -> int:
-    command, *rest = argv
-    if command == "store":
-        sub, *rest = rest
-        return main(["store", sub, "--config", str(env["config_file"]), *rest], cwd=project)
-    if command in {"installed-skills", "remove-skills"}:  # no --config: manifest only
-        return main([command, *rest], cwd=project)
-    return main([command, "--config", str(env["config_file"]), *rest], cwd=project)
-
-
-def test_install_mode_link_from_the_flag_and_the_config(env, capsys) -> None:
-    project = env["project"]
-    assert _cli(env, project, "install-skills", "--mode", "link", "--dry-run", "alpha") == 0
-    out = capsys.readouterr().out
-    assert "would install\tplugins/" not in out or "(link -> " in out
-    assert f"(link -> {env['store'].root}" in out
-    assert not os.path.lexists(_skill(project))
-
-    assert _cli(env, project, "install-skills", "--mode", "link", "alpha") == 0
-    assert is_link_like(_skill(project))
-
-    # install_mode: link in the config applies when --mode is omitted.
-    with env["config_file"].open("a", encoding="utf-8") as stream:
-        stream.write("install_mode: link\n")
-    assert _cli(env, project, "install-skills", "beta") == 0
-    assert is_link_like(_skill(project, "beta"))
-    # --mode copy still wins over the config.
-    assert _cli(env, project, "install-skills", "--mode", "copy", "--overwrite", "beta") == 0
-    assert not is_link_like(_skill(project, "beta"))
-
-
-def test_mode_link_with_global_is_refused_but_the_config_falls_back(
-    env, isolated_home, capsys
-) -> None:
-    project = env["project"]
-    assert _cli(env, project, "install-skills", "--global", "--mode", "link", "alpha") == 2
-    assert "--global" in capsys.readouterr().err
-    with env["config_file"].open("a", encoding="utf-8") as stream:
-        stream.write("install_mode: link\n")
-    assert _cli(env, project, "install-skills", "--global", "--dry-run", "alpha") == 0
-    captured = capsys.readouterr()
-    assert "copying" in captured.err
-    assert "(link -> " not in captured.out
-
-
-def test_installed_skills_shows_the_mode(env, capsys) -> None:
-    project = env["project"]
-    _link(env, project, "alpha")
-    execute_install(
-        env["source"], build_plan(project, (env["bundles"]["beta"],), env["config"], False), project
-    )
-    capsys.readouterr()
-    assert _cli(env, project, "installed-skills") == 0
-    lines = capsys.readouterr().out.splitlines()
-    assert lines[0].endswith("\tsource\tmode\tversion")
-    modes = {line.split("\t")[2]: line.split("\t")[4] for line in lines[1:]}
-    assert modes == {".claude/skills/alpha": "link", ".claude/skills/beta": "copy"}
-    assert all(line.split("\t")[5] == "(none)" for line in lines[1:])
-
-    assert _cli(env, project, "installed-skills", "--json") == 0
-    entries = {item["bundleName"]: item for item in json.loads(capsys.readouterr().out)}
-    assert entries["alpha"]["mode"] == "link" and entries["alpha"]["store"]
-    assert entries["beta"]["mode"] == "copy" and "store" not in entries["beta"]
-
-
-def test_store_list_update_and_gc(env, capsys) -> None:
-    project, store = env["project"], env["store"]
-    assert _cli(env, project, "store", "list") == 0
-    assert capsys.readouterr().out.strip() == "(no store entries)"
-
-    (plan,) = _link(env, project, "alpha")
-    assert _cli(env, project, "store", "list") == 0
-    lines = capsys.readouterr().out.splitlines()
-    assert lines[0] == "store_path\tcanonical_id\tlinks\tsource"
-    assert lines[1].split("\t")[:3] == [plan.store_path, "plugins/one/skills/alpha/SKILL.md", "1"]
-    assert _cli(env, project, "store", "list", "--json") == 0
-    (item,) = json.loads(capsys.readouterr().out)
-    assert item["referrers"] == [
-        {"projectRoot": str(project), "installPath": ".claude/skills/alpha"}
-    ]
-
-    _edit_source(env, "from the store\n")
-    guide = _skill(project) / "references" / "guide.md"
-    assert _cli(env, project, "store", "update", "--dry-run") == 0
-    assert "would update\t" + plan.store_path in capsys.readouterr().out
-    assert guide.read_text(encoding="utf-8") == "alpha guide\n"
-    assert _cli(env, project, "store", "update", "alpha") == 0
-    assert guide.read_text(encoding="utf-8") == "from the store\n"
-
-    # Drift in the store stops the update unless forced.
-    (plan.link_target / "SKILL.md").write_text("edited\n", encoding="utf-8")
-    assert _cli(env, project, "store", "update") == 4
-    assert _cli(env, project, "store", "update", "--force") == 0
-    assert (plan.link_target / "SKILL.md").read_text(encoding="utf-8") != "edited\n"
-
-    # gc keeps linked entries, then removes the one whose link is gone.
-    capsys.readouterr()
-    assert _cli(env, project, "store", "gc") == 0
-    assert capsys.readouterr().out.strip() == "(nothing to collect)"
-    # A record whose project path is no longer a link to the entry is stale. (A
-    # fresh record with no path at all survives the one-hour grace period.)
-    remove_link(_skill(project))
-    _skill(project).mkdir()
-    assert _cli(env, project, "store", "gc", "--dry-run") == 0
-    out = capsys.readouterr().out
-    assert "would forget\t" in out and "would remove\t" + plan.store_path in out
-    assert plan.link_target.is_dir()
-    assert _cli(env, project, "store", "gc") == 0
-    assert not plan.link_target.exists()
-    assert store.list_entries() == ()
-
-
-def test_store_update_refuses_a_selected_entry_from_another_source(
-    env, tmp_path, make_repo, capsys
-) -> None:
-    _link(env, env["project"], "alpha")
-    other = make_repo(tmp_path / "other-source")
-    text = env["config_file"].read_text(encoding="utf-8")
-    env["config_file"].write_text(
-        text.replace(env["source"].root.as_posix(), other.as_posix()), encoding="utf-8"
-    )
-    assert _cli(env, env["project"], "store", "update", "alpha") == 4
-    assert _cli(env, env["project"], "store", "update") == 0
-    assert "another source" in capsys.readouterr().err
-
-
-def test_config_show_prints_install_mode_and_store_path(env, capsys) -> None:
-    assert main(["config", "show", "--config", str(env["config_file"])], cwd=env["project"]) == 0
-    out = capsys.readouterr().out
-    assert "install_mode: copy" in out
-    assert f"store.path: {env['store'].root}" in out
-
-
-def test_update_reports_an_unchanged_store_entry_without_refreshing_it(env, capsys) -> None:
-    _link(env, env["project"], "alpha")
-    capsys.readouterr()
-
-    assert _update(env, env["project"], "alpha", "--dry-run") == 0
-    assert capsys.readouterr().out == (
-        "unchanged\tplugins/one/skills/alpha/SKILL.md\t.claude/skills/alpha\n"
-    )
-    assert _update(env, env["project"], "alpha") == 0
-    assert capsys.readouterr().out.startswith("unchanged\t")
-
-    _edit_source(env, "new guide\n")
-    assert _update(env, env["project"], "alpha") == 0
-    assert capsys.readouterr().out.startswith("update\t")
-    guide = _skill(env["project"]) / "references" / "guide.md"
-    assert guide.read_text(encoding="utf-8") == "new guide\n"

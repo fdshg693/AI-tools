@@ -93,6 +93,7 @@ aim --web --prompt "2026年8月時点の最新ニュースは？"
 - 追加・改名・有効/無効・デフォルト変更・説明の更新は `models.json` を編集するだけ。コードや README の表は触らない
 - `enable` は必須の真偽値。`true` のモデルだけが `--model` / `--list-models` / `--ai-help` とライブラリの `MODELS` に出る。定義は残したまま外すときは削除せず `false` にする
 - `default` は `enable: true` の略記でなければならない
+- example の既定とエスカレーション先はアンブレラの `registry/models.yaml` の役割に従う（`ds-flash` = simple、`kimi` = daily）
 - 人間向けの確認は `aim --help` と `aim --list-models`（略記と実際のモデルID）
 - エージェント向けの確認は `aim --ai-help`（使い方に加えて各モデルの `description` を出す）
 - 略記は元のモデルIDが推測できる形にする
@@ -106,7 +107,7 @@ aim --web --prompt "2026年8月時点の最新ニュースは？"
 - 表示単位は `$/M tokens`（入力=`prompt`、出力=`completion`）。`--format json` なら `prompt_per_million` / `completion_per_million`
 - ライブラリからは `get_model_cost` で単価を取り、入力テキストの概算コストは `estimate_prompt_tokens`（1 token ≈ 4 chars）と `prompt_cost_usd`（入力のみ。出力は含めない）で出す。複数プロンプトは単価取得を1回にして足す。単発なら `estimate_prompt_cost_usd(model, text)`
 - 価格が複数ある場合（`pricing` のベース値と `pricing.overrides[]` のコンテキスト長閾値などによる割増）は、[openrouter-models](../../openrouter/README.md) と同じく**最大値**を採用する（安全側=最悪ケース。閾値条件は判定しない）。プロバイダ別の `/endpoints` 価格差は見ない
-- モデルIDの `:free` variant（例: `openai/gpt-oss-120b:free`）はカタログに無いことがあり、呼び出し単価は `0` として扱う（HTTP は叩かない）
+- モデルIDの `:free` variant（例: `<author>/<slug>:free`）はカタログに無いことがあり、呼び出し単価は `0` として扱う（HTTP は叩かない）
 - その他の variant は完全一致で取得し、404 なら suffix を除いたベース ID を再試行する
 
 ### `@path` によるファイル取り込み
@@ -144,7 +145,7 @@ aim --web --prompt "2026年8月時点の最新ニュースは？"
 ```json
 {
   "timestamp": "2026-07-09T22:22:34+09:00",
-  "model": "minimax/minimax-m3",
+  "model": "deepseek/deepseek-v4.1-flash-1214",
   "prompt": "フランスの首都は？",
   "cost": 8.85e-6,
   "prompt_tokens": 15,

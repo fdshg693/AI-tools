@@ -17,7 +17,7 @@ meta:
   requires_skills: ms-learn
   status: stable
   description: no description
-  version: 1.0.5
+  version: 1.0.6
 ---
 
 ## エントリポイント: `my-agents` コマンド
@@ -72,7 +72,7 @@ python "${CLAUDE_SKILL_DIR}/scripts/list_patterns.py"
 
 ```yaml
 name: time-agent # エージェント名(表示用)
-model: gpt-5.6-luna # OpenAIのモデルID(略記表は無い。IDをそのまま書く)
+model: gpt-6.1-terra # OpenAIのモデルID(略記表は無い。IDをそのまま書く)
 system_prompt: | # システムプロンプト
   あなたは現在時刻を答えるアシスタントです。
 tools: # my-agents list-tools のキーを列挙
@@ -88,7 +88,7 @@ base_url: null # 省略可。OpenAI互換の別APIを使う場合のみ指定
   探す。どちらにも該当しなければエラー終了(`1`)。
 - `new-agent`の`--tool`に`list-tools`にない名前を渡すとエラー終了(`1`)。
   出力先が既に存在する場合も`--force`を付けないとエラー終了(`1`)。
-- モデルIDはOpenAIのモデルID文字列(例: `gpt-5.6-luna`,`gpt-5.6-terra`)をそのまま`--model`または設定YAMLの`model`に書く。
+- モデルIDはOpenAIのモデルID文字列(例: `gpt-6.1-terra`,`gpt-6.2-sol`)をそのまま`--model`または設定YAMLの`model`に書く。
 - OpenAI互換の別APIに切り替えたい場合は、設定YAMLの`base_url`(または`new-agent`の`--base-url`)にエンドポイントを指定する。
 - `run`は例外発生時にエラーメッセージをstderrに出し、終了コード`1`で終わる
   (LangChain/OpenAI側のエラーも含めそのまま伝播する)。

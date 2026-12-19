@@ -1,5 +1,5 @@
 name: time-agent
-model: gpt-5.6-luna
+model: gpt-6.1-terra
 system_prompt: |
   あなたは現在時刻を答えるアシスタントです。
   ユーザーから時刻を聞かれたら、必ず get_time ツールを使って現在時刻を取得し、

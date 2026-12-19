@@ -6,12 +6,19 @@ README は入口だけで、詳細は `docs/` にある。transaction・journal�
 
 @./docs/safety.md
 
-挙動を変えるときは、該当する docs/ のページも同じ変更で更新する。
+新しいサブコマンドは「名詞グループ + 動詞」の規則に従う（トップレベルの単独動詞はグループをまたぐ操作だけ）。規則の本文はトップレベル `--help` の description（`skill_tools/cli/__init__.py` の `build_parser`）にある。
+
+コマンドごとの挙動・例の正本は `--help`（各パーサーの `help`/`description`/`epilog`）。挙動を変えたら同じ変更でそれを直す。[docs/cli-reference.md](docs/cli-reference.md) は全コマンドの `--help` を並べた生成物で、手編集しない（`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作る。版が上がるコミットではアンブレラの pre-commit が作り直す）。
+
+概念の説明は docs/ にあり、挙動を変えるときは該当するページも同じ変更で更新する。
 
 - 設定の層・source・index・targets・`--global` の配置先 → [docs/configuration.md](docs/configuration.md)
-- コマンドごとの挙動 → [docs/commands.md](docs/commands.md)
 - フックの配置先・登録ファイル・runner・`hooks` サブコマンド → [docs/hooks.md](docs/hooks.md)
 - `--mode link` とストア → [docs/link-mode-and-store.md](docs/link-mode-and-store.md)
 - バンドルコピーの除外/包含ポリシー → [docs/bundle-policy.md](docs/bundle-policy.md)
 - インデックスと検索 → [docs/index-and-search.md](docs/index-and-search.md)
 - lockfile（`skill-tools.lock`・`--locked`・`--check-lock`） → [docs/lockfile.md](docs/lockfile.md)
+- 端末の設定のチェック（`doctor`）と導入時の警告 → [docs/doctor.md](docs/doctor.md)。`device-setup.yaml` の形式の正本はアンブレラの `maintenance/docs/device-setup.md`
+- 利用記録の送信（送るもの・止め方・outbox） → [docs/telemetry.md](docs/telemetry.md)。レコードの形と上限の正本は受け側の `infra/skill-tools-telemetry/lambda/handler.py`（AI-infra）
+
+挙動を変えるコミットでは、`pyproject.toml` の `version` を手で上げ（新機能はマイナー、修正はパッチ。`HEAD` の次の版）、同じ版の見出しを [CHANGELOG.md](CHANGELOG.md) に足す。手で上げた版は pre-commit の自動パッチバンプが尊重する。docs・テスト・内部のリファクタリングだけのコミットは CHANGELOG に書かず、版はフック任せでよい。形式は CHANGELOG の冒頭と `tests/test_changelog.py`。

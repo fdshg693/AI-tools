@@ -2,7 +2,7 @@
 
 ``repo-tools.yaml`` records only *where* each tool's summary lives (a
 repo-relative path plus an optional dotted key). This module performs the read
-that turns such a locator into the one-line summary ``list-tools`` prints.
+that turns such a locator into the one-line summary ``tools list`` prints.
 
 The format is chosen by extension: ``.toml`` / ``.json`` / ``.yaml`` / ``.yml``
 require a ``#key`` and are parsed then walked, while every other extension is

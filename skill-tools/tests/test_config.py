@@ -333,8 +333,10 @@ def test_default_fb_path_uses_the_checkout_when_pyproject_exists(
 ) -> None:
     monkeypatch.delenv("SKILL_TOOLS_FB_DIR", raising=False)
     checkout = tmp_path / "checkout"
-    monkeypatch.setattr("skill_tools.config.project_root", lambda: checkout)
-    monkeypatch.setattr("skill_tools.config.pyproject_path", lambda: checkout / "pyproject.toml")
+    monkeypatch.setattr("skill_tools.config.paths.project_root", lambda: checkout)
+    monkeypatch.setattr(
+        "skill_tools.config.paths.pyproject_path", lambda: checkout / "pyproject.toml"
+    )
 
     config = load_config(cwd=tmp_path / "work")
 
@@ -346,7 +348,7 @@ def test_default_fb_path_uses_the_cache_without_a_shipped_pyproject(
 ) -> None:
     monkeypatch.delenv("SKILL_TOOLS_FB_DIR", raising=False)
     monkeypatch.setenv("SKILL_TOOLS_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr("skill_tools.config.pyproject_path", lambda: None)
+    monkeypatch.setattr("skill_tools.config.paths.pyproject_path", lambda: None)
 
     config = load_config(cwd=tmp_path / "work")
 

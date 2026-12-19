@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from skill_tools.cli import main
+from skill_tools.feedback.records import split_frontmatter
 
 FIXED_NOW = datetime(2026, 9, 13, 12, 34, 56, tzinfo=timezone.utc)
 
@@ -47,27 +48,35 @@ def _prepare(
     return source, config, fb_dir
 
 
+def _body(path: Path) -> str:
+    """The body below the frontmatter; it must be saved exactly as given."""
+
+    frontmatter, body = split_frontmatter(path.read_text(encoding="utf-8"), path)
+    assert frontmatter is not None
+    return body
+
+
 def _saved(fb_dir: Path) -> Path:
     files = list(fb_dir.rglob("*-fb.md"))
     assert len(files) == 1
     return files[0]
 
 
-def test_skill_name_saves_body_unchanged(
+def test_skill_name_saves_body_after_frontmatter(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, make_repo, write_config
 ) -> None:
     _source, config, fb_dir = _prepare(tmp_path, monkeypatch, make_repo, write_config)
     body = "  leading\nstill here\n"
 
     code = main(
-        ["--config", str(config), "--fb", "alpha", "--fb-text", body],
+        ["feedback", "add", "--config", str(config), "alpha", "--text", body],
         cwd=tmp_path,
     )
 
     assert code == 0
     saved = Path(capsys.readouterr().out.strip())
     assert saved == (fb_dir / "skills" / "alpha" / "20260913-123456-fb.md").resolve()
-    assert saved.read_text(encoding="utf-8") == body
+    assert _body(saved) == body
 
 
 def test_tool_and_workflow_targets(
@@ -77,25 +86,25 @@ def test_tool_and_workflow_targets(
 
     assert (
         main(
-            ["--config", str(config), "--fb", "tools/alpha-tool", "--fb-text", "tool body"],
+            ["feedback", "add", "--config", str(config), "tools/alpha-tool", "--text", "tool body"],
             cwd=tmp_path,
         )
         == 0
     )
     tool_path = Path(capsys.readouterr().out.strip())
     assert tool_path.parent == fb_dir / "tools" / "alpha-tool"
-    assert tool_path.read_text(encoding="utf-8") == "tool body"
+    assert _body(tool_path) == "tool body"
 
     assert (
         main(
-            ["--config", str(config), "--fb", "sample-flow", "--fb-text", "flow body"],
+            ["feedback", "add", "--config", str(config), "sample-flow", "--text", "flow body"],
             cwd=tmp_path,
         )
         == 0
     )
     flow_path = Path(capsys.readouterr().out.strip())
     assert flow_path.parent == fb_dir / "workflows" / "sample-flow"
-    assert flow_path.read_text(encoding="utf-8") == "flow body"
+    assert _body(flow_path) == "flow body"
     assert source.is_dir()
 
 
@@ -107,13 +116,14 @@ def test_fb_kind_selects_one_catalog(
 
     code = main(
         [
+            "feedback",
+            "add",
             "--config",
             str(config),
-            "--fb",
             "plugins/one/skills/alpha/SKILL.md",
-            "--fb-kind",
+            "--kind",
             "skill",
-            "--fb-text",
+            "--text",
             "by id",
         ],
         cwd=tmp_path,
@@ -122,7 +132,7 @@ def test_fb_kind_selects_one_catalog(
     assert code == 0
     saved = Path(capsys.readouterr().out.strip())
     assert saved.parent == fb_dir / "skills" / "alpha"
-    assert saved.read_text(encoding="utf-8") == "by id"
+    assert _body(saved) == "by id"
 
 
 def test_ambiguous_skill_and_tool_does_not_save(
@@ -132,7 +142,7 @@ def test_ambiguous_skill_and_tool_does_not_save(
     _add_tool_named_alpha(source)
 
     code = main(
-        ["--config", str(config), "--fb", "alpha", "--fb-text", "nope"],
+        ["feedback", "add", "--config", str(config), "alpha", "--text", "nope"],
         cwd=tmp_path,
     )
 
@@ -141,7 +151,7 @@ def test_ambiguous_skill_and_tool_does_not_save(
     assert captured.out == ""
     assert "skill: plugins/one/skills/alpha/SKILL.md" in captured.err
     assert "tool: alpha" in captured.err
-    assert "--fb-kind" in captured.err
+    assert "--kind" in captured.err
     assert not fb_dir.exists()
 
 
@@ -151,14 +161,17 @@ def test_unknown_name_exits_2(
     _source, config, fb_dir = _prepare(tmp_path, monkeypatch, make_repo, write_config)
 
     code = main(
-        ["--config", str(config), "--fb", "missing-name", "--fb-text", "nope"],
+        ["feedback", "add", "--config", str(config), "missing-name", "--text", "nope"],
         cwd=tmp_path,
     )
 
     captured = capsys.readouterr()
     assert code == 2
     assert captured.out == ""
-    assert "list-skills" in captured.err
+    assert (
+        "Check names with `skill-tools skills list`, `skill-tools tools list`, "
+        "`skill-tools workflows list`, or `skill-tools hooks list --all`."
+    ) in captured.err
     assert not fb_dir.exists()
 
 
@@ -170,11 +183,11 @@ def test_stdin_body(
     monkeypatch.setattr(stdin, "isatty", lambda: False)
     monkeypatch.setattr(sys, "stdin", stdin)
 
-    code = main(["--config", str(config), "--fb", "alpha"], cwd=tmp_path)
+    code = main(["feedback", "add", "--config", str(config), "alpha"], cwd=tmp_path)
 
     assert code == 0
     saved = Path(capsys.readouterr().out.strip())
-    assert saved.read_text(encoding="utf-8") == "from stdin\n"
+    assert _body(saved) == "from stdin\n"
     assert saved.parent == fb_dir / "skills" / "alpha"
 
 
@@ -183,7 +196,9 @@ def test_empty_body_exits_1(
 ) -> None:
     _source, config, fb_dir = _prepare(tmp_path, monkeypatch, make_repo, write_config)
 
-    assert main(["--config", str(config), "--fb", "alpha", "--fb-text", ""], cwd=tmp_path) == 1
+    assert (
+        main(["feedback", "add", "--config", str(config), "alpha", "--text", ""], cwd=tmp_path) == 1
+    )
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "empty" in captured.err
@@ -192,7 +207,7 @@ def test_empty_body_exits_1(
     stdin = io.StringIO("")
     monkeypatch.setattr(stdin, "isatty", lambda: True)
     monkeypatch.setattr(sys, "stdin", stdin)
-    assert main(["--config", str(config), "--fb", "alpha"], cwd=tmp_path) == 1
+    assert main(["feedback", "add", "--config", str(config), "alpha"], cwd=tmp_path) == 1
     assert not fb_dir.exists()
 
 
@@ -201,15 +216,21 @@ def test_same_second_collision_adds_suffix_without_overwrite(
 ) -> None:
     _source, config, fb_dir = _prepare(tmp_path, monkeypatch, make_repo, write_config)
 
-    assert main(["--config", str(config), "--fb", "alpha", "--fb-text", "one"], cwd=tmp_path) == 0
+    assert (
+        main(["feedback", "add", "--config", str(config), "alpha", "--text", "one"], cwd=tmp_path)
+        == 0
+    )
     first = Path(capsys.readouterr().out.strip())
-    assert main(["--config", str(config), "--fb", "alpha", "--fb-text", "two"], cwd=tmp_path) == 0
+    assert (
+        main(["feedback", "add", "--config", str(config), "alpha", "--text", "two"], cwd=tmp_path)
+        == 0
+    )
     second = Path(capsys.readouterr().out.strip())
 
     assert first.name == "20260913-123456-fb.md"
     assert second.name == "20260913-123456-2-fb.md"
-    assert first.read_text(encoding="utf-8") == "one"
-    assert second.read_text(encoding="utf-8") == "two"
+    assert _body(first) == "one"
+    assert _body(second) == "two"
 
 
 def test_fb_root_priority_is_env_then_config_then_default(
@@ -219,7 +240,7 @@ def test_fb_root_priority_is_env_then_config_then_default(
     (source / "repo-workflows.yaml").write_text(WORKFLOW, encoding="utf-8")
     _freeze_now(monkeypatch)
     default_root = tmp_path / "default-fb"
-    monkeypatch.setattr("skill_tools.config.default_fb_path", lambda: default_root)
+    monkeypatch.setattr("skill_tools.config.defaults.default_fb_path", lambda: default_root)
 
     config = tmp_path / "cfg.yaml"
     write_config(config, source, tmp_path / "index.json")
@@ -228,13 +249,19 @@ def test_fb_root_priority_is_env_then_config_then_default(
         encoding="utf-8",
     )
     monkeypatch.setenv("SKILL_TOOLS_FB_DIR", str(tmp_path / "from-env"))
-    assert main(["--config", str(config), "--fb", "alpha", "--fb-text", "env"], cwd=tmp_path) == 0
+    assert (
+        main(["feedback", "add", "--config", str(config), "alpha", "--text", "env"], cwd=tmp_path)
+        == 0
+    )
     env_saved = Path(capsys.readouterr().out.strip())
     assert env_saved.parent == tmp_path / "from-env" / "skills" / "alpha"
 
     monkeypatch.delenv("SKILL_TOOLS_FB_DIR")
     assert (
-        main(["--config", str(config), "--fb", "alpha", "--fb-text", "configured"], cwd=tmp_path)
+        main(
+            ["feedback", "add", "--config", str(config), "alpha", "--text", "configured"],
+            cwd=tmp_path,
+        )
         == 0
     )
     configured = Path(capsys.readouterr().out.strip())
@@ -242,7 +269,10 @@ def test_fb_root_priority_is_env_then_config_then_default(
 
     bare = tmp_path / "bare.yaml"
     write_config(bare, source, tmp_path / "index.json")
-    assert main(["--config", str(bare), "--fb", "alpha", "--fb-text", "default"], cwd=tmp_path) == 0
+    assert (
+        main(["feedback", "add", "--config", str(bare), "alpha", "--text", "default"], cwd=tmp_path)
+        == 0
+    )
     default_saved = Path(capsys.readouterr().out.strip())
     assert default_saved.parent == default_root / "skills" / "alpha"
 
@@ -259,7 +289,7 @@ def test_unsafe_resolved_name_is_not_saved(
     )
 
     code = main(
-        ["--config", str(config), "--fb", "../escape", "--fb-text", "nope"],
+        ["feedback", "add", "--config", str(config), "../escape", "--text", "nope"],
         cwd=tmp_path,
     )
 
@@ -276,26 +306,101 @@ def test_broken_workflows_file_still_saves_skill_feedback(
     (source / "repo-workflows.yaml").write_text("workflows: [\n", encoding="utf-8")
 
     code = main(
-        ["--config", str(config), "--fb", "alpha", "--fb-text", "still saved"],
+        ["feedback", "add", "--config", str(config), "alpha", "--text", "still saved"],
         cwd=tmp_path,
     )
 
     assert code == 0
     saved = Path(capsys.readouterr().out.strip())
     assert saved.parent == fb_dir / "skills" / "alpha"
-    assert saved.read_text(encoding="utf-8") == "still saved"
+    assert _body(saved) == "still saved"
+
+
+@pytest.mark.parametrize("extra", [[], ["--kind", "hook"]])
+@pytest.mark.parametrize("hook_id", ["nested_rules", "repo_only"])
+def test_hook_target_including_non_distributable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+    make_repo,
+    make_hook_repo,
+    write_config,
+    hook_id: str,
+    extra: list[str],
+) -> None:
+    source, config, fb_dir = _prepare(tmp_path, monkeypatch, make_repo, write_config)
+    make_hook_repo(source)
+
+    code = main(
+        ["feedback", "add", "--config", str(config), hook_id, *extra, "--text", "hook body"],
+        cwd=tmp_path,
+    )
+
+    assert code == 0
+    saved = Path(capsys.readouterr().out.strip())
+    assert saved == (fb_dir / "hooks" / hook_id / "20260913-123456-fb.md").resolve()
+    assert _body(saved) == "hook body"
+
+
+def test_hook_sharing_a_tool_name_needs_kind(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+    make_repo,
+    make_hook_repo,
+    write_config,
+) -> None:
+    source, config, fb_dir = _prepare(tmp_path, monkeypatch, make_repo, write_config)
+    make_hook_repo(source)
+    _add_tool(source, "nested_rules")
+    command = ["feedback", "add", "--config", str(config), "nested_rules", "--text", "body"]
+
+    assert main(command, cwd=tmp_path) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "tool: nested_rules" in captured.err
+    assert "hook: nested_rules" in captured.err
+    assert not fb_dir.exists()
+
+    assert main([*command, "--kind", "hook"], cwd=tmp_path) == 0
+    saved = Path(capsys.readouterr().out.strip())
+    assert saved.parent == fb_dir / "hooks" / "nested_rules"
+    frontmatter, _ = split_frontmatter(saved.read_text(encoding="utf-8"), saved)
+    assert frontmatter is not None
+    assert frontmatter["version"] is None  # not the version of the tool with the same name
+    assert frontmatter["installed_version"] is None
+
+
+def test_broken_hook_catalog_only_stops_kind_hook(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, make_repo, write_config
+) -> None:
+    source, config, fb_dir = _prepare(tmp_path, monkeypatch, make_repo, write_config)
+    (source / "repo-hooks.yaml").write_text("catalog: [\n", encoding="utf-8")
+    command = ["feedback", "add", "--config", str(config)]
+
+    assert main([*command, "nested_rules", "--kind", "hook", "--text", "x"], cwd=tmp_path) == 2
+    assert "repo-hooks.yaml" in capsys.readouterr().err
+    assert not fb_dir.exists()
+
+    assert main([*command, "alpha", "--text", "still saved"], cwd=tmp_path) == 0
+    saved = Path(capsys.readouterr().out.strip())
+    assert saved.parent == fb_dir / "skills" / "alpha"
 
 
 def _add_tool_named_alpha(source: Path) -> None:
-    tool_dir = source / "tools" / "alpha"
+    _add_tool(source, "alpha")
+
+
+def _add_tool(source: Path, name: str) -> None:
+    tool_dir = source / "tools" / name
     tool_dir.mkdir(parents=True)
     (tool_dir / "pyproject.toml").write_text(
-        '[project]\nname = "alpha"\nversion = "0.1.0"\n',
+        f'[project]\nname = "{name}"\nversion = "0.1.0"\n',
         encoding="utf-8",
     )
     catalog = source / "repo-tools.yaml"
     catalog.write_text(
         catalog.read_text(encoding="utf-8")
-        + '  alpha:\n    path: tools/alpha\n    install: "echo alpha"\n',
+        + f'  {name}:\n    path: tools/{name}\n    install: "echo {name}"\n',
         encoding="utf-8",
     )

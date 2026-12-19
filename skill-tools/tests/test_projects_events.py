@@ -142,6 +142,50 @@ def test_record_event_warns_instead_of_raising(state_home: Path, tmp_path: Path)
     assert warning is not None and warning.startswith("warning:")
 
 
+_APPEND_MANY = """
+import sys
+from pathlib import Path
+from skill_tools.projects import Event, append_event
+
+path, project, count = Path(sys.argv[1]), Path(sys.argv[2]), int(sys.argv[3])
+for index in range(count):
+    append_event(
+        Event(kind="skill", operation="install", id=f"plugins/one/s{index}", scope="project",
+              root=project, mode="copy", source="local"),
+        path=path,
+    )
+"""
+
+
+def test_concurrent_appends_keep_every_line(state_home: Path, tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    path = events_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    command = [sys.executable, "-c", _APPEND_MANY, str(path), str(tmp_path), "50"]
+    processes = [subprocess.Popen(command) for _ in range(4)]
+    assert [process.wait(timeout=60) for process in processes] == [0, 0, 0, 0]
+
+    assert len(read_events(path=path)) == 200
+
+
+def test_a_held_lock_only_warns_and_records_nothing(
+    state_home: Path, tmp_path: Path, monkeypatch
+) -> None:
+    from skill_tools.projects import events as events_module
+
+    monkeypatch.setattr(events_module, "LOCK_TIMEOUT_SECONDS", 0.1)
+    path = events_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(events_module, "_try_lock", lambda lock_file: False)
+
+    warning = record_event(skill_event(tmp_path))
+
+    assert warning is not None and "locked by another process" in warning
+    assert not path.exists()
+
+
 def test_source_label_never_records_a_local_path() -> None:
     assert source_label({"type": "local", "path": "C:/src/ai"}) == "local"
     assert source_label({"type": "github", "owner": "o", "repository": "r", "ref": "main"}) == "o/r"

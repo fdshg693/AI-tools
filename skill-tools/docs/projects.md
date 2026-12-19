@@ -7,16 +7,18 @@
 どちらも状態ディレクトリにあります。`SKILL_TOOLS_HOME`、無ければ Windows は `%LOCALAPPDATA%\skill-tools`、それ以外は `$XDG_STATE_HOME/skill-tools`（既定 `~/.local/state/skill-tools`）です。`global/`・`store/` と同じく、キャッシュ領域には置きません（キャッシュを消しても記録は残ります）。
 
 - `projects.json` — skill-tools が管理するスコープの一覧です。プロジェクトはルートの絶対パス、`--global` は `global` として 1 件ずつ持ち、最初と最後に確認した時刻だけを記録します。**何が入っているかは記録しません**。`projects list` が毎回各スコープの manifest を読みます（manifest が正本）。
-- `events.jsonl` — スキル・フックの `install` / `reinstall` / `update` / `remove`（スキルは `adopt` も）を 1 行 1 件の JSON で追記します。時刻・種別（`skill` / `hook`）・スキルの canonical ID かフック ID・スコープ（`project` / `global` / `store`）・プロジェクトのルート・方式（`copy` / `link`）・フックのエージェント・source（local は `local` とだけ、GitHub は `owner/repository`）を持ちます。ファイルの中身や local source のパスは記録しません。行は追記するだけで、`projects prune` / `forget` でも消しません。
+- `events.jsonl` — スキル・フックの `install` / `reinstall` / `update` / `remove`（スキルは `adopt` も）を 1 行 1 件の JSON で追記します。時刻・種別（`skill` / `hook`）・スキルの canonical ID かフック ID・スキルの版（`meta.version`。0.20.0 から）・スコープ（`project` / `global` / `store`）・プロジェクトのルート・方式（`copy` / `link`）・フックのエージェント・source（local は `local` とだけ、GitHub は `owner/repository`）を持ちます。ファイルの中身や local source のパスは記録しません。行は追記するだけで、`projects prune` / `forget` でも消さず、圧縮もしません（累計の回数が失われるため）。追記の間は同じフォルダの `events.lock` を取ります（台帳の `projects.lock` とは別）。他のプロセスが 2 秒ほど持ったままなら、その 1 件は記録せず警告だけを出します。
 
 ## 自動で記録するもの
 
-- manifest を書き換える管理操作が成功したとき: `install-skills` / `update-skills` / `remove-skills` / `sync-skills` / `adopt`、`hooks install|update|remove|sync`、`store update`。プロジェクトのスコープも `--global` も記録します。
-- 同じスコープへの入れ直し（`install-skills --overwrite` で管理中のスキルを入れ直す）は `reinstall` で、`install` の回数には数えません。`update-skills` で中身が変わらなかった（`unchanged`）スキルは記録しません。
-- `adopt`（配置先に手で置いた・旧版で入れた、カタログと同一のスキルを manifest に記録する）は `adopt` で、新しく入れた操作ではないので `install` の回数には数えません。
+- manifest を書き換える管理操作が成功したとき: `skills install` / `skills update` / `skills remove` / `skills sync` / `skills adopt`、`hooks install|update|remove|sync`、`store update`。プロジェクトのスコープも `--global` も記録します。
+- 同じスコープへの入れ直し（`skills install --overwrite` で管理中のスキルを入れ直す）は `reinstall` で、`install` の回数には数えません。`skills update` で中身が変わらなかった（`unchanged`）スキルは記録しません。
+- `remove` は、そのスコープの manifest からスキル（canonical ID）が無くなったときだけ記録します。複数の target に入れたスキルの一部の target だけを外したときは記録しません（追加の target への install が `reinstall` なのと対になります）。配置先が無く manifest から外しただけのとき（`forget ... (directory missing)`）も、同じ規則で `remove` です。
+- `skills adopt`（配置先に手で置いた・旧版で入れた、カタログと同一のスキルを manifest に記録する）は `adopt` で、新しく入れた操作ではないので `install` の回数には数えません。
 - `store update` はストアの操作として 1 件（スコープ `store`）だけ記録し、リンクしている各プロジェクトの `update` にはしません。
-- `installed-skills` / `hooks installed` も、成功すれば台帳の最終確認時刻を更新します（イベントは記録しません）。
-- 記録しないもの: `--dry-run`、失敗したコマンド、スキルが実際に呼ばれたか（呼び出しのトラッキングはしません）。
+- `skills installed` / `hooks installed` も、成功すれば台帳の最終確認時刻を更新します（イベントは記録しません）。最終確認時刻は「成功した操作の時刻」で、途中で失敗したコマンドでは進みません。
+- 記録しないもの: `--dry-run`、失敗したコマンド、ホームやその祖先での操作（0.6.0 より前の skill-tools がホームに残した manifest を `skills installed` / `skills remove` で片付けるとき。台帳にも載せずイベントも記録しません）、スキルが実際に呼ばれたか（呼び出しのトラッキングはしません）。
+- 古い skill-tools がホームを台帳に載せていたときは、その行を `projects report`・`status --all-projects`・`skills installed --unmanaged --all-projects`・変更系の `--all-projects` のどれもが `home` として飛ばします（`projects report` は数えません）。自動では台帳から消さないので、`projects forget <ホーム>` で外します。
 
 台帳・イベントの書き込みに失敗しても、`warning: ...` を stderr に出すだけで、コマンドの成否と終了コードは変わりません。
 
@@ -26,7 +28,7 @@
 
 ## プライバシー
 
-台帳とイベントはプロジェクトの**絶対パス**を含みます。どちらもこの PC のローカルファイルで、skill-tools が外へ送ることはありません。共有・公開するときは中身を確認してください。複数 PC の集計はしません。
+台帳とイベントはプロジェクトの**絶対パス**を含みます。どちらもこの PC のローカルファイルで、skill-tools がファイルを外へ送ることはありません。共有・公開するときは中身を確認してください。ただし同じ操作の記録を、絶対パスを除いた別の形で、既定で収集 API へ送ります（内容と止め方は [telemetry.md](telemetry.md)）。`projects.record: false` では送信は止まりません。複数 PC の集計はしません。
 
 ## `projects` サブコマンド
 
@@ -45,33 +47,34 @@
 - `projects prune [--dry-run]` は、`missing` と `no-manifest` のスコープを台帳から外し、`forget<TAB><scope><TAB><root><TAB>(<status>)` と出します。確認はしません。`unreadable` は外しません。プロジェクトのファイル・manifest・イベントは触りません。外したスコープも、そこで次に管理操作をすれば自動で戻ります（外付けドライブを外している間に `prune` すると、そのドライブのプロジェクトも `missing` として外れます）。
 - `projects forget <path>` / `projects forget --global` は 1 件だけ台帳から外します。`<path>` は CWD 基準の相対パスでもよく、存在しなくても構いません。台帳に無ければ終了コード `2` です。
 
-台帳・イベントのファイルが読めない・不正・新しい版の skill-tools が書いたものなら、`projects` サブコマンドは終了コード `2` で止まります。
+台帳のファイルが読めない・不正・新しい版の skill-tools が書いたものなら、`projects` サブコマンドは終了コード `2` で止まります。`projects` は `events.jsonl` を読まないので、イベントのファイルが壊れていても止まりません（読むのは `projects report`）。
 
-## インストール数の集計（`report`）
+## インストール数の集計（`projects report`）
 
-`skill-tools report` は、台帳・各スコープの manifest・`events.jsonl` から、スキル（`--kind hook` ならフック）ごとの数を出します。どのスキルがよく入れられているか・入れられていないかのラフな指標で、**スキルが実際に呼ばれた回数ではありません**（呼び出しは記録しません）。範囲は**この PC だけ**です。
+`skill-tools projects report` は、台帳・各スコープの manifest・`events.jsonl` から、スキル（`--kind hook` ならフック）ごとの数を出します。どのスキルがよく入れられているか・入れられていないかのラフな指標で、**スキルが実際に呼ばれた回数ではありません**（呼び出しは記録しません）。範囲は**この PC だけ**です。
 
 - `current`（`project` / `global`）— 今そのスキルを管理しているスコープの数。毎回 manifest から数え、イベントから逆算しません（イベントは台帳ができる前の導入や手作業の削除を含まないため）。同じスコープで複数の target（フックなら複数のエージェント）に入れていても 1 と数えます。
-- `unmanaged` — そのスキルの管理外のコピーを持つスコープの数。`installed-skills --unmanaged` の判定で `identical`、または同名のカタログスキルが 1 つだけの `modified` になったものです（同名が複数ある `modified` はどのスキルか決まらないので数えません）。1 スコープ 1 と数えます。manifest を持たないディレクトリは台帳に無いので数えません。スキルだけで、`--offline` では数えません。
+- `unmanaged` — そのスキルの管理外のコピーを持つスコープの数。`skills installed --unmanaged` の判定で `identical`、または同名のカタログスキルが 1 つだけの `modified` になったものです（同名が複数ある `modified` はどのスキルか決まらないので数えません）。1 スコープ 1 と数えます。manifest を持たないディレクトリは台帳に無いので数えません。スキルだけで、`--offline` では数えません。
 - `installs` / `removes` / `updates` — スコープ `project` / `global` の `install` / `remove` / `update` イベントの件数。`reinstall`・`adopt`・スコープ `store`（`store update`）は数えません。フックはエージェントごとに 1 件です。`--since YYYY-MM-DD` はその日のローカル時刻 0 時以降のイベントだけを数えます（`current` は常に今の値）。
+  - `updates` は更新の操作の回数で、そのスキルにリンクしているプロジェクトの数ではありません。リンクの entry はストアの entry を 1 回更新すれば全プロジェクトに効くので、`skills update --all-projects` でも `update` を記録するのは最初に更新したプロジェクトだけです。
 - 未導入 — カタログにあって上の数がすべて 0 のスキルも行として出します（`catalog` 列 `yes`）。逆に、manifest やイベントにあってカタログに無い ID は `catalog` 列 `no` です。`--offline` ではカタログを読まないので、未導入の行は出ず `catalog` 列は `-` です。フックは `distributable: false` のものをカタログに含めません。
 - 単位は canonical ID（フックはフック ID）です。canonical ID が変わったスキル（スキルの移動・再編）は、旧 ID と新 ID を別のスキルとして数えます。
 
-台帳のスコープのうち、ディレクトリが無い（`missing`）・manifest が無い（`no-manifest`）・manifest が読めない（`unreadable`）ものは数えず、外した件数を stderr に `warning:` で出します。`events.jsonl` の壊れた行も飛ばして件数を stderr に出し、集計は止めません。管理外のコピーの照合に失敗したスコープ（source が読めないなど）も、件数と理由を stderr に出して続けます。台帳や `events.jsonl` 自体が読めないときは終了コード `2`、カタログの source が読めないときは `3` です。
+台帳のスコープのうち、ディレクトリが無い（`missing`）・manifest が無い（`no-manifest`）・manifest が読めない（`unreadable`）・ホームやその祖先（`home`）のものは数えず、外した件数を stderr に `warning:` で出します。`events.jsonl` の壊れた行も飛ばして件数を stderr に出し、集計は止めません。管理外のコピーの照合に失敗したスコープ（source が読めないなど）も、件数と理由を stderr に出して続けます。台帳や `events.jsonl` 自体が読めないときは終了コード `2`、カタログの source が読めないときは `3` です。
 
-`--json` は ID ごとの数だけでパスを含まないので、複数の PC の出力を手で足し合わせられます。skill-tools が集計を外へ送ることはありません。
+`--json` は ID ごとの数だけでパスを含まないので、複数の PC の出力を手で足し合わせられます。skill-tools が集計の結果を外へ送ることはありません（操作ごとの記録は送ります。[telemetry.md](telemetry.md)）。
 
-`list-skills --with-counts` は、一覧の末尾に `current` の合計を足します（`search` の並び順は変えません）。
+`skills list --with-counts` は、一覧の末尾に `current` の合計を足します（`index search` の並び順は変えません）。
 
 ## 全スコープへの操作（`--all-projects`）
 
-`update-skills` / `sync-skills` / `hooks update` / `hooks sync` に `--all-projects` を付けると、台帳の全スコープへ同じコマンドを順に実行します。確認だけなら先に `status --all-projects`（[commands.md](commands.md#status)）を使います。
+`skills update` / `skills sync` / `hooks update` / `hooks sync` に `--all-projects` を付けると、台帳の全スコープへ同じコマンドを順に実行します。確認だけなら先に `status --all-projects`（[cli-reference.md](cli-reference.md#skill-tools-status)）を使います。
 
 - **対象と順序**: 台帳の全スコープを、プロジェクトのパスの辞書順、`--global` を最後に処理します（台帳の登録順ではありません。プロジェクトで止まった問題を先に見せるため）。各スコープの前に `== <ルート> ==`（global は `== ~ (global) ==`）を出し、その下に 1 スコープで実行したときと同じ出力が続きます。並列には実行しません。
-- **飛ばすスコープ**（`(skipped: <理由>)` と出し、失敗には数えません）: ディレクトリが無い（`missing`）・manifest が無い（`no-manifest`）スコープ（片付けは `projects prune`）、ホームやその祖先のプロジェクト、`sync-skills` で `install_skills` が無い・空のスコープ、`hooks sync` で `hooks.install` が空のスコープ、選択子を渡したときにそれを管理していないスコープ。
+- **飛ばすスコープ**（`(skipped: <理由>)` と出し、失敗には数えません）: ディレクトリが無い（`missing`）・manifest が無い（`no-manifest`）スコープ（片付けは `projects prune`）、ホームやその祖先のプロジェクト（`home`）、`skills sync` で `install_skills` が無い・空のスコープ（中断した操作の journal の復旧もしません）、`hooks sync` で `hooks.install` が空のスコープ、選択子を渡したときにそれを管理していないスコープ。
 - **設定と source**: 各スコープはそのルートの `skill-tools.yaml`（とグローバル設定）を読み直します。全体への上書き（`--config` / `--source` / `--repo` / `--github-*`）は暗黙の source 切り替えになるので終了コード `2` で拒否します。設定の source が manifest の記録と違う entry は、1 スコープのときと同じく「source changed」の警告で飛ばします。source とカタログは同じ識別子ごとに 1 回だけ作って使い回します（GitHub source の API 呼び出しを繰り返さない）。
-- **選択子**: `update-skills alpha --all-projects` / `hooks update <id> --all-projects` は、その選択子を管理しているスコープだけが対象で、各スコープには管理している選択子だけを渡します。どのスコープも管理していない選択子があれば、全スコープを処理した後に `error: no scope manages '<選択子>'` を出して終了コード `4` にします。
-- **オプション**: `--dry-run`・`--force`・（sync 系の）`--overwrite` は全スコープに同じ意味で効きます。`--force` を付けると `--dry-run` で確かめるよう stderr に注意を出します。`sync-skills --locked` は lockfile がプロジェクトごとのものなので併用できません（終了コード `2`）。`--project-dir` / `--global` とも同時に使えません（終了コード `2`）。
+- **選択子**: `skills update alpha --all-projects` / `hooks update <id> --all-projects` は、その選択子を管理しているスコープだけが対象で、各スコープには管理している選択子だけを渡します。どのスコープも管理していない選択子があれば、全スコープを処理した後に `error: no scope manages '<選択子>'` を出して終了コード `4` にします。
+- **オプション**: `--dry-run`・`--force`・（sync 系の）`--overwrite` は全スコープに同じ意味で効きます。`--force` を付けると `--dry-run` で確かめるよう stderr に注意を出します。`skills sync --locked` は lockfile がプロジェクトごとのものなので併用できません（終了コード `2`）。`--project-dir` / `--global` とも同時に使えません（終了コード `2`）。
 - **リンクの entry**: ストアの entry は最初に処理したプロジェクトで 1 回だけ更新され、同じ entry にリンクしている後のプロジェクトでは `unchanged` と出て、manifest の版だけを書き足します（`store update` を全スコープのたびに呼びません）。
 - **失敗時の継続と終了コード**: 1 つのスコープが失敗（drift・source が読めない・ロック中など）しても残りを続け、`error: <ルート>: <理由>` を stderr に出します。最後に `summary: N succeeded, M failed, K skipped` を stderr に出し、失敗があれば失敗したスコープの終了コードのうち最大の値（`4` > `3` > `2` > `1`）、無ければ `0` で終わります。
 - 成功したスコープごとに、1 スコープのときと同じく台帳の最終確認時刻・イベント・（`lockfile: true` なら）`skill-tools.lock` を更新します。台帳が空なら `(no recorded projects; ...)` と出して `0` です。
