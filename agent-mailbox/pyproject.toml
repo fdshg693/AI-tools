@@ -13,7 +13,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-mailbox"
-version = "0.1.0"
+version = "0.2.0"
 description = "Send, receive, claim and answer work requests between AI coding sessions on different devices, worktrees and repositories"
 requires-python = ">=3.11"
 dependencies = []

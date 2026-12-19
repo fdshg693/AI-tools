@@ -14,6 +14,7 @@ import sys
 import tomllib
 import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 
 from agent_mailbox import config, place, render
@@ -82,6 +83,71 @@ def read_body(args: argparse.Namespace, *, required: bool) -> str:
     return text
 
 
+def read_time(value: str) -> str:
+    """The time for the API, with an offset. Without one it is in the zone of this device."""
+
+    try:
+        moment = datetime.fromisoformat(value.strip()).astimezone(UTC)
+    except (ValueError, OverflowError, OSError):
+        raise UsageError(
+            "--at は ISO 形式の日時で書いてください（例: 2027-01-01 12:00、2027-01-01T12:00+09:00）"
+        ) from None
+    if moment <= datetime.now(UTC):
+        raise UsageError(
+            f"--at の時刻（{render.when(moment.isoformat())}）は過ぎています。"
+            "すぐ知らせるときは省いてください"
+        )
+    return moment.isoformat()
+
+
+def read_address(args: argparse.Namespace, found: place.Place) -> dict:
+    """``target`` and ``not_before`` for the API, each only when an option asks for it.
+
+    An empty target would mean "any environment", not "the default addressee".
+    """
+
+    target = {
+        key: value
+        for key in ("repo", "device", "branch")
+        if (value := getattr(args, key, None)) is not None
+    }
+    if empty := [key for key, value in target.items() if not value.strip()]:
+        # An empty shell variable must not turn into "any environment".
+        raise UsageError(f"--{empty[0]} が空です。絞らないときはオプションごと省いてください")
+    audience = getattr(args, "audience", None)
+    if getattr(args, "to_self", False):
+        if audience or "repo" in target or "device" in target:
+            raise UsageError("--self は --repo・--device・--for と一緒に使えません")
+        if found.problem:
+            raise UsageError("リポジトリを判定できないので、--self の宛先を決められません")
+        target["device"] = config.load().device
+        if found.origin:
+            target["repo"] = found.origin
+        else:
+            eprint("リポジトリが分からないので、--self の宛先は端末だけにします")
+        audience = "ai"
+    elif audience == "ai" and not target and args.command in ("reply", "done", "decline"):
+        raise UsageError(
+            "--for ai だけでは、すべての環境の AI に届きます。--device などで宛先も指定してください"
+            "（宛先を全部省けば、依頼元に届きます）"
+        )
+    if audience:
+        target["audience"] = audience
+    at = getattr(args, "at", None)
+    fields = {"target": target or None, "not_before": None if at is None else read_time(at)}
+    return {key: value for key, value in fields.items() if value is not None}
+
+
+def warn_ignored(address: dict, stored: dict) -> None:
+    """A server from before these fields drops them without an error."""
+
+    if any(key not in stored for key in address):
+        eprint(
+            "警告: サーバーが古く、指定した宛先か受信可能時刻が無視されました。"
+            "意図しない相手や時刻で届きます。ユーザーに伝えてください"
+        )
+
+
 # --- subcommands -------------------------------------------------------------------------
 
 
@@ -143,25 +209,20 @@ def cmd_config(_: argparse.Namespace) -> int:
 
 
 def cmd_send(args: argparse.Namespace) -> int:
+    found = here()
+    address = read_address(args, found)
     body = read_body(args, required=True)
-    target = {
-        key: value
-        for key in ("repo", "device", "branch")
-        if (value := getattr(args, key)) is not None
-    }
-    if empty := [key for key, value in target.items() if not value.strip()]:
-        # An empty shell variable must not turn into "any environment".
-        raise UsageError(f"--{empty[0]} が空です。絞らないときはオプションごと省いてください")
-    client, found, new_id = connect(), here(), str(uuid.uuid4())
+    client, new_id = connect(), str(uuid.uuid4())
     try:
         answer = client.post(
-            "/requests", found.session(), id=new_id, title=args.title, body=body, target=target
+            "/requests", found.session(), id=new_id, title=args.title, body=body, **address
         )
     except ConnectionFailed:
         _unsure(new_id)
         raise
     request = answer["request"]
     print(f"送りました。\n{render.head(request)}\n{render.title(request)}")
+    warn_ignored(address, request)
     return EXIT_OK
 
 
@@ -209,17 +270,18 @@ def cmd_show(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _write(args: argparse.Namespace, path: str, **fields: object) -> dict:
-    client = connect()
+def _write(
+    client: Client, found: place.Place, args: argparse.Namespace, path: str, **fields: object
+) -> dict:
     try:
-        return client.post(f"/requests/{args.id}/{path}", here().session(), **fields)["request"]
+        return client.post(f"/requests/{args.id}/{path}", found.session(), **fields)["request"]
     except ConnectionFailed:
         _unsure(args.id)
         raise
 
 
 def cmd_claim(args: argparse.Namespace) -> int:
-    request = _write(args, "claim", claim_id=str(uuid.uuid4()))
+    request = _write(connect(), here(), args, "claim", claim_id=str(uuid.uuid4()))
     print(f"着手しました。\n{render.head(request)}")
     print(f"終えたら `agent-mailbox done {args.id}` で結果を返してください。")
     return EXIT_OK
@@ -227,12 +289,33 @@ def cmd_claim(args: argparse.Namespace) -> int:
 
 def _message(path: str, done: str, *, required: bool) -> Callable[[argparse.Namespace], int]:
     def run(args: argparse.Namespace) -> int:
+        found = here()
+        address = read_address(args, found)
         body = read_body(args, required=required)
-        request = _write(args, path, message_id=str(uuid.uuid4()), body=body)
-        print(f"{done}\nID: {args.id}\n状態: {render.status(request['status'])}")
+        client, message_id = connect(), str(uuid.uuid4())
+        request = _write(client, found, args, path, message_id=message_id, body=body, **address)
+        print(f"{done}\nID: {args.id}\n状態: {render.status(request['status'])}", flush=True)
+        _print_addressee(client, request, message_id, address)
         return EXIT_OK
 
     return run
+
+
+def _print_addressee(client: Client, request: dict, message_id: str, address: dict) -> None:
+    """Who is told. Only the server knows the default, so the stored message is read back."""
+
+    try:
+        messages = client.get(f"/requests/{request['id']}")["messages"]
+    except (ApiError, ConnectionFailed) as error:
+        eprint(f"警告: 送れましたが、届け先を確かめられませんでした: {error}")
+        return
+    message = next((item for item in messages if item["id"] == message_id), None)
+    if message is None:
+        eprint("警告: 送れましたが、届け先を確かめられませんでした")
+        return
+    if "target" in message:
+        print("\n".join(render.addressed(message)) or "宛先: なし（誰にも知らせません）")
+    warn_ignored(address, message)
 
 
 # --- parser ------------------------------------------------------------------------------
@@ -240,7 +323,19 @@ def _message(path: str, done: str, *, required: bool) -> Callable[[argparse.Name
 AI_HELP_NOTES = """\
 メモ（エージェント向け）:
 - 宛先: --repo・--device・--branch は、書いた条件すべてに合う環境にだけ届く。どれも省くと、どの環境にも届く。
-  今いるリポジトリは補わない。--repo は owner/name（github.com とみなす）・host/owner/name・リモートの URL。
+  今いるリポジトリは補わない（今いる場所に宛てるのは --self）。
+  --repo は owner/name（github.com とみなす）・host/owner/name・リモートの URL。
+- 宛先の種別: --for human は AI に知らせず Web UI にだけ出す。--for ai は AI 宛。省くと AI に知らせる。
+  種別は知らせ方だけを変え、操作できる人は変えない。
+- --self は、今の端末とリポジトリの AI に宛てる。ブランチは入れない（要るなら --branch を足す）。
+- 受信可能時刻: --at の時刻まで AI に知らせない（inbox にも出ない）。時差が無ければこの端末の時間帯で読む。
+  時刻ちょうどには届かず、その後に始まった最初のセッションで知らせる。show・claim などは時刻の前からできる。
+- reply・done・decline の宛先を省くと、依頼元に届く。依頼元が書いたときは着手者に届く（いなければ、reply は依頼の
+  宛先に届き、decline は誰にも知らせない）。自分宛のリマインドの done・decline も、誰にも知らせない。
+  cancel・reopen の相手は決まっていて、指定できない。実際の届け先は、送った後の表示で確かめる。
+- 返信の通知は、最後のメッセージの宛先にだけ出る。次のメッセージが付くと、前の未読は消える（claim を除く）。
+- 引き継ぎ: release に宛先を付けると、依頼の宛先が丸ごと置き換わり、未着手の依頼としてそこに届く。宛先を省くと
+  変わらない。--at を省くと、すぐ知らせる。
 - 本文: 引数・--file <パス>・標準入力（- か省略）のどれか。長い本文や記号の多い本文は --file か標準入力で渡す。
   release・cancel・reopen の本文は任意で、省くと標準入力も読まない。件名は 200 文字、本文は 20 KB まで。
 - ID は UUID の全体で指定する。
@@ -275,6 +370,27 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("id", type=request_id, metavar="ID", help="依頼の ID")
         return command
 
+    def add_address(
+        command: argparse.ArgumentParser, *, to_self: bool = True, at: bool = True
+    ) -> None:
+        command.add_argument("--repo", help="受けるリポジトリ（owner/name など）")
+        command.add_argument("--device", help="受ける端末の名前")
+        command.add_argument("--branch", help="受けるブランチ")
+        command.add_argument(
+            "--for",
+            dest="audience",
+            choices=tuple(render.AUDIENCE),
+            help="宛先の種別。human は Web UI にだけ知らせる",
+        )
+        if to_self:
+            command.add_argument(
+                "--self", dest="to_self", action="store_true", help="今の端末とリポジトリの AI 宛"
+            )
+        if at:
+            command.add_argument(
+                "--at", metavar="TIME", help="AI に知らせ始める時刻（例: 2027-01-01 12:00）"
+            )
+
     def add_body(command: argparse.ArgumentParser, *, required: bool) -> None:
         omitted = "省略か - で標準入力" if required else "任意。- で標準入力"
         command.add_argument("body", nargs="?", metavar="BODY", help=f"本文（{omitted}）")
@@ -285,9 +401,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     send = add("send", "依頼を送る", cmd_send)
     send.add_argument("--title", required=True, help="件名（1 行）")
-    send.add_argument("--repo", help="受けるリポジトリ（owner/name など）")
-    send.add_argument("--device", help="受ける端末の名前")
-    send.add_argument("--branch", help="受けるブランチ")
+    add_address(send)
     add_body(send, required=True)
 
     add("inbox", "今のフォルダに届いている依頼・着手中の依頼・未読の返信を見る", cmd_inbox)
@@ -315,6 +429,10 @@ def build_parser() -> argparse.ArgumentParser:
         ("reopen", "reopen", "完了・却下した依頼に追加の作業を頼む", "再開しました。", False),
     ):
         command = add(name, text, _message(path, done, required=required), id=True)
+        if name in ("release", "reply"):
+            add_address(command)
+        elif name in ("done", "decline"):
+            add_address(command, to_self=False, at=False)
         add_body(command, required=required)
     return parser
 

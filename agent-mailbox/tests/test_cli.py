@@ -1,5 +1,7 @@
 import getpass
+import subprocess
 import uuid
+from datetime import datetime
 
 import pytest
 
@@ -150,6 +152,87 @@ def test_send(server, capsys):
     assert "端末 win" in capsys.readouterr().out
 
 
+FUTURE = "2999-01-01T03:00:00.000000Z"
+
+
+def git_repository(origin="https://github.com/a/b.git"):
+    subprocess.run(["git", "init", "-q"], check=True)
+    if origin:
+        subprocess.run(["git", "remote", "add", "origin", origin], check=True)
+
+
+def test_send_without_an_address_sends_no_target(server):
+    server.on("POST", "/requests", {"request": request()})
+    assert cli.main(["send", "--title", "t", "text"]) == 0
+    assert not {"target", "not_before"} & set(server.calls[0][2])
+
+
+def test_reminder_to_self(server, capsys):
+    git_repository()
+    server.on("POST", "/requests", {"request": request(not_before=FUTURE)})
+    argv = ["send", "--title", "t", "--self", "--branch", "x", "--at", "2999-01-01 12:00", "text"]
+    assert cli.main(argv) == 0
+    body = server.calls[0][2]
+    assert body["target"] == {
+        "device": "mac",
+        "repo": "https://github.com/a/b.git",
+        "branch": "x",
+        "audience": "ai",
+    }
+    sent = datetime.fromisoformat(body["not_before"])
+    assert sent.utcoffset() is not None
+    assert sent == datetime(2999, 1, 1, 12).astimezone()  # noqa: DTZ001 - the zone of the device
+    captured = capsys.readouterr()
+    assert "受信可能: " in captured.out and "警告" not in captured.err
+
+
+@pytest.mark.parametrize("in_git", [False, True])
+def test_self_without_a_repository_names_only_the_device(server, capsys, in_git):
+    if in_git:
+        git_repository(origin=None)
+    server.on("POST", "/requests", {"request": request()})
+    assert cli.main(["send", "--title", "t", "--self", "text"]) == 0
+    assert server.calls[0][2]["target"] == {"device": "mac", "audience": "ai"}
+    assert "端末だけ" in capsys.readouterr().err
+
+
+def test_self_is_not_sent_when_git_fails(server, monkeypatch):
+    monkeypatch.setattr(cli.place, "locate", lambda: cli.place.Place(problem="broken"))
+    assert cli.main(["send", "--title", "t", "--self", "text"]) == 2
+    assert server.calls == []
+
+
+def test_time_with_an_offset(server):
+    server.on("POST", "/requests", {"request": request(not_before=FUTURE)})
+    assert cli.main(["send", "--title", "t", "--at", "2999-01-01T12:00+09:00", "text"]) == 0
+    sent = datetime.fromisoformat(server.calls[0][2]["not_before"])
+    assert sent == datetime.fromisoformat(FUTURE)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--self", "--repo", "a/b"],
+        ["--self", "--device", "mac"],
+        ["--self", "--for", "ai"],
+        ["--at", "2020-01-01 12:00"],
+        ["--at", "明日"],
+        ["--at", ""],
+        ["--device", " "],
+    ],
+)
+def test_refused_address_is_not_sent(server, options):
+    for command in (["send", "--title", "t"], ["reply", ID], ["release", ID]):
+        assert cli.main([*command, *options, "text"]) == 2
+    assert server.calls == []
+
+
+def test_an_older_server_that_ignores_the_time_is_reported(server, capsys):
+    server.on("POST", "/requests", {"request": request()})
+    assert cli.main(["send", "--title", "t", "--at", "2999-01-01 12:00", "text"]) == 0
+    assert "サーバーが古く" in capsys.readouterr().err
+
+
 def test_body_from_stdin_and_file(server, stdin, isolated):
     server.on("POST", "/requests", {"request": request()})
     (isolated / "body.md").write_bytes("\ufeffファイル".encode())
@@ -255,6 +338,25 @@ def test_list(server, capsys):
     assert ID in captured.out and "--cursor next" in captured.err
 
 
+def test_reading_shows_who_is_told_and_when(server, capsys):
+    told = message(1) | {"target": {"device": "wsl", "audience": "ai"}, "not_before": FUTURE}
+    nobody = message(2, kind="claimed") | {"target": None, "not_before": None}
+    held = request(target={"audience": "human"}, not_before=FUTURE)
+    server.on("GET", f"/requests/{ID}", {"request": held, "messages": [told, nobody]})
+    server.on("POST", f"/requests/{ID}/read", {"read": 0})
+    server.on("POST", "/inbox", inbox(replies=[{"request": request(), "messages": [told]}]))
+    server.on("GET", "/requests", {"requests": [held], "next_cursor": None})
+    assert cli.main(["show", ID]) == 0
+    shown = capsys.readouterr().out
+    assert "宛先: 人間宛" in shown and "宛先: AI宛・端末 wsl" in shown
+    assert shown.count("宛先: ") == shown.count("受信可能: ") == 2
+    assert cli.main(["inbox"]) == 0
+    assert "返信の宛先: AI宛・端末 wsl" in capsys.readouterr().out
+    assert cli.main(["list"]) == 0
+    listed = capsys.readouterr().out
+    assert "人間宛" in listed and "受信可能: " in listed
+
+
 # --- acting -------------------------------------------------------------------------------
 
 
@@ -314,10 +416,95 @@ def test_exit_codes(server, status, code, expected):
 )
 def test_messages(server, stdin, command, path):
     server.on("POST", f"/requests/{ID}/{path}", {"request": request()})
+    server.on("GET", f"/requests/{ID}", {"request": request(), "messages": []})
     assert cli.main([command, ID, "text"]) == 0
-    assert server.calls[0][2]["body"] == "text"
-    uuid.UUID(server.calls[0][2]["message_id"])
     stdin(b"piped")  # a required body falls back to stdin, an optional one ignores it
     assert cli.main([command, ID]) == 0
+    first, second = server.bodies(f"/requests/{ID}/{path}")
+    assert first["body"] == "text"
+    uuid.UUID(first["message_id"])
+    assert not {"target", "not_before"} & set(first)  # the server picks the addressee
     required = command in ("reply", "done", "decline")
-    assert server.calls[1][2]["body"] == ("piped" if required else "")
+    assert second["body"] == ("piped" if required else "")
+
+
+@pytest.fixture
+def message_id(monkeypatch):
+    """The ID that the CLI gives to its message, known in advance."""
+
+    identifier = message(1)["id"]
+    monkeypatch.setattr(cli.uuid, "uuid4", lambda: uuid.UUID(identifier))
+    return identifier
+
+
+@pytest.mark.parametrize(
+    ("command", "path"),
+    [("reply", "messages"), ("done", "done"), ("decline", "decline"), ("release", "release")],
+)
+def test_message_to_somebody_else(server, capsys, message_id, command, path):
+    target = {"device": "wsl", "audience": "ai"}
+    stored = message(1) | {"target": target, "not_before": None}
+    server.on("POST", f"/requests/{ID}/{path}", {"request": request()})
+    server.on("GET", f"/requests/{ID}", {"request": request(), "messages": [stored]})
+    assert cli.main([command, ID, "--device", "wsl", "--for", "ai", "text"]) == 0
+    assert server.bodies(f"/requests/{ID}/{path}")[0]["target"] == target
+    captured = capsys.readouterr()
+    assert "宛先: AI宛・端末 wsl" in captured.out and captured.err == ""
+
+
+@pytest.mark.parametrize("command", ["reply", "done", "decline"])
+def test_audience_alone(server, command):
+    path = "messages" if command == "reply" else command
+    server.on("POST", f"/requests/{ID}/{path}", {"request": request()})
+    server.on("GET", f"/requests/{ID}", {"request": request(), "messages": []})
+    assert cli.main([command, ID, "--for", "ai", "text"]) == 2
+    assert server.calls == []
+    assert cli.main([command, ID, "--for", "human", "text"]) == 0
+    assert server.calls[0][2]["target"] == {"audience": "human"}
+
+
+def test_postponing_keeps_the_target(server):
+    server.on("POST", f"/requests/{ID}/release", {"request": request()})
+    server.on("GET", f"/requests/{ID}", {"request": request(), "messages": []})
+    assert cli.main(["release", ID, "--at", "2999-01-01 12:00"]) == 0
+    sent = server.calls[0][2]
+    assert "not_before" in sent and "target" not in sent
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["done", ID, "--at", "2999-01-01"],
+        ["decline", ID, "--self"],
+        ["cancel", ID, "--device", "mac"],
+        ["reopen", ID, "--for", "human"],
+        ["reply", ID, "--for", "robot"],
+    ],
+)
+def test_options_that_a_command_does_not_take(argv):
+    with pytest.raises(SystemExit) as caught:
+        cli.main(argv)
+    assert caught.value.code == 2
+
+
+def test_message_that_tells_nobody(server, capsys, message_id):
+    stored = message(1) | {"target": None, "not_before": None}
+    server.on("POST", f"/requests/{ID}/done", {"request": request(status="done")})
+    server.on("GET", f"/requests/{ID}", {"request": request(), "messages": [stored]})
+    assert cli.main(["done", ID, "text"]) == 0
+    assert "誰にも知らせません" in capsys.readouterr().out
+
+
+def test_an_older_server_that_ignores_the_target_is_reported(server, capsys, message_id):
+    server.on("POST", f"/requests/{ID}/messages", {"request": request()})
+    server.on("GET", f"/requests/{ID}", {"request": request(), "messages": [message(1)]})
+    assert cli.main(["reply", ID, "--device", "wsl", "text"]) == 0
+    assert "サーバーが古く" in capsys.readouterr().err
+
+
+def test_message_succeeds_when_the_addressee_cannot_be_read(server, capsys):
+    server.on("POST", f"/requests/{ID}/messages", {"request": request()})
+    server.on("GET", f"/requests/{ID}", b"", status=500)
+    assert cli.main(["reply", ID, "text"]) == 0
+    captured = capsys.readouterr()
+    assert "返信しました" in captured.out and "確かめられません" in captured.err
