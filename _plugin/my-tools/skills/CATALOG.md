@@ -3,7 +3,7 @@
 - agent-mailbox-cli
 ---
 name: agent-mailbox-cli
-description: Sends and receives work requests between AI coding sessions on other devices, worktrees and repositories with the `agent-mailbox` CLI. Covers when a request may be sent, what its body must contain for a reader who has not seen this conversation, reporting an arrived request and getting the user's approval before claiming it, and returning results. Use when the user asks to hand work to another device, branch or repository, when a session starts with a notice of mailbox requests or replies, or when asked to check, claim, answer, finish or cancel such a request.
+description: Sends and receives work requests between AI coding sessions on other devices, worktrees and repositories with the `agent-mailbox` CLI. Covers when a request may be sent, what its body must contain for a reader who has not seen this conversation, reporting an arrived request and getting the user's approval before claiming it, returning results, leaving a timed reminder for a later session of the same environment, and passing work among three or more environments. Use when the user asks to hand work to another device, branch or repository, when work remains that can only be done after a certain time, when a session starts with a notice of mailbox requests or replies, or when asked to check, claim, answer, finish or cancel such a request.
 
 # 前提条件: `agent-mailbox` コマンドが PATH 上にインストール済みで、端末名・URL・トークンが
 # グローバル設定 ~/.config/agent-mailbox/config.toml にあること。このスキルはインストールも設定もしない。
@@ -19,7 +19,7 @@ meta:
   requires_skills: none
   status: experimental
   description: 環境をまたぐ作業依頼の送受信（agent-mailbox CLI）の判断基準
-  version: 1.0.0
+  version: 1.1.0
 ---
 
 - aim-cli
