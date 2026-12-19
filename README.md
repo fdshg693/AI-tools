@@ -43,6 +43,7 @@
 
 ## カテゴリに入れていないツール
 
+- [agent-mailbox](agent-mailbox/README.md) — 別の端末・worktree・リポジトリのセッションと、作業依頼と返信をやり取りする
 - [azspeech](azspeech/README.md) — Azure AI Speech の音声合成（将来は音声認識も）
 - [interactive-cli-wrapper](interactive-cli-wrapper/README.md) — `repo-tools.yaml` のキーは `icw`
 - [linear-cli](linear-cli/README.md)
