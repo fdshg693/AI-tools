@@ -37,6 +37,7 @@ KIND = {
     "cancelled": "取り消し",
     "reopened": "再開",
 }
+AUDIENCE = {"human": "人間", "ai": "AI"}
 
 
 def clean(text: object) -> str:
@@ -86,8 +87,22 @@ def party(value: dict | None) -> str:
 
 def target(value: dict | None) -> str:
     names = (("repo", "リポジトリ"), ("device", "端末"), ("branch", "ブランチ"))
-    given = [f"{label} {line(value[key])}" for key, label in names if (value or {}).get(key)]
+    value = value or {}
+    given = [f"{label} {line(value[key])}" for key, label in names if value.get(key)]
+    if audience := value.get("audience"):
+        given.insert(0, f"{AUDIENCE.get(str(audience), line(audience))}宛")
+        if audience != "human" and len(given) == 1:
+            given.append("どの環境でも")
     return "・".join(given) or "指定なし（どの環境でも）"
+
+
+def addressed(value: dict) -> list[str]:
+    """Who is told, and from when. Nothing for a message that tells nobody."""
+
+    lines = [f"宛先: {target(value['target'])}"] if value.get("target") is not None else []
+    if value.get("not_before"):
+        lines.append(f"受信可能: {when(value['not_before'])} から")
+    return lines
 
 
 def status(value: object) -> str:
@@ -101,7 +116,7 @@ def head(request: dict) -> str:
         f"ID: {line(request['id'])}",
         f"状態: {status(request['status'])}",
         f"送信元: {party(request['sender'])}（{when(request['created_at'])}）",
-        f"宛先: {target(request['target'])}",
+        *addressed(request),
     ]
     if claimer := request.get("claimer"):
         lines.append(f"着手: {party(claimer)}（{when(claimer.get('claimed_at'))}）")
@@ -141,7 +156,13 @@ def inbox(data: dict, branch: str | None) -> str:
                 for message in reply["messages"]
             ]
             written = [
-                f"{_kind(message)}: {party(message['author'])}（{when(message['created_at'])}）"
+                "・".join(
+                    (
+                        f"{_kind(message)}: {party(message['author'])}"
+                        f"（{when(message['created_at'])}）",
+                        *(f"返信の{text}" for text in addressed(message)),
+                    )
+                )
                 for message in reply["messages"]
             ]
             sections.append("\n".join((head(reply["request"]), *written, block(*parts))))
@@ -163,6 +184,7 @@ def thread(data: dict) -> str:
     sections = [NOTICE, head(request), block(title(request), clean(request["body"]))]
     for message in data["messages"]:
         text = f"## {_kind(message)} — {party(message['author'])}（{when(message['created_at'])}）"
+        text = "\n".join((text, *addressed(message)))
         if message.get("body"):
             text += "\n" + block(clean(message["body"]))
         sections.append(text)
@@ -174,7 +196,7 @@ def listing(requests: list[dict]) -> str:
         return "該当する依頼はありません。"
     rows = [
         f"{line(request['id'])}  {status(request['status'])}  {when(request['updated_at'])}\n"
-        f"  {party(request['sender'])} → {target(request['target'])}\n"
+        f"  {party(request['sender'])} → {'  '.join(addressed(request))}\n"
         f"  {block(title(request)).replace(chr(10), ' ')}"
         for request in requests
     ]

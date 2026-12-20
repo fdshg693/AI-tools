@@ -6,24 +6,32 @@ import argparse
 import json
 import sys
 import warnings
+from collections import Counter
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from ..catalog import discover_catalog
 from ..config import create_source
 from ..index.build import (
     DEFAULT_MAX_AGE_DAYS,
     index_age,
-    index_records_match,
+    index_entries_match,
     is_fresh,
     make_index,
     read_index,
     write_index,
 )
+from ..index.entries import ENTRY_KINDS, SkippedKind, collect_entries, load_kind_entries
 from ..index.embedding import EMBEDDING_MODEL, missing_api_key_message, resolve_api_key
 from ..index.search import search_index
-from ..models import CatalogError, EmbeddingError, IndexError, SearchResult, SourceError
+from ..models import (
+    CatalogError,
+    EmbeddingError,
+    IndexEntry,
+    IndexError,
+    SearchResult,
+    SourceError,
+)
 from .arguments import (
     _examples,
     _add_runtime_arguments,
@@ -37,7 +45,7 @@ from .arguments import (
 def _add_index_command(commands) -> None:
     index = commands.add_parser(
         "index",
-        help="build and search the CLI-only skill index (lexical + embeddings)",
+        help="build and search the CLI-only index of skills, hooks, and tools (lexical + embeddings)",
         description=(
             "The CLI's own index (index.path), separate from the skills site's index. "
             "Building needs OPENROUTER_API_KEY in the environment (or in tools/skill-tools/.env "
@@ -55,19 +63,29 @@ def _add_search_command(sub) -> None:
         "search",
         help="search the CLI-only global index snapshot",
         description=(
-            "Search the saved index only; a GitHub source is not fetched again. A missing "
-            "index, a missing API key, or an index of another source exits non-zero; a "
-            "fingerprint mismatch or an old index only warns. With a local source, results no "
+            "Rank the skills, distributable hooks, and registered tools in the saved index "
+            "together; --kind narrows the search. The `canonicalId` of a result is what "
+            "`skills install`, `hooks install`, or `tools install` accepts for its kind "
+            "(`tools install` needs a local source). "
+            "A GitHub source is not fetched again. A missing index, a missing API key, or an "
+            "index of another source exits non-zero; a fingerprint mismatch or an old index only warns. With a local source, results no "
             "longer in the source's catalog are warned about (`inSourceCatalog: false` in "
             "--json); run `index build` to refresh."
         ),
         epilog=_examples(
             'skill-tools index search --query "search skills locally with vectors"',
-            'skill-tools index search -q "..." --top 5 --json',
+            'skill-tools index search -q "..." --kind skill --top 5 --json',
+            'skill-tools index search -q "..." --kind hook --kind tool',
         ),
     )
     _add_runtime_arguments(search)
     search.add_argument("--query", "-q", required=True, help="search query")
+    search.add_argument(
+        "--kind",
+        action="append",
+        choices=ENTRY_KINDS,
+        help="search only this kind; repeatable (default: every kind)",
+    )
     search.add_argument("--top", "-k", type=int, default=10, help="number of results to show")
     search.add_argument("--json", action="store_true", help="write results as JSON")
 
@@ -77,9 +95,10 @@ def _add_build_index_command(sub) -> None:
         "build",
         help="rebuild the CLI-only global index from the configured source",
         description=(
-            "Write the CLI index for the configured source. The rebuild is skipped while the "
-            "index is younger than --max-age-days and the registered skills' text and the "
-            "embedding settings are unchanged."
+            "Write the CLI index for the configured source: its skills, distributable hooks, "
+            "and registered tools. The rebuild is skipped while the index is younger than "
+            "--max-age-days and the entries and the embedding settings are unchanged. When the "
+            "hook or tool catalog cannot be read, that kind is left out with a warning."
         ),
         epilog=_examples("skill-tools index build", "skill-tools index build --force"),
     )
@@ -135,35 +154,52 @@ def _read_search_index(config):
 _UNKNOWN_IDS_SHOWN = 5
 
 
-def _check_results_in_catalog(config, results: Sequence[SearchResult]) -> list[bool] | None:
+def _check_results_in_catalog(config, results: Sequence[SearchResult]) -> list[bool | None]:
     """Whether each result is in the configured local source's current catalog.
 
     The index is matched on source identity, not content, so it can still list
-    skills that were moved or unregistered since it was built; installing such an
-    ID fails with ``skill not found``. Results are shown as stored either way.
-    Only a local source is checked (``None`` otherwise, or when the catalog cannot
-    be read): a GitHub source must not touch the network here.
+    items that were moved, unregistered, or no longer distributed since it was
+    built; installing such an ID fails. Results are shown as stored either way.
+    Only the catalogs of the kinds found are read, and one that cannot be read
+    leaves only its own kind unchecked (``None``). Only a local source is checked:
+    a GitHub source must not touch the network here.
     """
 
     if config.source.type != "local" or not results:
-        return None
+        return [None] * len(results)
     try:
-        known = {record.canonical_id for record in discover_catalog(create_source(config))}
-    except (CatalogError, SourceError) as exc:
+        source = create_source(config)
+    except SourceError as exc:
         print(
             f"warning: could not check results against the source catalog: {exc}", file=sys.stderr
         )
-        return None
-    return [result.canonical_id in known for result in results]
+        return [None] * len(results)
+    known: dict[str, set[str]] = {}
+    for kind in ENTRY_KINDS:
+        if all(result.kind != kind for result in results):
+            continue
+        try:
+            entries = load_kind_entries(source, kind)
+        except (CatalogError, SourceError) as exc:
+            print(
+                f"warning: could not check {kind} results against the source catalog: {exc}",
+                file=sys.stderr,
+            )
+            continue
+        known[kind] = {entry.canonical_id for entry in entries}
+    return [
+        result.canonical_id in known[result.kind] if result.kind in known else None
+        for result in results
+    ]
 
 
 def _warn_about_unknown_results(
-    results: Sequence[SearchResult], in_catalog: Sequence[bool] | None
+    results: Sequence[SearchResult], in_catalog: Sequence[bool | None]
 ) -> None:
-    if in_catalog is None:
-        return
     unknown = [
-        result.canonical_id for result, ok in zip(results, in_catalog, strict=False) if not ok
+        f"{result.kind} {result.canonical_id}"
+        for result, ok in zip(results, in_catalog, strict=False)
+        if ok is False
     ]
     if not unknown:
         return
@@ -179,30 +215,37 @@ def _warn_about_unknown_results(
 
 
 def _result_payload(result: SearchResult, in_source_catalog: bool | None) -> dict[str, Any]:
-    return {
+    payload: dict[str, Any] = {
+        "kind": result.kind,
         "path": result.path,
         "canonicalId": result.canonical_id,
         "name": result.name,
         "description": result.description,
         "tool": result.tool,
         "plugin": result.plugin,
-        "status": {"key": result.status},
+        "status": None if result.status is None else {"key": result.status},
         "score": result.score,
         "snippet": result.snippet,
         "inSourceCatalog": in_source_catalog,
     }
+    if result.agents is not None:
+        payload["agents"] = list(result.agents)
+    if result.install is not None:
+        payload["install"] = result.install
+    return payload
 
 
 def _print_search_table(results: Sequence[SearchResult]) -> None:
     if not results:
         print("(no results)")
         return
-    print("\t".join(["score", "canonical_id", "path", "name", "snippet"]))
+    print("\t".join(["score", "kind", "canonical_id", "path", "name", "snippet"]))
     for result in results:
         print(
             "\t".join(
                 [
                     f"{result.score:.4f}",
+                    result.kind,
                     result.canonical_id,
                     result.path,
                     result.name,
@@ -231,13 +274,14 @@ def _command_search(
         raise CatalogError("--top must not be negative")
     api_key = _resolve_api_key_or_raise(embedder)
     index = _read_search_index(config)
-    results = search_index(args.query, index, top_k=args.top, embedder=embedder, api_key=api_key)
+    results = search_index(
+        args.query, index, kinds=args.kind, top_k=args.top, embedder=embedder, api_key=api_key
+    )
     in_catalog = _check_results_in_catalog(config, results)
     _warn_about_unknown_results(results, in_catalog)
     if args.json:
-        flags = in_catalog if in_catalog is not None else [None] * len(results)
         payload = [
-            _result_payload(result, flag) for result, flag in zip(results, flags, strict=False)
+            _result_payload(result, flag) for result, flag in zip(results, in_catalog, strict=False)
         ]
         print(json.dumps(payload, indent=2))
     else:
@@ -252,15 +296,29 @@ def _existing_index(config):
         return None
 
 
-def _skip_for_freshness(args: argparse.Namespace, config, previous, records) -> bool:
-    """Skip only when both index age and searchable bodies are current."""
+def _skip_for_freshness(args: argparse.Namespace, config, previous, entries) -> bool:
+    """Skip only when both the index age and every indexed entry are current."""
 
     if getattr(args, "force", False) or previous is None:
         return False
     max_age_days = getattr(args, "max_age_days", DEFAULT_MAX_AGE_DAYS)
     if not _index_matches_configured_source(previous, config):
         return False
-    return is_fresh(previous, max_age_days) and index_records_match(previous, records)
+    return is_fresh(previous, max_age_days) and index_entries_match(previous, entries)
+
+
+def _warn_about_skipped_kinds(skipped: Sequence[SkippedKind]) -> None:
+    for item in skipped:
+        print(
+            f"warning: {item.kind}s are left out of the index because their catalog could not "
+            f"be read: {item.reason}; fix it and run `skill-tools index build` again",
+            file=sys.stderr,
+        )
+
+
+def _kind_counts(entries: Sequence[IndexEntry]) -> str:
+    counts = Counter(entry.kind for entry in entries)
+    return ", ".join(f"{kind}s: {counts[kind]}" for kind in ENTRY_KINDS)
 
 
 def _command_build_index(
@@ -271,8 +329,9 @@ def _command_build_index(
     config = _load_runtime_config(args, cwd)
     previous = _existing_index(config)
     source = create_source(config)
-    records = discover_catalog(source)
-    if _skip_for_freshness(args, config, previous, records):
+    entries, skipped = collect_entries(source)
+    _warn_about_skipped_kinds(skipped)
+    if _skip_for_freshness(args, config, previous, entries):
         print(
             f"Index is up to date: {config.index.path} "
             f"(builtAt: {previous.get('builtAt')}); use --force to rebuild"
@@ -283,11 +342,11 @@ def _command_build_index(
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         _resolve_api_key_or_raise(embedder)
-        index = make_index(records, source, previous=previous, embedder=embedder, stats=stats)
+        index = make_index(entries, source, previous=previous, embedder=embedder, stats=stats)
         write_index(index, config.index.path, source)
     _print_warnings(caught)
     print(
-        f"Wrote {len(index['skills'])} skills to {config.index.path} "
+        f"Wrote {len(entries)} entries ({_kind_counts(entries)}) to {config.index.path} "
         f"(embeddingModel: {index.get('embeddingModel', EMBEDDING_MODEL)}, "
         f"embedded: {stats.get('embedded', 0)}, reused: {stats.get('reused', 0)})"
     )
