@@ -41,8 +41,8 @@ cp tools/llm/aim/.env.example tools/llm/aim/.env
 aim --prompt "フランスの首都は？"
 
 # 標準入力からプロンプトを渡す（--prompt 省略時は stdin を読む）
-echo "フランスの首都は？" | aim --model ds-flash
-cat prompt.txt | aim --model kimi
+echo "フランスの首都は？" | aim
+cat prompt.txt | aim
 
 # プロンプト中の @path をファイル内容に展開して1回呼び出す
 aim --prompt "@src/foo.py を要約して"
@@ -64,8 +64,7 @@ aim --list-models
 
 # 入力・出力単価（$/M tokens、最悪ケース）を表示。APIキー不要
 aim --cost
-aim --cost --model kimi
-aim --cost --format json --model ds-flash
+aim --cost --format json
 
 # Web Search/Web Fetch（OpenRouter Server Tools）を有効にして呼び出す
 aim --web --prompt "2026年8月時点の最新ニュースは？"
@@ -89,25 +88,7 @@ aim --web --prompt "2026年8月時点の最新ニュースは？"
 
 ### 利用可能なモデル
 
-`--model` に指定できる略記・デフォルト・各モデルの説明は `tools/llm/aim/models.json` がSSOT。範囲外の略記はエラーになる。
-
-```json
-{
-  "default": "ds-flash",
-  "models": {
-    "ds-flash": {
-      "enable": true,
-      "id": "deepseek/deepseek-v4.1-flash-1214",
-      "description": "標準の選択（registry/models.yaml の simple）。特に理由がなければこれを使う。"
-    },
-    "kimi": {
-      "enable": true,
-      "id": "moonshotai/kimi-k3.1-pro",
-      "description": "ds-flash の応答が明らかに不十分なときのエスカレーション先（registry/models.yaml の daily）。"
-    }
-  }
-}
-```
+`--model` に指定できる略記・デフォルト・各モデルの説明は、その PC の `tools/llm/aim/models.json` が SSOT（gitignore）。コミットされている見本は [`models.json.example`](models.json.example) で、ファイルの形だけを示す。特定の略記を、どの PC でも使える基本線にはしない。範囲外の略記はエラーになる。使える略記は `aim --list-models`。
 
 - 追加・改名・有効/無効・デフォルト変更・説明の更新は `models.json` を編集するだけ。コードや README の表は触らない
 - `enable` は必須の真偽値。`true` のモデルだけが `--model` / `--list-models` / `--ai-help` とライブラリの `MODELS` に出る。定義は残したまま外すときは削除せず `false` にする
@@ -151,7 +132,7 @@ aim --web --prompt "2026年8月時点の最新ニュースは？"
 
 - 付けない場合は従来通り（ツール定義は送らない）
 - 付けた場合、ツール定義がリクエストに追加される分、使わなかったとしてもprompt tokens・costがわずかに増える
-- モデルによっては関連するプロンプトでも検索を呼ばないことがある（当時の既定モデルで検証時、最新情報が必要なプロンプトでも`--web`だけでは検索が呼ばれないケースを確認済み）。使わせたい場合はプロンプト内で明示的にWeb検索の利用を指示すると成功率が上がる
+- モデルによっては関連するプロンプトでも検索を呼ばないことがある（検証時、最新情報が必要なプロンプトでも`--web`だけでは検索が呼ばれないケースを確認済み）。使わせたい場合はプロンプト内で明示的にWeb検索の利用を指示すると成功率が上がる
 - ログ（`calls.jsonl`）にツール使用有無を記録するフィールドは無い。Server Tools分のコストは既存の`cost`フィールド（`usage`由来）に含まれる
 
 ## ログ
