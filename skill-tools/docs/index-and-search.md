@@ -13,6 +13,7 @@
 | `tool`  | `repo-tools.yaml` の全ツール                                    | 登録名                               | 登録名・説明・登録パス直下の `README.md`（あれば） | `tools install <canonicalId>`                 |
 
 - 検索は local source と GitHub source の両方で動きます。ただし `tools install` は local source だけなので、GitHub source で見つけたツールを入れるには clone が要ります。
+- GitHub source の `index build` は、項目ごとに API を 1 回以上呼びます（175 件で約 1 分半）。未認証の上限（60 回/時）では足りないので、環境変数 `GITHUB_TOKEN` を設定してください。`index search` は GitHub に接続しません。
 - フックまたはツールのカタログが読めないとき（サブモジュールが未初期化など）、`index build` は stderr に警告してその種類だけを飛ばし、残りでインデックスを作ります。スキルの不備は終了コード `2` で止まります。
 - ワークフローと配布しないフックは対象外です。`workflows list`・`hooks list --all` で見ます。
 
