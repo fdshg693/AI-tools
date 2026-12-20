@@ -15,6 +15,7 @@ from .embedding import (
     resolve_api_key,
 )
 from .build import read_index
+from .entries import KIND_SKILL
 from ..models import EmbeddingError, SearchResult
 from ..source import display_skill_path
 
@@ -68,7 +69,7 @@ def _bm25_scores(query: str, rows: Sequence[Mapping[str, Any]]) -> list[tuple[in
     totals: dict[int, float] = {}
     for index, score in scores:
         totals[index] = totals.get(index, 0.0) + score
-    return sorted(totals.items(), key=lambda item: (-item[1], rows[item[0]]["path"]))
+    return sorted(totals.items(), key=lambda item: (-item[1], rows[item[0]]["canonicalId"]))
 
 
 def _snippet(text: str, query: str) -> str | None:
@@ -96,7 +97,7 @@ def search_index(
     embedder: Callable[[Sequence[str]], Sequence[Sequence[float]]] | None = None,
     api_key: str | None = None,
 ) -> list[SearchResult]:
-    """Rank only immutable snapshot rows; no source tree is rescanned."""
+    """Rank the snapshot's skill rows only; no source tree is rescanned."""
 
     if not isinstance(query, str) or not query.strip():
         raise ValueError("query must be a non-empty string")
@@ -115,14 +116,15 @@ def search_index(
     descriptor = index.get("source", {}).get("descriptor")
     if not isinstance(descriptor, dict):
         descriptor = None
-    rows = index["skills"]
+    # Filter before ranking: BM25 statistics and RRF ranks depend on the searched set.
+    rows = [row for row in index["entries"] if row["kind"] == KIND_SKILL]
     semantic: list[tuple[int, float]] = []
     for row_index, row in enumerate(rows):
         score = cosine_similarity(query_embedding, row["embedding"])
         if not math.isfinite(score):
             continue
         semantic.append((row_index, score))
-    semantic.sort(key=lambda item: (-item[1], rows[item[0]]["path"]))
+    semantic.sort(key=lambda item: (-item[1], rows[item[0]]["canonicalId"]))
     semantic_ranks = {row_index: rank for rank, (row_index, _) in enumerate(semantic, 1)}
     lexical = _bm25_scores(query, rows)
     lexical_ranks = {row_index: rank for rank, (row_index, _) in enumerate(lexical, 1)}
@@ -135,7 +137,7 @@ def search_index(
                 for rank in (semantic_ranks.get(row_index), lexical_ranks.get(row_index))
                 if rank is not None
             ),
-            rows[row_index]["path"],
+            rows[row_index]["canonicalId"],
         ),
     )
     results: list[SearchResult] = []
@@ -149,7 +151,7 @@ def search_index(
         results.append(
             SearchResult(
                 path=display_skill_path(row["path"], descriptor),
-                canonical_id=row["path"],
+                canonical_id=row["canonicalId"],
                 name=row["name"],
                 description=row["description"],
                 tool=row["tool"],

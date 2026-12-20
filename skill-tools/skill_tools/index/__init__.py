@@ -17,12 +17,21 @@ from .embedding import (
     attach_embeddings,
 )
 
+from .entries import (
+    ENTRY_KINDS,
+    SkippedKind,
+    skill_entries,
+    hook_entries,
+    tool_entries,
+    collect_entries,
+)
+
 from .build import (
     INDEX_SCHEMA_VERSION,
     DEFAULT_MAX_AGE_DAYS,
     MAX_LEXICAL_TEXT_BYTES,
     lexical_hash,
-    index_records_match,
+    index_entries_match,
     validate_index,
     utc_now,
     parse_built_at,
@@ -52,11 +61,17 @@ __all__ = [
     "fetch_embeddings",
     "fetch_embeddings_batched",
     "attach_embeddings",
+    "ENTRY_KINDS",
+    "SkippedKind",
+    "skill_entries",
+    "hook_entries",
+    "tool_entries",
+    "collect_entries",
     "INDEX_SCHEMA_VERSION",
     "DEFAULT_MAX_AGE_DAYS",
     "MAX_LEXICAL_TEXT_BYTES",
     "lexical_hash",
-    "index_records_match",
+    "index_entries_match",
     "validate_index",
     "utc_now",
     "parse_built_at",

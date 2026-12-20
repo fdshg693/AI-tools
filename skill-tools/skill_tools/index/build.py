@@ -20,10 +20,11 @@ from .embedding import (
     build_embedding_text,
     hash_embedding_text,
 )
-from ..models import IndexError, SkillRecord, record_to_index_row
+from .entries import ENTRY_KINDS, KIND_HOOK, KIND_SKILL, KIND_TOOL
+from ..models import IndexEntry, IndexError
 from ..source import CatalogSource, fingerprint_key
 
-INDEX_SCHEMA_VERSION = 2
+INDEX_SCHEMA_VERSION = 3
 DEFAULT_MAX_AGE_DAYS = 7
 MAX_LEXICAL_TEXT_BYTES = 1024 * 1024
 
@@ -32,13 +33,20 @@ def lexical_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def index_records_match(index: Mapping[str, Any], records: Sequence[SkillRecord]) -> bool:
-    rows = {row["path"]: row for row in index.get("skills", []) if isinstance(row, dict)}
-    return len(rows) == len(records) and all(
-        (row := rows.get(record.canonical_id)) is not None
-        and row.get("lexicalHash") == lexical_hash(record.body)
-        and row.get("embeddingHash") == hash_embedding_text(build_embedding_text(record))
-        for record in records
+_DERIVED_ROW_KEYS = {"lexicalHash", "lexicalText", "embedding", "embeddingHash"}
+
+
+def index_entries_match(index: Mapping[str, Any], entries: Sequence[IndexEntry]) -> bool:
+    """Whether the index holds exactly ``entries``, including their displayed metadata."""
+
+    rows = {(row["kind"], row["canonicalId"]): row for row in index["entries"]}
+    return len(rows) == len(entries) and all(
+        (row := rows.get((entry.kind, entry.canonical_id))) is not None
+        and row["lexicalHash"] == lexical_hash(entry.lexical_text)
+        and row["embeddingHash"] == hash_embedding_text(build_embedding_text(entry))
+        and {key: value for key, value in row.items() if key not in _DERIVED_ROW_KEYS}
+        == entry.metadata()
+        for entry in entries
     )
 
 
@@ -53,29 +61,45 @@ def _is_number_list(value: object, dimensions: int) -> bool:
     )
 
 
+def _is_string_list(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+_ROW_STRING_KEYS = (
+    "kind",
+    "canonicalId",
+    "path",
+    "name",
+    "description",
+    "embeddingHash",
+    "lexicalHash",
+    "lexicalText",
+)
+_KIND_STRING_KEYS = {KIND_SKILL: ("tool", "plugin"), KIND_HOOK: (), KIND_TOOL: ("install",)}
+_KIND_LIST_KEYS = {KIND_SKILL: ("files",), KIND_HOOK: ("agents", "requiresTools"), KIND_TOOL: ()}
+
+
 def _validate_row(row: object) -> None:
     if not isinstance(row, dict):
-        raise IndexError("CLI skill index contains a non-object skill row")
-    for key in (
-        "path",
-        "name",
-        "description",
-        "tool",
-        "plugin",
-        "embeddingHash",
-        "lexicalHash",
-        "lexicalText",
-    ):
+        raise IndexError("CLI skill index contains a non-object row")
+    for key in _ROW_STRING_KEYS:
         if not isinstance(row.get(key), str):
-            raise IndexError(f"CLI skill index skill row is missing string field: {key}")
-    status = row.get("status")
-    if not isinstance(status, dict) or not isinstance(status.get("key"), str):
-        raise IndexError("CLI skill index skill row has an invalid status")
-    files = row.get("files")
-    if not isinstance(files, list) or not all(isinstance(item, str) for item in files):
-        raise IndexError("CLI skill index skill row has an invalid files list")
+            raise IndexError(f"CLI skill index row is missing string field: {key}")
+    kind = row["kind"]
+    if kind not in ENTRY_KINDS:
+        raise IndexError(f"CLI skill index row has an unknown kind: {kind!r}; rebuild the index")
+    for key in _KIND_STRING_KEYS[kind]:
+        if not isinstance(row.get(key), str):
+            raise IndexError(f"CLI skill index {kind} row is missing string field: {key}")
+    for key in _KIND_LIST_KEYS[kind]:
+        if not _is_string_list(row.get(key)):
+            raise IndexError(f"CLI skill index {kind} row has an invalid {key} list")
+    if kind == KIND_SKILL:
+        status = row.get("status")
+        if not isinstance(status, dict) or not isinstance(status.get("key"), str):
+            raise IndexError("CLI skill index skill row has an invalid status")
     if not _is_number_list(row.get("embedding"), EMBEDDING_DIMENSIONS):
-        raise IndexError("CLI skill index skill row has an invalid embedding")
+        raise IndexError("CLI skill index row has an invalid embedding")
 
 
 def validate_index(index: object) -> dict[str, Any]:
@@ -84,7 +108,10 @@ def validate_index(index: object) -> dict[str, Any]:
     if not isinstance(index, dict):
         raise IndexError("CLI skill index must contain a JSON object")
     if index.get("schemaVersion") != INDEX_SCHEMA_VERSION:
-        raise IndexError("CLI skill index schema version is unsupported; rebuild the index")
+        raise IndexError(
+            "CLI skill index schema version is unsupported; "
+            "rebuild the index with `skill-tools index build`"
+        )
     if index.get("embeddingModel") != EMBEDDING_MODEL:
         raise IndexError("CLI skill index embedding model is unsupported; rebuild the index")
     if index.get("embeddingDimensions") != EMBEDDING_DIMENSIONS:
@@ -99,9 +126,9 @@ def validate_index(index: object) -> dict[str, Any]:
         raise IndexError("CLI skill index has invalid source metadata; rebuild the index")
     if "builtAt" in index and not isinstance(index.get("builtAt"), str):
         raise IndexError("CLI skill index has an invalid builtAt; rebuild the index")
-    rows = index.get("skills")
+    rows = index.get("entries")
     if not isinstance(rows, list):
-        raise IndexError("CLI skill index skills must be a list")
+        raise IndexError("CLI skill index entries must be a list")
     for row in rows:
         _validate_row(row)
     return index
@@ -209,7 +236,7 @@ def write_index(index: Mapping[str, Any], path: Path, source: CatalogSource | No
 
 
 def make_index(
-    records: Sequence[SkillRecord],
+    entries: Sequence[IndexEntry],
     source: CatalogSource,
     *,
     previous: Mapping[str, Any] | None = None,
@@ -238,26 +265,27 @@ def make_index(
         except IndexError:
             previous_index = None
     rows = attach_embeddings(
-        records, previous_index, embedder=embedder, api_key=api_key, stats=stats
+        entries, previous_index, embedder=embedder, api_key=api_key, stats=stats
     )
     indexed_rows = []
-    for record, (embedding, embedding_hash) in zip(records, rows, strict=True):
-        body_size = len(record.body.encode("utf-8"))
-        lexical_text = record.body if body_size <= MAX_LEXICAL_TEXT_BYTES else ""
-        if body_size > MAX_LEXICAL_TEXT_BYTES:
+    for entry, (embedding, embedding_hash) in zip(entries, rows, strict=True):
+        lexical_text = entry.lexical_text
+        if len(lexical_text.encode("utf-8")) > MAX_LEXICAL_TEXT_BYTES:
             warnings.warn(
-                f"{record.canonical_id}: SKILL.md body exceeds the "
-                f"{MAX_LEXICAL_TEXT_BYTES}-byte lexical indexing limit; excluded from search",
+                f"{entry.kind} {entry.canonical_id}: text exceeds the "
+                f"{MAX_LEXICAL_TEXT_BYTES}-byte lexical indexing limit; excluded from "
+                "lexical search",
                 stacklevel=2,
             )
+            lexical_text = ""
         indexed_rows.append(
-            record_to_index_row(
-                record,
-                embedding,
-                embedding_hash,
-                lexical_hash(record.body),
-                lexical_text,
-            )
+            {
+                **entry.metadata(),
+                "lexicalHash": lexical_hash(entry.lexical_text),
+                "lexicalText": lexical_text,
+                "embedding": embedding,
+                "embeddingHash": embedding_hash,
+            }
         )
     return {
         "schemaVersion": INDEX_SCHEMA_VERSION,
@@ -269,5 +297,5 @@ def make_index(
             "fingerprint": dict(source.fingerprint),
             "fingerprintKey": fingerprint_key(source.fingerprint),
         },
-        "skills": indexed_rows,
+        "entries": indexed_rows,
     }

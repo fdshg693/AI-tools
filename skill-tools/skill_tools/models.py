@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
@@ -131,6 +132,36 @@ class HookRecord:
 
 
 @dataclass(frozen=True)
+class IndexEntry:
+    """One searchable item of any kind, as the index build sees it.
+
+    ``(kind, canonical_id)`` is unique; ``canonical_id`` is what the matching
+    ``install`` command accepts. ``path`` is source-relative and for display.
+    ``attributes`` holds the JSON-ready row fields only this kind has.
+    """
+
+    kind: str
+    canonical_id: str
+    path: str
+    name: str
+    description: str
+    lexical_text: str
+    attributes: Mapping[str, Any]
+
+    def metadata(self) -> dict[str, Any]:
+        """The index row fields copied as they are (everything but text and vector)."""
+
+        return {
+            "kind": self.kind,
+            "canonicalId": self.canonical_id,
+            "path": self.path,
+            "name": self.name,
+            "description": self.description,
+            **self.attributes,
+        }
+
+
+@dataclass(frozen=True)
 class SearchResult:
     """A ranked search result from a CLI index snapshot."""
 
@@ -143,27 +174,3 @@ class SearchResult:
     status: str
     score: float
     snippet: str | None
-
-
-def record_to_index_row(
-    record: SkillRecord,
-    embedding: list[float],
-    embedding_hash: str,
-    lexical_hash: str,
-    lexical_text: str,
-) -> dict[str, Any]:
-    """Serialize a record without coupling the index to catalog objects."""
-
-    return {
-        "path": record.canonical_id,
-        "name": record.name,
-        "description": record.description,
-        "lexicalHash": lexical_hash,
-        "lexicalText": lexical_text,
-        "tool": record.tool,
-        "plugin": record.plugin,
-        "status": {"key": record.status},
-        "files": [path.as_posix() for path in record.files],
-        "embedding": embedding,
-        "embeddingHash": embedding_hash,
-    }

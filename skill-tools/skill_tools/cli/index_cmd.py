@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 import warnings
+from collections import Counter
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -15,15 +16,23 @@ from ..config import create_source
 from ..index.build import (
     DEFAULT_MAX_AGE_DAYS,
     index_age,
-    index_records_match,
+    index_entries_match,
     is_fresh,
     make_index,
     read_index,
     write_index,
 )
+from ..index.entries import ENTRY_KINDS, SkippedKind, collect_entries
 from ..index.embedding import EMBEDDING_MODEL, missing_api_key_message, resolve_api_key
 from ..index.search import search_index
-from ..models import CatalogError, EmbeddingError, IndexError, SearchResult, SourceError
+from ..models import (
+    CatalogError,
+    EmbeddingError,
+    IndexEntry,
+    IndexError,
+    SearchResult,
+    SourceError,
+)
 from .arguments import (
     _examples,
     _add_runtime_arguments,
@@ -55,7 +64,7 @@ def _add_search_command(sub) -> None:
         "search",
         help="search the CLI-only global index snapshot",
         description=(
-            "Search the saved index only; a GitHub source is not fetched again. A missing "
+            "Search the skills in the saved index only; a GitHub source is not fetched again. A missing "
             "index, a missing API key, or an index of another source exits non-zero; a "
             "fingerprint mismatch or an old index only warns. With a local source, results no "
             "longer in the source's catalog are warned about (`inSourceCatalog: false` in "
@@ -77,9 +86,10 @@ def _add_build_index_command(sub) -> None:
         "build",
         help="rebuild the CLI-only global index from the configured source",
         description=(
-            "Write the CLI index for the configured source. The rebuild is skipped while the "
-            "index is younger than --max-age-days and the registered skills' text and the "
-            "embedding settings are unchanged."
+            "Write the CLI index for the configured source: its skills, distributable hooks, "
+            "and registered tools. The rebuild is skipped while the index is younger than "
+            "--max-age-days and the entries and the embedding settings are unchanged. When the "
+            "hook or tool catalog cannot be read, that kind is left out with a warning."
         ),
         epilog=_examples("skill-tools index build", "skill-tools index build --force"),
     )
@@ -248,15 +258,29 @@ def _existing_index(config):
         return None
 
 
-def _skip_for_freshness(args: argparse.Namespace, config, previous, records) -> bool:
-    """Skip only when both index age and searchable bodies are current."""
+def _skip_for_freshness(args: argparse.Namespace, config, previous, entries) -> bool:
+    """Skip only when both the index age and every indexed entry are current."""
 
     if getattr(args, "force", False) or previous is None:
         return False
     max_age_days = getattr(args, "max_age_days", DEFAULT_MAX_AGE_DAYS)
     if not _index_matches_configured_source(previous, config):
         return False
-    return is_fresh(previous, max_age_days) and index_records_match(previous, records)
+    return is_fresh(previous, max_age_days) and index_entries_match(previous, entries)
+
+
+def _warn_about_skipped_kinds(skipped: Sequence[SkippedKind]) -> None:
+    for item in skipped:
+        print(
+            f"warning: {item.kind}s are left out of the index because their catalog could not "
+            f"be read: {item.reason}; fix it and run `skill-tools index build` again",
+            file=sys.stderr,
+        )
+
+
+def _kind_counts(entries: Sequence[IndexEntry]) -> str:
+    counts = Counter(entry.kind for entry in entries)
+    return ", ".join(f"{kind}s: {counts[kind]}" for kind in ENTRY_KINDS)
 
 
 def _command_build_index(
@@ -267,8 +291,9 @@ def _command_build_index(
     config = _load_runtime_config(args, cwd)
     previous = _existing_index(config)
     source = create_source(config)
-    records = discover_catalog(source)
-    if _skip_for_freshness(args, config, previous, records):
+    entries, skipped = collect_entries(source)
+    _warn_about_skipped_kinds(skipped)
+    if _skip_for_freshness(args, config, previous, entries):
         print(
             f"Index is up to date: {config.index.path} "
             f"(builtAt: {previous.get('builtAt')}); use --force to rebuild"
@@ -279,11 +304,11 @@ def _command_build_index(
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         _resolve_api_key_or_raise(embedder)
-        index = make_index(records, source, previous=previous, embedder=embedder, stats=stats)
+        index = make_index(entries, source, previous=previous, embedder=embedder, stats=stats)
         write_index(index, config.index.path, source)
     _print_warnings(caught)
     print(
-        f"Wrote {len(index['skills'])} skills to {config.index.path} "
+        f"Wrote {len(entries)} entries ({_kind_counts(entries)}) to {config.index.path} "
         f"(embeddingModel: {index.get('embeddingModel', EMBEDDING_MODEL)}, "
         f"embedded: {stats.get('embedded', 0)}, reused: {stats.get('reused', 0)})"
     )

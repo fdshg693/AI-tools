@@ -11,6 +11,7 @@ from skill_tools.index import (
     is_fresh,
     make_index,
     read_index,
+    skill_entries,
     utc_now,
     validate_index,
     write_index,
@@ -24,6 +25,10 @@ def vector(first: float) -> list[float]:
     values = [0.0] * 1536
     values[0] = first
     return values
+
+
+def load_entries(source: LocalSource):
+    return skill_entries(discover_catalog(source))
 
 
 def make_source(tmp_path: Path) -> LocalSource:
@@ -50,7 +55,7 @@ def test_index_is_source_bound_and_atomic(tmp_path: Path) -> None:
         "---\nname: alpha\ndescription: alpha description\n---\n\n# alpha local body\n",
         encoding="utf-8",
     )
-    records = discover_catalog(source)
+    records = load_entries(source)
     calls: list[list[str]] = []
 
     def embedder(texts):
@@ -59,12 +64,12 @@ def test_index_is_source_bound_and_atomic(tmp_path: Path) -> None:
 
     index = make_index(records, source, embedder=embedder)
     assert len(calls) == 1
-    assert index["schemaVersion"] == 2
-    assert "# alpha" in index["skills"][0]["lexicalText"]
-    assert index["skills"][0]["lexicalHash"]
+    assert index["schemaVersion"] == 3
+    assert "# alpha" in index["entries"][0]["lexicalText"]
+    assert index["entries"][0]["lexicalHash"]
     index_path = tmp_path / "cache" / "skill-index.json"
     write_index(index, index_path, source)
-    assert read_index(index_path, expected_fingerprint=source.fingerprint)["skills"]
+    assert read_index(index_path, expected_fingerprint=source.fingerprint)["entries"]
     assert not list(index_path.parent.glob("*.tmp"))
     with pytest.raises(IndexError, match="another source"):
         read_index(index_path, expected_fingerprint={"type": "local", "path": "other"})
@@ -77,7 +82,7 @@ def test_lexical_body_is_not_sent_to_the_embedding_provider(tmp_path: Path) -> N
         "---\nname: alpha\ndescription: alpha description\n---\n\nprivate lexical-only payload\n",
         encoding="utf-8",
     )
-    records = discover_catalog(source)
+    records = load_entries(source)
     calls: list[list[str]] = []
 
     def embedder(texts):
@@ -87,7 +92,7 @@ def test_lexical_body_is_not_sent_to_the_embedding_provider(tmp_path: Path) -> N
     index = make_index(records, source, embedder=embedder)
 
     assert all("private lexical-only payload" not in text for batch in calls for text in batch)
-    assert "private lexical-only payload" in index["skills"][0]["lexicalText"]
+    assert "private lexical-only payload" in index["entries"][0]["lexicalText"]
 
 
 def test_oversized_body_is_excluded_from_lexical_index(tmp_path: Path) -> None:
@@ -97,19 +102,19 @@ def test_oversized_body_is_excluded_from_lexical_index(tmp_path: Path) -> None:
         "---\nname: alpha\ndescription: alpha description\n---\n\n" + "x" * (1024 * 1024 + 1),
         encoding="utf-8",
     )
-    records = discover_catalog(source)
+    records = load_entries(source)
 
     with pytest.warns(UserWarning, match="lexical indexing limit"):
         index = make_index(records, source, embedder=lambda texts: [vector(1.0) for _ in texts])
 
-    row = next(row for row in index["skills"] if row["name"] == "alpha")
+    row = next(row for row in index["entries"] if row["name"] == "alpha")
     assert row["lexicalText"] == ""
     assert row["lexicalHash"]
 
 
 def test_embedding_hash_reuse_only_reembeds_changed_metadata(tmp_path: Path) -> None:
     source = make_source(tmp_path)
-    records = discover_catalog(source)
+    records = load_entries(source)
     calls: list[list[str]] = []
 
     def embedder(texts):
@@ -121,12 +126,12 @@ def test_embedding_hash_reuse_only_reembeds_changed_metadata(tmp_path: Path) -> 
     calls.clear()
     reused = make_index(records, source, previous=first, embedder=embedder)
     assert calls == []
-    assert reused["skills"][0]["embedding"] == first["skills"][0]["embedding"]
+    assert reused["entries"][0]["embedding"] == first["entries"][0]["embedding"]
 
 
 def test_search_has_stable_path_tie_break_and_cwd_independent_path(tmp_path: Path) -> None:
     source = make_source(tmp_path)
-    records = discover_catalog(source)
+    records = load_entries(source)
     index = make_index(records, source, embedder=lambda texts: [vector(1.0) for _ in texts])
     index_path = tmp_path / "index.json"
     write_index(index, index_path, source)
@@ -153,7 +158,7 @@ def test_hybrid_search_ranks_body_only_terms_and_returns_a_snippet(tmp_path: Pat
         "Use the quasar-transactions procedure before deployment.\n",
         encoding="utf-8",
     )
-    records = discover_catalog(LocalSource(source.root))
+    records = load_entries(LocalSource(source.root))
     index = make_index(records, source, embedder=lambda texts: [vector(1.0) for _ in texts])
     calls: list[list[str]] = []
 
@@ -172,7 +177,7 @@ def test_hybrid_search_ranks_body_only_terms_and_returns_a_snippet(tmp_path: Pat
 def test_search_omits_snippets_without_a_lexical_match(tmp_path: Path) -> None:
     source = make_source(tmp_path)
     index = make_index(
-        discover_catalog(source), source, embedder=lambda texts: [vector(1.0) for _ in texts]
+        load_entries(source), source, embedder=lambda texts: [vector(1.0) for _ in texts]
     )
     results = search_index("unmatchedterm", index, embedder=lambda texts: [vector(1.0)])
 
@@ -188,7 +193,7 @@ def test_lexical_search_casefolds_unicode_and_handles_cjk_terms(tmp_path: Path) 
         encoding="utf-8",
     )
     index = make_index(
-        discover_catalog(LocalSource(source.root)),
+        load_entries(LocalSource(source.root)),
         source,
         embedder=lambda texts: [vector(1.0) for _ in texts],
     )
@@ -202,17 +207,17 @@ def test_lexical_search_casefolds_unicode_and_handles_cjk_terms(tmp_path: Path) 
 def test_old_schema_requires_explicit_index_rebuild(tmp_path: Path) -> None:
     source = make_source(tmp_path)
     index = make_index(
-        discover_catalog(source), source, embedder=lambda texts: [vector(1.0) for _ in texts]
+        load_entries(source), source, embedder=lambda texts: [vector(1.0) for _ in texts]
     )
-    old = dict(index, schemaVersion=1)
+    old = dict(index, schemaVersion=2)
 
-    with pytest.raises(IndexError, match="schema version.*rebuild"):
+    with pytest.raises(IndexError, match="schema version.*index build"):
         validate_index(old)
 
 
 def test_built_at_is_recorded_and_optional(tmp_path: Path) -> None:
     source = make_source(tmp_path)
-    records = discover_catalog(source)
+    records = load_entries(source)
     index = make_index(records, source, embedder=lambda texts: [vector(1.0) for _ in texts])
     assert isinstance(index["builtAt"], str)
     assert is_fresh(index)
@@ -220,7 +225,7 @@ def test_built_at_is_recorded_and_optional(tmp_path: Path) -> None:
 
     legacy = dict(index)
     legacy.pop("builtAt")
-    assert validate_index(legacy)["skills"]
+    assert validate_index(legacy)["entries"]
     assert index_age(legacy) is None
     assert not is_fresh(legacy)
 
@@ -242,7 +247,7 @@ def test_built_at_is_recorded_and_optional(tmp_path: Path) -> None:
 
 def test_freshness_window_is_bounded_by_max_age(tmp_path: Path) -> None:
     source = make_source(tmp_path)
-    records = discover_catalog(source)
+    records = load_entries(source)
     index = make_index(
         records,
         source,
@@ -256,7 +261,7 @@ def test_freshness_window_is_bounded_by_max_age(tmp_path: Path) -> None:
 
 def test_vectors_are_reused_when_only_the_fingerprint_changed(tmp_path: Path) -> None:
     source = make_source(tmp_path)
-    records = discover_catalog(source)
+    records = load_entries(source)
     calls: list[list[str]] = []
 
     def embedder(texts):
@@ -272,17 +277,17 @@ def test_vectors_are_reused_when_only_the_fingerprint_changed(tmp_path: Path) ->
 
     stats: dict[str, int] = {}
     reused = make_index(
-        discover_catalog(changed), changed, previous=first, embedder=embedder, stats=stats
+        load_entries(changed), changed, previous=first, embedder=embedder, stats=stats
     )
     assert calls == []
     assert stats == {"embedded": 0, "reused": 2}
-    assert reused["skills"][0]["embedding"] == first["skills"][0]["embedding"]
+    assert reused["entries"][0]["embedding"] == first["entries"][0]["embedding"]
 
 
 def test_vectors_are_reused_when_a_skill_moves(tmp_path: Path) -> None:
     source = make_source(tmp_path)
     first = make_index(
-        discover_catalog(source), source, embedder=lambda texts: [vector(1.0) for _ in texts]
+        load_entries(source), source, embedder=lambda texts: [vector(1.0) for _ in texts]
     )
 
     (source.root / "plugin" / "alpha").rename(source.root / "plugin" / "alpha-moved")
@@ -294,18 +299,16 @@ def test_vectors_are_reused_when_a_skill_moves(tmp_path: Path) -> None:
         return [vector(0.5) for _ in texts]
 
     stats: dict[str, int] = {}
-    rebuilt = make_index(
-        discover_catalog(moved), moved, previous=first, embedder=embedder, stats=stats
-    )
+    rebuilt = make_index(load_entries(moved), moved, previous=first, embedder=embedder, stats=stats)
     assert calls == []
     assert stats == {"embedded": 0, "reused": 2}
-    assert {row["path"] for row in rebuilt["skills"]} != {row["path"] for row in first["skills"]}
+    assert {row["path"] for row in rebuilt["entries"]} != {row["path"] for row in first["entries"]}
 
 
 def test_changed_description_is_reembedded(tmp_path: Path) -> None:
     source = make_source(tmp_path)
     first = make_index(
-        discover_catalog(source), source, embedder=lambda texts: [vector(1.0) for _ in texts]
+        load_entries(source), source, embedder=lambda texts: [vector(1.0) for _ in texts]
     )
     (source.root / "plugin" / "alpha" / "SKILL.md").write_text(
         "---\nname: alpha\ndescription: alpha has a new description\n---\n", encoding="utf-8"
@@ -313,7 +316,7 @@ def test_changed_description_is_reembedded(tmp_path: Path) -> None:
     changed = LocalSource(source.root)
     stats: dict[str, int] = {}
     make_index(
-        discover_catalog(changed),
+        load_entries(changed),
         changed,
         previous=first,
         embedder=lambda texts: [vector(0.5) for _ in texts],

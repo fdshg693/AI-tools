@@ -132,7 +132,7 @@ def test_build_index_skips_a_fresh_index_unless_forced(
 
     assert main(["index", "build", "--config", str(config)], cwd=tmp_path, embedder=embedder) == 0
     first = capsys.readouterr().out
-    assert "embedded: 2, reused: 0" in first
+    assert "embedded: 5, reused: 0" in first
     assert len(calls) == 1
 
     assert main(["index", "build", "--config", str(config)], cwd=tmp_path, embedder=embedder) == 0
@@ -148,7 +148,7 @@ def test_build_index_skips_a_fresh_index_unless_forced(
         == 0
     )
     forced = capsys.readouterr().out
-    assert "embedded: 0, reused: 2" in forced
+    assert "embedded: 0, reused: 5" in forced
     assert len(calls) == 1
 
 
@@ -196,7 +196,7 @@ def test_build_index_rebuilds_a_stale_index(
     index_path.write_text(json.dumps(raw), encoding="utf-8")
 
     assert main(["index", "build", "--config", str(config)], cwd=tmp_path, embedder=embedder) == 0
-    assert "embedded: 0, reused: 2" in capsys.readouterr().out
+    assert "embedded: 0, reused: 5" in capsys.readouterr().out
 
 
 def test_search_tolerates_an_unrelated_fingerprint_change(
@@ -267,7 +267,7 @@ def test_body_change_rebuilds_fresh_lexical_index_without_reembedding(
     assert main(["index", "build", "--config", str(config)], cwd=tmp_path, embedder=embedder) == 0
     built = capsys.readouterr()
     assert "Wrote" in built.out
-    assert "embedded: 0, reused: 2" in built.out
+    assert "embedded: 0, reused: 5" in built.out
     assert calls == []
     assert (
         main(
@@ -301,7 +301,7 @@ def test_metadata_change_rebuilds_fresh_index_and_reembeds_only_changed_row(
 
     assert main(["index", "build", "--config", str(config)], cwd=tmp_path, embedder=embedder) == 0
 
-    assert "embedded: 1, reused: 1" in capsys.readouterr().out
+    assert "embedded: 1, reused: 4" in capsys.readouterr().out
     assert len(calls) == 1
     assert calls[0] == ["name: alpha\ndescription: Updated metadata"]
 
@@ -399,3 +399,90 @@ def test_unknown_result_warning_lists_only_the_first_ids(
 
     _warn_about_unknown_results(results, None)
     assert capsys.readouterr().err == ""
+
+
+def test_build_index_reports_counts_and_search_stays_on_skills(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    make_repo,
+    make_hook_repo,
+    write_config,
+    embedder,
+) -> None:
+    source = make_hook_repo(make_repo(tmp_path / "source"))
+    config = write_config(tmp_path / "cfg.yaml", source, tmp_path / "index.json")
+    assert main(["index", "build", "--config", str(config)], cwd=tmp_path, embedder=embedder) == 0
+    assert "Wrote 6 entries (skills: 2, hooks: 1, tools: 3)" in capsys.readouterr().out
+
+    search = ["index", "search", "--config", str(config), "--query", "alpha", "--json"]
+    assert main(search, embedder=embedder) == 0
+    ids = {item["canonicalId"] for item in json.loads(capsys.readouterr().out)}
+    assert ids == {"plugins/one/skills/alpha/SKILL.md", "plugins/two/beta/SKILL.md"}
+
+
+def test_build_index_rebuilds_when_only_an_install_command_changed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], make_repo, write_config, embedder
+) -> None:
+    source = make_repo(tmp_path / "source")
+    index_path = tmp_path / "index.json"
+    config = write_config(tmp_path / "cfg.yaml", source, index_path)
+    build = ["index", "build", "--config", str(config)]
+    assert main(build, cwd=tmp_path, embedder=embedder) == 0
+    capsys.readouterr()
+
+    registry = source / "repo-tools.yaml"
+    registry.write_text(
+        registry.read_text(encoding="utf-8").replace(
+            "uv tool install --editable tools/beta-tool", "pnpm add -g tools/beta-tool"
+        ),
+        encoding="utf-8",
+    )
+    assert main(build, cwd=tmp_path, embedder=embedder) == 0
+    assert "embedded: 0, reused: 5" in capsys.readouterr().out
+    rows = json.loads(index_path.read_text(encoding="utf-8"))["entries"]
+    installs = {row["canonicalId"]: row["install"] for row in rows if row["kind"] == "tool"}
+    assert installs["beta-tool"] == "pnpm add -g tools/beta-tool"
+
+
+def test_build_index_warns_and_drops_an_unreadable_kind(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], make_repo, write_config, embedder
+) -> None:
+    source = make_repo(tmp_path / "source")
+    config = write_config(tmp_path / "cfg.yaml", source, tmp_path / "index.json")
+    build = ["index", "build", "--config", str(config)]
+    assert main(build, cwd=tmp_path, embedder=embedder) == 0
+    capsys.readouterr()
+
+    # What an uninitialized submodule looks like: the registered path has no files.
+    (source / "tools" / "beta-tool").rename(tmp_path / "beta-tool")
+    assert main(build, cwd=tmp_path, embedder=embedder) == 0
+    captured = capsys.readouterr()
+    assert "(skills: 2, hooks: 0, tools: 0)" in captured.out
+    assert "warning: tools are left out of the index" in captured.err
+    assert "tools/beta-tool" in captured.err
+    assert "skill-tools index build" in captured.err
+
+    # Still warned about while the index is otherwise up to date.
+    assert main(build, cwd=tmp_path, embedder=embedder) == 0
+    captured = capsys.readouterr()
+    assert "Index is up to date" in captured.out
+    assert "warning: tools are left out" in captured.err
+
+    (tmp_path / "beta-tool").rename(source / "tools" / "beta-tool")
+    assert main(build, cwd=tmp_path, embedder=embedder) == 0
+    assert "tools: 3" in capsys.readouterr().out
+
+
+def test_search_with_an_old_schema_points_to_index_build(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], make_repo, write_config, embedder
+) -> None:
+    source = make_repo(tmp_path / "source")
+    index_path = tmp_path / "index.json"
+    config = write_config(tmp_path / "cfg.yaml", source, index_path)
+    index_path.write_text(json.dumps({"schemaVersion": 2, "skills": []}), encoding="utf-8")
+    assert (
+        main(["index", "search", "--config", str(config), "--query", "alpha"], embedder=embedder)
+        == 2
+    )
+    assert "skill-tools index build" in capsys.readouterr().err
+    assert main(["index", "build", "--config", str(config)], cwd=tmp_path, embedder=embedder) == 0
