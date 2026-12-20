@@ -11,6 +11,7 @@ from .config import (
 )
 from .hooks.catalog import filter_hooks, load_hook_catalog, parse_hook_catalog
 from .index.build import INDEX_SCHEMA_VERSION, make_index, read_index, write_index
+from .index.entries import collect_entries
 from .models import (
     CatalogError,
     ConfigError,
@@ -18,6 +19,7 @@ from .models import (
     HookAgent,
     HookFile,
     HookRecord,
+    IndexEntry,
     IndexError,
     InstallError,
     SearchResult,
@@ -48,6 +50,7 @@ __all__ = [
     "HookFile",
     "HookRecord",
     "INDEX_SCHEMA_VERSION",
+    "IndexEntry",
     "IndexError",
     "InstallError",
     "RepoTool",
@@ -56,6 +59,7 @@ __all__ = [
     "SkillRecord",
     "SkillToolsError",
     "SourceError",
+    "collect_entries",
     "create_source",
     "default_config_text",
     "default_index_path",

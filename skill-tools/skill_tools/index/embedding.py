@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from ..locations import project_root
-from ..models import EmbeddingError, SkillRecord
+from ..models import EmbeddingError, IndexEntry
 
 EMBEDDING_MODEL = "openai/text-embedding-3-small"
 EMBEDDING_DIMENSIONS = 1536
@@ -22,8 +22,8 @@ EMBEDDING_TIMEOUT_SECONDS = 60
 EMBEDDING_BATCH_SIZE = 64
 
 
-def build_embedding_text(record: SkillRecord) -> str:
-    return f"name: {record.name}\ndescription: {record.description}"
+def build_embedding_text(entry: IndexEntry) -> str:
+    return f"name: {entry.name}\ndescription: {entry.description}"
 
 
 def hash_embedding_text(text: str) -> str:
@@ -158,27 +158,28 @@ def fetch_embeddings_batched(
 
 
 def attach_embeddings(
-    records: Sequence[SkillRecord],
+    entries: Sequence[IndexEntry],
     previous: dict[str, Any] | None,
     *,
     embedder: Callable[[Sequence[str]], Sequence[Sequence[float]]] | None = None,
     api_key: str | None = None,
     stats: dict[str, int] | None = None,
 ) -> list[tuple[list[float], str]]:
-    """Reuse vectors by metadata hash and embed only changed records.
+    """Reuse vectors by metadata hash and embed only changed entries.
 
-    Reuse is keyed first by canonical path and then by ``embeddingHash`` alone,
-    so a skill that only moved or was renamed keeps its vector.
+    Reuse is keyed first by ``(kind, canonicalId)`` and then by ``embeddingHash`` alone,
+    so an entry whose ID changed (for example a moved skill) keeps its vector.
     """
 
-    previous_by_path: dict[str, dict[str, Any]] = {}
+    previous_by_id: dict[tuple[str, str], dict[str, Any]] = {}
     previous_by_hash: dict[str, list[float]] = {}
-    for row in (previous or {}).get("skills", []):
+    for row in (previous or {}).get("entries", []):
         if not isinstance(row, dict):
             continue
         embedding = row.get("embedding")
         if (
-            isinstance(row.get("path"), str)
+            isinstance(row.get("kind"), str)
+            and isinstance(row.get("canonicalId"), str)
             and isinstance(row.get("embeddingHash"), str)
             and isinstance(embedding, list)
             and len(embedding) == EMBEDDING_DIMENSIONS
@@ -187,24 +188,24 @@ def attach_embeddings(
                 validated = _validate_embedding(embedding, 0)
             except EmbeddingError:
                 continue
-            previous_by_path[row["path"]] = {
+            previous_by_id[(row["kind"], row["canonicalId"])] = {
                 "hash": row["embeddingHash"],
                 "embedding": validated,
             }
             previous_by_hash.setdefault(row["embeddingHash"], validated)
 
-    prepared: list[tuple[SkillRecord, str, str, list[float] | None]] = []
-    for record in records:
-        text = build_embedding_text(record)
+    prepared: list[tuple[IndexEntry, str, str, list[float] | None]] = []
+    for entry in entries:
+        text = build_embedding_text(entry)
         embedding_hash = hash_embedding_text(text)
-        previous_row = previous_by_path.get(record.canonical_id)
+        previous_row = previous_by_id.get((entry.kind, entry.canonical_id))
         if previous_row is not None and previous_row["hash"] == embedding_hash:
             reusable = previous_row["embedding"]
         else:
             reusable = previous_by_hash.get(embedding_hash)
-        prepared.append((record, text, embedding_hash, reusable))
+        prepared.append((entry, text, embedding_hash, reusable))
 
-    pending = [entry for entry in prepared if entry[3] is None]
+    pending = [item for item in prepared if item[3] is None]
     if stats is not None:
         stats["embedded"] = len(pending)
         stats["reused"] = len(prepared) - len(pending)
@@ -214,13 +215,13 @@ def attach_embeddings(
             if not api_key:
                 raise EmbeddingError(missing_api_key_message())
             fetched = fetch_embeddings_batched(
-                [entry[1] for entry in pending],
+                [item[1] for item in pending],
                 api_key=api_key,
             )
         else:
-            fetched = list(embedder([entry[1] for entry in pending]))
+            fetched = list(embedder([item[1] for item in pending]))
         if len(fetched) != len(pending):
-            raise EmbeddingError("embedding count does not match skills needing computation")
+            raise EmbeddingError("embedding count does not match entries needing computation")
     else:
         fetched = []
 

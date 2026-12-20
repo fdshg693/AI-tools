@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.21.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.23.2。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -27,7 +27,8 @@ positional arguments:
     browse the source:
       tools             list and install the tools registered in repo-tools.yaml
       workflows         browse purpose-oriented skill workflows
-      index             build and search the CLI-only skill index (lexical + embeddings)
+      index             build and search the CLI-only index of skills, hooks, and tools (lexical +
+                        embeddings)
     state & setup:
       status            show whether managed skills and hooks are up to date, drifted, or gone
                         (changes nothing)
@@ -1035,8 +1036,10 @@ usage: skill-tools index build [-h] [--config CONFIG] [--source {local,github}] 
                                [--github-ref GITHUB_REF] [--index-path INDEX_PATH] [--force]
                                [--max-age-days MAX_AGE_DAYS]
 
-Write the CLI index for the configured source. The rebuild is skipped while the index is younger
-than --max-age-days and the registered skills' text and the embedding settings are unchanged.
+Write the CLI index for the configured source: its skills, distributable hooks, and registered
+tools. The rebuild is skipped while the index is younger than --max-age-days and the entries and
+the embedding settings are unchanged. When the hook or tool catalog cannot be read, that kind is
+left out with a warning.
 
 options:
   -h, --help            show this help message and exit
@@ -1068,12 +1071,15 @@ examples:
 usage: skill-tools index search [-h] [--config CONFIG] [--source {local,github}] [--repo REPO]
                                 [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
                                 [--github-ref GITHUB_REF] [--index-path INDEX_PATH] --query QUERY
-                                [--top TOP] [--json]
+                                [--kind {skill,hook,tool}] [--top TOP] [--json]
 
-Search the saved index only; a GitHub source is not fetched again. A missing index, a missing API
-key, or an index of another source exits non-zero; a fingerprint mismatch or an old index only
-warns. With a local source, results no longer in the source's catalog are warned about
-(`inSourceCatalog: false` in --json); run `index build` to refresh.
+Rank the skills, distributable hooks, and registered tools in the saved index together; --kind
+narrows the search. The `canonicalId` of a result is what `skills install`, `hooks install`, or
+`tools install` accepts for its kind (`tools install` needs a local source). A GitHub source is
+not fetched again. A missing index, a missing API key, or an index of another source exits
+non-zero; a fingerprint mismatch or an old index only warns. With a local source, results no
+longer in the source's catalog are warned about (`inSourceCatalog: false` in --json); run `index
+build` to refresh.
 
 options:
   -h, --help            show this help message and exit
@@ -1090,12 +1096,15 @@ options:
   --index-path INDEX_PATH
                         override the CLI index path
   --query, -q QUERY     search query
+  --kind {skill,hook,tool}
+                        search only this kind; repeatable (default: every kind)
   --top, -k TOP         number of results to show
   --json                write results as JSON
 
 examples:
   skill-tools index search --query "search skills locally with vectors"
-  skill-tools index search -q "..." --top 5 --json
+  skill-tools index search -q "..." --kind skill --top 5 --json
+  skill-tools index search -q "..." --kind hook --kind tool
 ```
 
 ## skill-tools status

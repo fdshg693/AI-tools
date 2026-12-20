@@ -1,6 +1,6 @@
 # skill-tools-cli スキルについて
 
-`tools/skill-tools/`の`skill-tools` CLI（`ai-tools.yaml`登録済みスキルの一覧・配置・検索、`repo-hooks.yaml`のフック配置）を、
+`tools/skill-tools/`の`skill-tools` CLI（`ai-tools.yaml`登録済みスキルの一覧・配置、`repo-hooks.yaml`のフック配置、スキル・フック・ツールの横断検索）を、
 Claudeが会話の中からすぐ使えるようにするためのコンパニオンスキル。このファイルは人間のメンテナ向けで、
 設計意図と前提条件を説明する。Claudeが実行時に読むのは[SKILL.md](SKILL.md)であり、こちらは参照しない。
 
@@ -21,7 +21,9 @@ Claudeが会話の中からすぐ使えるようにするためのコンパニ�
   誤って空結果扱いすると後続処理が壊れる。特にindex未作成・別sourceのindex・APIキー未設定は
   いずれも非ゼロ終了で、`index search`の「0件ヒット」ではない。一方、fingerprint不一致とindexの古さは
   stderrの警告どまりで検索は成功するため、警告と非ゼロ終了を混同させない書き分けが要る
-- **`index search`はsnapshotのみ**という制約。`index build`を挟まないと最新のスキルが出ない
+- **`index search`はsnapshotのみ**という制約。`index build`を挟まないと最新の項目が出ない
+- **`--kind`を付けるかどうか**。既定は全種類なので、スキルだけが要る場面では`--kind skill`が要る。
+  結果の`kind`ごとに次の`install`コマンドが違い、GitHub sourceのツールは見つかっても入れられない
 - **`index build`の7日間の鮮度ゲート**。スキップ（`Index is up to date`）は成功であって失敗ではない、
   という点を明示しないとエージェントが無意味なリトライに入る。今すぐ反映したいときだけ`--force`。
   再生成しても`name`/`description`が変わらない行はベクトルを再利用するため、`SKILL.md`の本文だけを

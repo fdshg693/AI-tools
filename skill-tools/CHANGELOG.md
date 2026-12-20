@@ -8,6 +8,32 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.23.0 - 2026-12-20
+
+### Added
+
+- `index search` が、スキル・配布するフック・`repo-tools.yaml` のツールをまとめて順位付けする。結果の `canonicalId` は、種類ごとに `skills install`・`hooks install`・`tools install` へそのまま渡せる（`tools install` は今までどおり local source だけ）。
+- `index search --kind skill|hook|tool` で種類を絞れる。繰り返し指定できる。`--kind skill` の順位とスコアは、以前のスキルだけの検索と同じ。
+- `index search --json` の各結果に `kind` を足した。フックには `agents`、ツールには `install` も付く。
+
+### Changed
+
+- **`index search` の既定の対象が全種類になった。** スキルだけが要るスクリプトは `--kind skill` を付ける。`--json` の `tool`・`plugin`・`status` は、スキル以外では `null` になる。
+- `index search` の表で、`score` の次に `kind` 列が入った（以降の列は 1 つずつ後ろにずれる）。
+- `inSourceCatalog` を種類ごとに判定する。カタログが読めない種類だけが `null` になる。カタログに無い結果の警告では、ID の前に種類を出す。
+
+## 0.22.0 - 2026-12-20
+
+### Added
+
+- `index build` が、スキルに加えて、配布するフックと `repo-tools.yaml` のツールもインデックスに入れる。フック・ツールも名前と説明を埋め込み API に送る（ツールの `README.md` は送らない）。`index search` の対象は、この版ではスキルだけのまま。
+- フックまたはツールのカタログが読めないとき（サブモジュールが未初期化など）は、警告してその種類だけを飛ばし、スキルのインデックスは作る。
+
+### Changed
+
+- **インデックスの schema が 3 になった。** 以前のインデックスでは `index search` が終了コード `2` で止まるので、一度 `skill-tools index build` を実行して作り直す（全件の埋め込みをやり直す）。
+- `index build` は、本文と説明だけでなく、ツールの `install` や表示用パスなどが変わったときも作り直す。完了メッセージは種類ごとの件数を出す。
+
 ## 0.21.0 - 2026-12-19
 
 ### Added
