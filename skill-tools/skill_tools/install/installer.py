@@ -12,7 +12,6 @@ from .manifest_entries import make_entry
 from .manifest_verify import installation_missing, verify_entry, verify_managed_entry
 from .plan import InstallPlan, _validate_plan_target
 from .state import (
-    _journal_path,
     _project_install_lock,
     _safe_project_entry_path,
     load_project_manifest,
@@ -21,9 +20,8 @@ from .state import (
 )
 from .transaction import (
     LINK_TRANSACTION_SCHEMA_VERSION,
-    _remove_directory,
     _tree_hashes,
-    _write_journal,
+    journaled_transaction,
     recover_transaction,
 )
 from ..models import InstallError, SkillBundle
@@ -274,19 +272,14 @@ def execute_remove_locked(
                     "newFiles": {},
                 }
             )
-        path = manifest_path(root, state_dir=state_dir)
-        before = path.read_text(encoding="utf-8") if path.exists() else None
-        journal_file = _journal_path(root, state_dir=state_dir)
-        journal = {
-            "schemaVersion": LINK_TRANSACTION_SCHEMA_VERSION
-            if any(operation.get("kind") == "link" for operation in operations)
-            else 1,
-            "phase": "applying",
-            "manifestBefore": before,
-            "operations": operations,
-        }
-        _write_journal(journal_file, journal)
-        try:
+        has_link = any(operation.get("kind") == "link" for operation in operations)
+        with journaled_transaction(
+            root,
+            operations,
+            schema_version=LINK_TRANSACTION_SCHEMA_VERSION if has_link else 1,
+            os_error_message="could not remove managed skill directory",
+            state_dir=state_dir,
+        ) as record:
             for entry, operation in zip(moved, operations, strict=True):
                 target = _safe_project_entry_path(root, operation["target"])
                 backup = _safe_project_entry_path(root, operation["backup"])
@@ -295,28 +288,16 @@ def execute_remove_locked(
                 verify_managed_entry(root, entry, force=force)
                 target.rename(backup)
                 operation["replaced"] = True
-                _write_journal(journal_file, journal)
+                record()
             retained = [
                 entry
                 for entry in manifest["entries"]
                 if entry["installPath"].casefold() not in selected_paths
             ]
-            write_manifest(path, validate_manifest({**manifest, "entries": retained}))
-            journal["phase"] = "committed"
-            _write_journal(journal_file, journal)
-            for operation in operations:
-                _remove_directory(_safe_project_entry_path(root, operation["backup"]))
-            journal_file.unlink(missing_ok=True)
-        except Exception as exc:
-            try:
-                recover_transaction(root, state_dir=state_dir)
-            except Exception as recovery_exc:
-                raise InstallError(f"{exc}; transaction recovery stopped: {recovery_exc}") from exc
-            if isinstance(exc, InstallError):
-                raise
-            if isinstance(exc, OSError):
-                raise InstallError(f"could not remove managed skill directory: {exc}") from exc
-            raise
+            write_manifest(
+                manifest_path(root, state_dir=state_dir),
+                validate_manifest({**manifest, "entries": retained}),
+            )
     except InstallError:
         raise
     except OSError as exc:
@@ -334,10 +315,6 @@ def _execute_install_locked(
     root = cwd.resolve()
     manifest_file = manifest_path(root, state_dir=state_dir)
     manifest = load_project_manifest(root, state_dir=state_dir)
-    previous_manifest = (
-        manifest_file.read_text(encoding="utf-8") if manifest_file.exists() else None
-    )
-    journal_file = _journal_path(root, state_dir=state_dir)
     operations: list[dict] = []
     for item in plan:
         item.target.parent.mkdir(parents=True, exist_ok=True)
@@ -355,14 +332,13 @@ def _execute_install_locked(
                 "newFiles": {},
             }
         )
-    journal = {
-        "schemaVersion": 1,
-        "phase": "applying",
-        "manifestBefore": previous_manifest,
-        "operations": operations,
-    }
-    _write_journal(journal_file, journal)
-    try:
+    with journaled_transaction(
+        root,
+        operations,
+        schema_version=1,
+        os_error_message="could not replace skill directory",
+        state_dir=state_dir,
+    ) as record:
         for item, operation in zip(plan, operations, strict=True):
             incoming = _safe_project_entry_path(root, operation["incoming"])
             incoming.mkdir()
@@ -373,7 +349,7 @@ def _execute_install_locked(
                     f"staged skill bundle contains an unsupported symlink: {incoming}"
                 )
             operation["newFiles"] = hashes
-            _write_journal(journal_file, journal)
+            record()
 
         for item, operation in zip(plan, operations, strict=True):
             _validate_plan_target(item, root, overwrite)
@@ -385,7 +361,7 @@ def _execute_install_locked(
             target.parent.mkdir(parents=True, exist_ok=True)
             incoming.rename(target)
             operation["replaced"] = True
-            _write_journal(journal_file, journal)
+            record()
 
         entries = list(manifest["entries"])
         for item in plan:
@@ -410,18 +386,3 @@ def _execute_install_locked(
             ]
             entries.append(entry)
         write_manifest(manifest_file, validate_manifest({**manifest, "entries": entries}))
-        journal["phase"] = "committed"
-        _write_journal(journal_file, journal)
-        for operation in operations:
-            _remove_directory(_safe_project_entry_path(root, operation["backup"]))
-        journal_file.unlink(missing_ok=True)
-    except Exception as exc:
-        try:
-            recover_transaction(root, state_dir=state_dir)
-        except Exception as recovery_exc:
-            raise InstallError(f"{exc}; transaction recovery stopped: {recovery_exc}") from exc
-        if isinstance(exc, InstallError):
-            raise
-        if isinstance(exc, OSError):
-            raise InstallError(f"could not replace skill directory: {exc}") from exc
-        raise
