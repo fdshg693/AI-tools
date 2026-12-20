@@ -163,14 +163,21 @@ class IndexEntry:
 
 @dataclass(frozen=True)
 class SearchResult:
-    """A ranked search result from a CLI index snapshot."""
+    """A ranked search result from a CLI index snapshot.
 
+    ``tool`` (the AI tool a skill is for), ``plugin``, and ``status`` are set for
+    skills only, ``agents`` for hooks only, and ``install`` for tools only.
+    """
+
+    kind: str
     path: str
     canonical_id: str
     name: str
     description: str
-    tool: str
-    plugin: str
-    status: str
     score: float
     snippet: str | None
+    tool: str | None = None
+    plugin: str | None = None
+    status: str | None = None
+    agents: tuple[str, ...] | None = None
+    install: str | None = None

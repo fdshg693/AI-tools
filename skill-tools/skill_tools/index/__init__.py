@@ -23,6 +23,7 @@ from .entries import (
     skill_entries,
     hook_entries,
     tool_entries,
+    load_kind_entries,
     collect_entries,
 )
 
@@ -66,6 +67,7 @@ __all__ = [
     "skill_entries",
     "hook_entries",
     "tool_entries",
+    "load_kind_entries",
     "collect_entries",
     "INDEX_SCHEMA_VERSION",
     "DEFAULT_MAX_AGE_DAYS",

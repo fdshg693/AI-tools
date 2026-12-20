@@ -8,6 +8,20 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.23.0 - 2026-12-20
+
+### Added
+
+- `index search` が、スキル・配布するフック・`repo-tools.yaml` のツールをまとめて順位付けする。結果の `canonicalId` は、種類ごとに `skills install`・`hooks install`・`tools install` へそのまま渡せる（`tools install` は今までどおり local source だけ）。
+- `index search --kind skill|hook|tool` で種類を絞れる。繰り返し指定できる。`--kind skill` の順位とスコアは、以前のスキルだけの検索と同じ。
+- `index search --json` の各結果に `kind` を足した。フックには `agents`、ツールには `install` も付く。
+
+### Changed
+
+- **`index search` の既定の対象が全種類になった。** スキルだけが要るスクリプトは `--kind skill` を付ける。`--json` の `tool`・`plugin`・`status` は、スキル以外では `null` になる。
+- `index search` の表で、`score` の次に `kind` 列が入った（以降の列は 1 つずつ後ろにずれる）。
+- `inSourceCatalog` を種類ごとに判定する。カタログが読めない種類だけが `null` になる。カタログに無い結果の警告では、ID の前に種類を出す。
+
 ## 0.22.0 - 2026-12-20
 
 ### Added

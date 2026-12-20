@@ -68,7 +68,7 @@ def test_github_search_uses_index_without_resolving_ref(
         == 0
     )
     table = capsys.readouterr().out
-    assert table.splitlines()[0] == "score\tcanonical_id\tpath\tname\tsnippet"
+    assert table.splitlines()[0] == "score\tkind\tcanonical_id\tpath\tname\tsnippet"
     assert "https://github.com/owner/repo/blob/abc123/plugins/one/skills/alpha/SKILL.md" in table
 
 
@@ -339,7 +339,7 @@ def test_search_text_and_json_include_identity_and_evidence(
         == 0
     )
     table = capsys.readouterr().out
-    assert table.splitlines()[0] == "score\tcanonical_id\tpath\tname\tsnippet"
+    assert table.splitlines()[0] == "score\tkind\tcanonical_id\tpath\tname\tsnippet"
     assert "plugins/one/skills/alpha/SKILL.md" in table
     assert "iridescent-bundle" in table
 
@@ -372,7 +372,7 @@ def test_search_warns_when_results_are_missing_from_the_source_catalog(
     assert sum(1 for item in items if item["inSourceCatalog"] is False) == 1
     assert (
         f"warning: 1 of {len(ids)} result(s) are not in the source's current catalog "
-        f"(the index is out of sync with the source): {moved}; run `skill-tools index build`"
+        f"(the index is out of sync with the source): skill {moved}; run `skill-tools index build`"
     ) in captured.err
 
     # The table output keeps its columns; the IDs go to stderr only.
@@ -381,8 +381,8 @@ def test_search_warns_when_results_are_missing_from_the_source_catalog(
         == 0
     )
     captured = capsys.readouterr()
-    assert captured.out.splitlines()[0] == "score\tcanonical_id\tpath\tname\tsnippet"
-    assert f"source): {moved};" in captured.err
+    assert captured.out.splitlines()[0] == "score\tkind\tcanonical_id\tpath\tname\tsnippet"
+    assert f"source): skill {moved};" in captured.err
 
 
 def test_unknown_result_warning_lists_only_the_first_ids(
@@ -390,34 +390,90 @@ def test_unknown_result_warning_lists_only_the_first_ids(
 ) -> None:
     from skill_tools.cli.index_cmd import _warn_about_unknown_results
 
-    results = [SimpleNamespace(canonical_id=f"p/s{number}/SKILL.md") for number in range(8)]
+    results = [
+        SimpleNamespace(kind="skill", canonical_id=f"p/s{number}/SKILL.md") for number in range(8)
+    ]
     _warn_about_unknown_results(results, [False] * 7 + [True])
     message = capsys.readouterr().err
     assert "7 of 8 result(s)" in message
     assert "p/s4/SKILL.md, and 2 more;" in message
     assert "p/s5/SKILL.md" not in message
 
-    _warn_about_unknown_results(results, None)
+    _warn_about_unknown_results(results, [None] * 8)
     assert capsys.readouterr().err == ""
 
 
-def test_build_index_reports_counts_and_search_stays_on_skills(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    make_repo,
-    make_hook_repo,
-    write_config,
-    embedder,
-) -> None:
+@pytest.fixture
+def mixed(tmp_path: Path, capsys, make_repo, make_hook_repo, write_config, embedder):
+    """An index of 2 skills, 1 hook, and 3 tools, and a ``--json`` search over it."""
+
     source = make_hook_repo(make_repo(tmp_path / "source"))
     config = write_config(tmp_path / "cfg.yaml", source, tmp_path / "index.json")
     assert main(["index", "build", "--config", str(config)], cwd=tmp_path, embedder=embedder) == 0
     assert "Wrote 6 entries (skills: 2, hooks: 1, tools: 3)" in capsys.readouterr().out
 
-    search = ["index", "search", "--config", str(config), "--query", "alpha", "--json"]
-    assert main(search, embedder=embedder) == 0
-    ids = {item["canonicalId"] for item in json.loads(capsys.readouterr().out)}
-    assert ids == {"plugins/one/skills/alpha/SKILL.md", "plugins/two/beta/SKILL.md"}
+    def search(*extra: str, query: str = "alpha"):
+        argv = ["index", "search", "--config", str(config), "--query", query, "--json", *extra]
+        assert main(argv, embedder=embedder) == 0
+        captured = capsys.readouterr()
+        return json.loads(captured.out), captured.err
+
+    return SimpleNamespace(source=source, config=config, search=search)
+
+
+def test_search_covers_every_kind_with_its_own_fields(mixed) -> None:
+    items, err = mixed.search()
+    assert err == ""
+    assert len(items) == 6
+    assert all(item["inSourceCatalog"] is True for item in items)
+    by_id = {(item["kind"], item["canonicalId"]): item for item in items}
+
+    skill = by_id[("skill", "plugins/one/skills/alpha/SKILL.md")]
+    assert (skill["tool"], skill["status"]) == ("Claude Code", {"key": "unset"})
+    assert "agents" not in skill and "install" not in skill
+
+    hook = by_id[("hook", "nested_rules")]
+    assert hook["agents"] == ["claude", "kilo"]
+    assert "install" not in hook
+
+    tool = by_id[("tool", "alpha-tool")]
+    assert tool["install"] == "uv tool install --editable tools/alpha-tool"
+    assert "agents" not in tool
+    for item in (hook, tool):
+        assert (item["tool"], item["plugin"], item["status"]) == (None, None, None)
+
+
+def test_search_kind_is_repeatable_and_validated(mixed, capsys) -> None:
+    assert {item["kind"] for item in mixed.search("--kind", "skill")[0]} == {"skill"}
+    both, _ = mixed.search("--kind", "hook", "--kind", "tool")
+    assert [item["kind"] for item in both].count("tool") == 3
+    assert {item["kind"] for item in both} == {"hook", "tool"}
+    assert main(["index", "search", "--query", "alpha", "--kind", "workflow"]) == 2
+    assert "argument --kind" in capsys.readouterr().err
+
+
+def test_an_unreadable_catalog_leaves_only_its_kind_unchecked(mixed, tmp_path: Path) -> None:
+    (mixed.source / "tools" / "beta-tool").rename(tmp_path / "beta-tool")
+    items, err = mixed.search()
+    flags = {(item["kind"], item["inSourceCatalog"]) for item in items}
+    assert flags == {("skill", True), ("hook", True), ("tool", None)}
+    assert "could not check tool results" in err
+
+    # A catalog no result needs is not read.
+    assert mixed.search("--kind", "skill")[1] == ""
+
+
+def test_a_hook_no_longer_distributed_is_reported_as_unknown(
+    mixed, hook_catalog: dict, make_hook_repo
+) -> None:
+    catalog = json.loads(json.dumps(hook_catalog))
+    catalog["hooks"][0]["distributable"] = False
+    make_hook_repo(mixed.source, catalog)
+    items, err = mixed.search("--kind", "hook")
+    assert [(item["canonicalId"], item["inSourceCatalog"]) for item in items] == [
+        ("nested_rules", False)
+    ]
+    assert "source): hook nested_rules;" in err
 
 
 def test_build_index_rebuilds_when_only_an_install_command_changed(

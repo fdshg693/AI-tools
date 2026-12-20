@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import random
 from datetime import timedelta
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from skill_tools.index import (
     validate_index,
     write_index,
 )
-from skill_tools.models import IndexError
+from skill_tools.models import IndexEntry, IndexError
 from skill_tools.index.search import search_index, search_path
 from skill_tools.source import LocalSource, display_skill_path
 
@@ -323,3 +324,99 @@ def test_changed_description_is_reembedded(tmp_path: Path) -> None:
         stats=stats,
     )
     assert stats == {"embedded": 1, "reused": 1}
+
+
+def _mixed_index(source: LocalSource):
+    """Skills plus short hook and tool rows that share their words, with varied vectors."""
+
+    words = ("deploy", "notify", "index", "search", "browser", "review")
+    rng = random.Random(7)
+    skills = [
+        IndexEntry(
+            "skill",
+            f"plugin/s{number:02}/SKILL.md",
+            f"plugin/s{number:02}/SKILL.md",
+            f"s{number:02}",
+            "d",
+            " ".join(rng.choices(words, k=rng.randint(5, 60))),
+            {"tool": "cursor", "plugin": "plugin", "status": {"key": "unset"}, "files": []},
+        )
+        for number in range(20)
+    ]
+    others = [
+        IndexEntry("hook", "same", "h.py", "same", "d", "notify search", {"agents": ["claude"]}),
+        IndexEntry("tool", "same", "tools/same", "same", "d", "search index", {"install": "x"}),
+        IndexEntry("tool", "more", "tools/more", "more", "d", "deploy", {"install": "y"}),
+    ]
+
+    def embedder(texts):
+        result = []
+        for _ in texts:
+            values = [0.0] * 1536
+            values[:3] = [rng.uniform(-1, 1) for _ in range(3)]
+            result.append(values)
+        return result
+
+    mixed = make_index([*others, *skills], source, embedder=embedder)
+    return mixed, dict(mixed, entries=[row for row in mixed["entries"] if row["kind"] == "skill"])
+
+
+def test_kind_skill_ranks_exactly_like_a_skill_only_index(tmp_path: Path) -> None:
+    mixed, skills_only = _mixed_index(make_source(tmp_path))
+    for query in ("search index", "notify", "deploy browser", "unmatched"):
+        expected = search_index(query, skills_only, top_k=20, embedder=lambda _: [vector(1.0)])
+        actual = search_index(
+            query, mixed, kinds=["skill"], top_k=20, embedder=lambda _: [vector(1.0)]
+        )
+        assert actual == expected
+        assert len(actual) == 20
+
+
+def test_equal_scores_are_ordered_by_kind_then_id(tmp_path: Path) -> None:
+    mixed, _ = _mixed_index(make_source(tmp_path))
+    rows = [dict(row, lexicalText="", embedding=vector(1.0)) for row in mixed["entries"][:4]]
+    for ordered in (rows, rows[::-1]):
+        results = search_index(
+            "anything", dict(mixed, entries=ordered), embedder=lambda _: [vector(1.0)]
+        )
+        assert [(item.kind, item.canonical_id) for item in results] == [
+            ("skill", "plugin/s00/SKILL.md"),
+            ("hook", "same"),
+            ("tool", "more"),
+            ("tool", "same"),
+        ]
+
+
+def test_lexical_and_fused_ties_are_ordered_by_kind_then_id(tmp_path: Path) -> None:
+    mixed, _ = _mixed_index(make_source(tmp_path))
+    by_kind = {row["kind"]: row for row in mixed["entries"]}
+    # IDs whose alphabetical order contradicts the kind order.
+    skill = dict(by_kind["skill"], canonicalId="z")
+    hook = dict(by_kind["hook"], canonicalId="a")
+
+    def ids(*rows):
+        return [
+            item.canonical_id
+            for item in search_index(
+                "notify", dict(mixed, entries=list(rows)), embedder=lambda _: [vector(1.0)]
+            )
+        ]
+
+    # Lexical only: a zero vector has no cosine similarity.
+    tied = {"lexicalText": "notify", "embedding": vector(0.0)}
+    assert ids(dict(hook, **tied), dict(skill, **tied)) == ["z", "a"]
+
+    # Fused: ranks (semantic 1, lexical 2) against (semantic 2, lexical 1).
+    nearer = dict(skill, lexicalText="notify other words", embedding=vector(1.0))
+    farther = dict(hook, lexicalText="notify notify", embedding=vector(-1.0))
+    assert ids(farther, nearer) == ["z", "a"]
+
+
+def test_a_kind_without_rows_gives_no_results_and_an_unknown_kind_is_rejected(
+    tmp_path: Path,
+) -> None:
+    _, skills_only = _mixed_index(make_source(tmp_path))
+    embedder = lambda _: [vector(1.0)]  # noqa: E731
+    assert search_index("notify", skills_only, kinds=["hook"], embedder=embedder) == []
+    with pytest.raises(ValueError, match="kinds"):
+        search_index("notify", skills_only, kinds=["workflow"], embedder=embedder)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +15,7 @@ from .embedding import (
     resolve_api_key,
 )
 from .build import read_index
-from .entries import KIND_SKILL
+from .entries import ENTRY_KINDS
 from ..models import EmbeddingError, SearchResult
 from ..source import display_skill_path
 
@@ -46,6 +46,12 @@ def _tokens(text: str) -> list[str]:
     return result
 
 
+def _tie_break(row: Mapping[str, Any]) -> tuple[int, str]:
+    """Order equal scores by ``(kind, ID)``: an ID alone is not unique across kinds."""
+
+    return ENTRY_KINDS.index(row["kind"]), row["canonicalId"]
+
+
 def _bm25_scores(query: str, rows: Sequence[Mapping[str, Any]]) -> list[tuple[int, float]]:
     query_terms = sorted(set(_tokens(query)))
     documents = [_tokens(row["lexicalText"]) for row in rows]
@@ -69,7 +75,7 @@ def _bm25_scores(query: str, rows: Sequence[Mapping[str, Any]]) -> list[tuple[in
     totals: dict[int, float] = {}
     for index, score in scores:
         totals[index] = totals.get(index, 0.0) + score
-    return sorted(totals.items(), key=lambda item: (-item[1], rows[item[0]]["canonicalId"]))
+    return sorted(totals.items(), key=lambda item: (-item[1], _tie_break(rows[item[0]])))
 
 
 def _snippet(text: str, query: str) -> str | None:
@@ -93,16 +99,20 @@ def search_index(
     query: str,
     index: Mapping[str, Any],
     *,
+    kinds: Collection[str] | None = None,
     top_k: int = 10,
     embedder: Callable[[Sequence[str]], Sequence[Sequence[float]]] | None = None,
     api_key: str | None = None,
 ) -> list[SearchResult]:
-    """Rank the snapshot's skill rows only; no source tree is rescanned."""
+    """Rank the snapshot's rows of ``kinds`` (all when None); no source tree is rescanned."""
 
     if not isinstance(query, str) or not query.strip():
         raise ValueError("query must be a non-empty string")
     if top_k < 0:
         raise ValueError("top_k must not be negative")
+    searched = frozenset(ENTRY_KINDS if kinds is None else kinds)
+    if not searched <= frozenset(ENTRY_KINDS):
+        raise ValueError(f"kinds must be among {', '.join(ENTRY_KINDS)}")
     if embedder is None:
         api_key = api_key or resolve_api_key()
         if not api_key:
@@ -117,14 +127,14 @@ def search_index(
     if not isinstance(descriptor, dict):
         descriptor = None
     # Filter before ranking: BM25 statistics and RRF ranks depend on the searched set.
-    rows = [row for row in index["entries"] if row["kind"] == KIND_SKILL]
+    rows = [row for row in index["entries"] if row["kind"] in searched]
     semantic: list[tuple[int, float]] = []
     for row_index, row in enumerate(rows):
         score = cosine_similarity(query_embedding, row["embedding"])
         if not math.isfinite(score):
             continue
         semantic.append((row_index, score))
-    semantic.sort(key=lambda item: (-item[1], rows[item[0]]["canonicalId"]))
+    semantic.sort(key=lambda item: (-item[1], _tie_break(rows[item[0]])))
     semantic_ranks = {row_index: rank for rank, (row_index, _) in enumerate(semantic, 1)}
     lexical = _bm25_scores(query, rows)
     lexical_ranks = {row_index: rank for rank, (row_index, _) in enumerate(lexical, 1)}
@@ -137,7 +147,7 @@ def search_index(
                 for rank in (semantic_ranks.get(row_index), lexical_ranks.get(row_index))
                 if rank is not None
             ),
-            rows[row_index]["canonicalId"],
+            _tie_break(rows[row_index]),
         ),
     )
     results: list[SearchResult] = []
@@ -148,17 +158,22 @@ def search_index(
             for rank in (semantic_ranks.get(row_index), lexical_ranks.get(row_index))
             if rank is not None
         )
+        status = row.get("status")
+        agents = row.get("agents")
         results.append(
             SearchResult(
+                kind=row["kind"],
                 path=display_skill_path(row["path"], descriptor),
                 canonical_id=row["canonicalId"],
                 name=row["name"],
                 description=row["description"],
-                tool=row["tool"],
-                plugin=row["plugin"],
-                status=row["status"]["key"],
                 score=score,
                 snippet=_snippet(row["lexicalText"], query),
+                tool=row.get("tool"),
+                plugin=row.get("plugin"),
+                status=None if status is None else status["key"],
+                agents=None if agents is None else tuple(agents),
+                install=row.get("install"),
             )
         )
     return results
@@ -169,6 +184,7 @@ def search_path(
     index_path: Path,
     *,
     expected_fingerprint: Mapping[str, str] | None = None,
+    kinds: Collection[str] | None = None,
     top_k: int = 10,
     embedder: Callable[[Sequence[str]], Sequence[Sequence[float]]] | None = None,
     api_key: str | None = None,
@@ -176,4 +192,4 @@ def search_path(
     """Load a validated source-bound index and search its snapshot."""
 
     index = read_index(index_path, expected_fingerprint=expected_fingerprint)
-    return search_index(query, index, top_k=top_k, embedder=embedder, api_key=api_key)
+    return search_index(query, index, kinds=kinds, top_k=top_k, embedder=embedder, api_key=api_key)

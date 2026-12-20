@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from ..catalog import discover_catalog
@@ -116,10 +116,21 @@ def _load_tools(source: CatalogSource) -> tuple[IndexEntry, ...]:
     return tool_entries(load_repo_tools(source), source)
 
 
-_OPTIONAL_KINDS: tuple[tuple[str, Callable[[CatalogSource], Sequence[IndexEntry]]], ...] = (
-    (KIND_HOOK, _load_hooks),
-    (KIND_TOOL, _load_tools),
-)
+def _load_skills(source: CatalogSource) -> tuple[IndexEntry, ...]:
+    return skill_entries(discover_catalog(source))
+
+
+_LOADERS: dict[str, Callable[[CatalogSource], tuple[IndexEntry, ...]]] = {
+    KIND_SKILL: _load_skills,
+    KIND_HOOK: _load_hooks,
+    KIND_TOOL: _load_tools,
+}
+
+
+def load_kind_entries(source: CatalogSource, kind: str) -> tuple[IndexEntry, ...]:
+    """Read one kind's current catalog, exactly as the index build does."""
+
+    return _LOADERS[kind](source)
 
 
 def collect_entries(
@@ -132,11 +143,13 @@ def collect_entries(
     catalogs: such a kind is skipped instead of stopping the skill index.
     """
 
-    entries = list(skill_entries(discover_catalog(source)))
+    entries: list[IndexEntry] = []
     skipped: list[SkippedKind] = []
-    for kind, load in _OPTIONAL_KINDS:
+    for kind in ENTRY_KINDS:
         try:
-            entries.extend(load(source))
+            entries.extend(load_kind_entries(source, kind))
         except (CatalogError, SourceError) as exc:
+            if kind == KIND_SKILL:
+                raise
             skipped.append(SkippedKind(kind, str(exc)))
     return tuple(entries), tuple(skipped)
