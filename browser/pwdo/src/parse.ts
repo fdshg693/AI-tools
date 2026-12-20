@@ -7,7 +7,7 @@
  * `snapshotLink` / `inlineSnapshot` は持たない）。
  */
 
-export interface Section {
+interface Section {
   name: string;
   body: string;
 }
@@ -47,13 +47,8 @@ export function parseOutput(text: string): ParsedOutput {
   return { preamble, sections };
 }
 
-export function findSection(parsed: ParsedOutput, name: string): Section | undefined {
+function findSection(parsed: ParsedOutput, name: string): Section | undefined {
   return parsed.sections.find(s => s.name === name);
-}
-
-/** 先頭が一致するセクション。pwq は `Snapshot (pwq digest)` のように接尾辞を付ける。 */
-export function findSectionStartingWith(parsed: ParsedOutput, prefix: string): Section | undefined {
-  return parsed.sections.find(s => s.name === prefix || s.name.startsWith(prefix + ' '));
 }
 
 /**

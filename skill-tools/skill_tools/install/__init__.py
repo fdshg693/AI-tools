@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ..lazy_exports import lazy_exports
+
 _EXPORTS = {
     "state": (
         "manifest_path",
@@ -58,23 +60,7 @@ _EXPORTS = {
     ),
 }
 
-_BY_NAME = {name: module for module, names in _EXPORTS.items() for name in names}
-
-
-def __getattr__(name: str):
-    module_name = _BY_NAME.get(name)
-    if module_name is None:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    import importlib
-
-    module = importlib.import_module(f"{__name__}.{module_name}")
-    value = getattr(module, name)
-    globals()[name] = value
-    return value
-
-
-def __dir__() -> list[str]:
-    return sorted(set(globals()) | set(_BY_NAME))
+__getattr__, __dir__ = lazy_exports(__name__, _EXPORTS, globals())
 
 
 __all__ = [

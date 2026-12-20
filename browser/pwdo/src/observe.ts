@@ -50,7 +50,7 @@ export interface OperationContext {
  * **モデルには渡さない**（`pwq cache show` を配線しない決定と揃える。一撃で入力トークンが跳ねる）。
  * 末尾の untrusted 注記も落とす — 同じ趣旨の宣言はシステムプロンプト側で一度だけ行う。
  */
-export function stripStoreLines(text: string): string {
+function stripStoreLines(text: string): string {
   return text
     .split('\n')
     .filter(line => !/^- (?:cached|file|raw):/.test(line))
@@ -111,7 +111,7 @@ export class ObserveError extends Error {
  * 操作ログ（`fill: … ← 14 文字`）で長さしか出さないと決めたのと同じ線を引く。
  * 伏せずに素通しすると、住所やメールが「デバッグ情報」の顔をして返却物に入る。
  */
-export function redactCommand(args: string[]): string {
+function redactCommand(args: string[]): string {
   if (args[0] !== 'fill' || args.length < 3)
     return args.join(' ');
   const masked = [...args];

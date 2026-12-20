@@ -21,6 +21,7 @@ lock, and the two are never held together (store first, then project).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import time
@@ -81,10 +82,8 @@ class Store:
         """True when ``path`` is the store root or lies inside it (lexically and resolved)."""
 
         candidates = {Path(os.path.abspath(path))}
-        try:
+        with contextlib.suppress(OSError):
             candidates.add(path.resolve())
-        except OSError:
-            pass
         root = self.root.resolve() if self.root.exists() else self.root
         for candidate in candidates:
             for base in {self.root, root}:

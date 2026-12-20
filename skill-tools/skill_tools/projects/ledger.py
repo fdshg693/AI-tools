@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import projects_ledger_path
+from ..file_lock import exclusive_file_lock
 from ..fs_links import is_link_like, same_path
 from ..models import ConfigError, SkillToolsError
 
@@ -157,29 +158,8 @@ def _ledger_lock(path: Path) -> Iterator[None]:
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     if is_link_like(lock_path):
         raise LedgerError(f"projects ledger lock must not be a symlink: {lock_path}")
-    with lock_path.open("a+b") as lock_file:
-        lock_file.seek(0)
-        if os.name == "nt":
-            import msvcrt
-
-            if lock_file.read(1) == b"":
-                lock_file.write(b"0")
-                lock_file.flush()
-            lock_file.seek(0)
-            msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
-            try:
-                yield
-            finally:
-                lock_file.seek(0)
-                msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+    with exclusive_file_lock(lock_path):
+        yield
 
 
 def touch_scope(

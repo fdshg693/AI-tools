@@ -59,7 +59,7 @@ function pathExtCandidates(): string[] {
 }
 
 /** PATH と PATHEXT を自前で走査する。Node の spawn は win32 で .cmd を直接起動できないため。 */
-export function findOnPath(name: string): string | undefined {
+function findOnPath(name: string): string | undefined {
   const dirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
   const exts = pathExtCandidates();
   for (const dir of dirs) {
@@ -80,7 +80,7 @@ export function findOnPath(name: string): string | undefined {
  * npm / pnpm が生成する Windows の .cmd シムから、実体の JS パスを取り出す。
  * シムはパスを二重引用符で埋め込んでいる（`%~dp0` 起点の相対）。
  */
-export function extractJsFromCmdShim(shimPath: string): string | undefined {
+function extractJsFromCmdShim(shimPath: string): string | undefined {
   let text: string;
   try {
     text = fs.readFileSync(shimPath, 'utf-8');
@@ -197,7 +197,7 @@ export function resolvePwq(): CliLauncher {
  * モデルに見せるツール（tools.ts）はこの部分集合。ここはその **下の** 防壁で、
  * ツール定義を足しただけでは新しいコマンドが通らないようにしてある。
  */
-export const ALLOWED_CLI_COMMANDS = new Set([
+const ALLOWED_CLI_COMMANDS = new Set([
   'snapshot', 'find',
   'goto', 'go-back', 'reload',
   'click', 'fill', 'press', 'select', 'check', 'uncheck', 'hover',

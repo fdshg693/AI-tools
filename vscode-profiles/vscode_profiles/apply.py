@@ -110,9 +110,9 @@ def run_apply(
     if not selected:
         raise CliError("no keys matched")
 
-    planned: list[_Planned] = []
-    for profile in chosen:
-        planned.append(_plan_destination(profile, selected, source_values, mask=mask))
+    planned: list[_Planned] = [
+        _plan_destination(profile, selected, source_values, mask=mask) for profile in chosen
+    ]
     return _finish(planned, skips, write=write, force=force, emit=emit)
 
 

@@ -211,9 +211,12 @@ class EnvironmentTests(unittest.TestCase):
 class CliTests(unittest.TestCase):
     def test_version_is_one_stdout_line(self) -> None:
         out, err = StringIO(), StringIO()
-        with patch("sys.stdout", out), patch("sys.stderr", err):
-            with self.assertRaises(SystemExit) as caught:
-                main(["--version"])
+        with (
+            patch("sys.stdout", out),
+            patch("sys.stderr", err),
+            self.assertRaises(SystemExit) as caught,
+        ):
+            main(["--version"])
         self.assertEqual(caught.exception.code, 0)
         manifest = tomllib.loads((SRC / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertEqual(out.getvalue(), f"gdevdocs {manifest['project']['version']}\n")
@@ -227,12 +230,14 @@ class CliTests(unittest.TestCase):
             called = True
             raise AssertionError("must not connect")
 
-        with TemporaryDirectory() as tmp:
-            with _isolated_env(tmp):
-                out, err = StringIO(), StringIO()
-                with patch("gdevdocs_cli.client.call_tool", fake):
-                    with patch("sys.stdout", out), patch("sys.stderr", err):
-                        code = main(["search", "cloud storage bucket"])
+        with TemporaryDirectory() as tmp, _isolated_env(tmp):
+            out, err = StringIO(), StringIO()
+            with (
+                patch("gdevdocs_cli.client.call_tool", fake),
+                patch("sys.stdout", out),
+                patch("sys.stderr", err),
+            ):
+                code = main(["search", "cloud storage bucket"])
         self.assertFalse(called)
         self.assertEqual(code, EXIT_RUNTIME_ERROR)
         message = err.getvalue()
@@ -246,14 +251,12 @@ class CliTests(unittest.TestCase):
         def fake(*_args, **_kwargs):
             return _result(structured={"results": []})
 
-        with TemporaryDirectory() as tmp:
-            with _isolated_env(tmp, **{API_KEY_ENV: "test-key"}):
-                err = StringIO()
-                with patch("gdevdocs_cli.client.call_tool", fake):
-                    with patch("sys.stderr", err):
-                        code = main(["search", "nothing-matches"])
-                self.assertEqual(code, EXIT_EMPTY_RESULT)
-                self.assertEqual(list(Path(tmp).glob("*/index.md")), [])
+        with TemporaryDirectory() as tmp, _isolated_env(tmp, **{API_KEY_ENV: "test-key"}):
+            err = StringIO()
+            with patch("gdevdocs_cli.client.call_tool", fake), patch("sys.stderr", err):
+                code = main(["search", "nothing-matches"])
+            self.assertEqual(code, EXIT_EMPTY_RESULT)
+            self.assertEqual(list(Path(tmp).glob("*/index.md")), [])
 
     def test_search_prints_only_the_index_path(self) -> None:
         def fake(endpoint, api_key, timeout, tool_name, arguments, *, retry_rate_limit):
@@ -267,27 +270,27 @@ class CliTests(unittest.TestCase):
                 }
             )
 
-        with TemporaryDirectory() as tmp:
-            with _isolated_env(tmp, **{API_KEY_ENV: "test-key"}):
-                out = StringIO()
-                with patch("gdevdocs_cli.client.call_tool", fake):
-                    with patch("sys.stdout", out):
-                        code = main(["search", "create a bucket"])
-                self.assertEqual(code, EXIT_SUCCESS)
-                index = Path(out.getvalue().strip())
-                self.assertEqual(index.name, "index.md")
-                self.assertIn(
-                    f"URL: {PAGE_URL}", (index.parent / "0001.md").read_text(encoding="utf-8")
-                )
+        with TemporaryDirectory() as tmp, _isolated_env(tmp, **{API_KEY_ENV: "test-key"}):
+            out = StringIO()
+            with patch("gdevdocs_cli.client.call_tool", fake), patch("sys.stdout", out):
+                code = main(["search", "create a bucket"])
+            self.assertEqual(code, EXIT_SUCCESS)
+            index = Path(out.getvalue().strip())
+            self.assertEqual(index.name, "index.md")
+            self.assertIn(
+                f"URL: {PAGE_URL}", (index.parent / "0001.md").read_text(encoding="utf-8")
+            )
 
     def test_tool_error_exits_3(self) -> None:
         def fake(*_args, **_kwargs):
             return _result(is_error=True, text="documents/missing was rejected")
 
-        with TemporaryDirectory() as tmp:
-            with _isolated_env(tmp, **{API_KEY_ENV: "test-key"}):
-                with patch("gdevdocs_cli.client.call_tool", fake):
-                    code = main(["fetch", PARENT])
+        with (
+            TemporaryDirectory() as tmp,
+            _isolated_env(tmp, **{API_KEY_ENV: "test-key"}),
+            patch("gdevdocs_cli.client.call_tool", fake),
+        ):
+            code = main(["fetch", PARENT])
         self.assertEqual(code, EXIT_TOOL_ERROR)
 
     def test_answer_does_not_retry_rate_limits(self) -> None:
@@ -299,10 +302,12 @@ class CliTests(unittest.TestCase):
                 structured={"answerText": "A bucket holds objects.", "references": [PARENT]}
             )
 
-        with TemporaryDirectory() as tmp:
-            with _isolated_env(tmp, **{API_KEY_ENV: "test-key"}):
-                with patch("gdevdocs_cli.client.call_tool", fake):
-                    code = main(["answer", "what is a bucket"])
+        with (
+            TemporaryDirectory() as tmp,
+            _isolated_env(tmp, **{API_KEY_ENV: "test-key"}),
+            patch("gdevdocs_cli.client.call_tool", fake),
+        ):
+            code = main(["answer", "what is a bucket"])
         self.assertEqual(code, EXIT_SUCCESS)
         self.assertFalse(seen["retry_rate_limit"])
         self.assertFalse(retries_rate_limit("answer_query"))
@@ -311,10 +316,12 @@ class CliTests(unittest.TestCase):
 
     def test_too_many_fetch_names_exit_2(self) -> None:
         names = [f"documents/example.com/page-{i}" for i in range(21)]
-        with TemporaryDirectory() as tmp:
-            with _isolated_env(tmp, **{API_KEY_ENV: "test-key"}):
-                with self.assertRaises(SystemExit) as caught:
-                    main(["fetch", *names])
+        with (
+            TemporaryDirectory() as tmp,
+            _isolated_env(tmp, **{API_KEY_ENV: "test-key"}),
+            self.assertRaises(SystemExit) as caught,
+        ):
+            main(["fetch", *names])
         self.assertEqual(caught.exception.code, 2)
 
 

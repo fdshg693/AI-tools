@@ -34,9 +34,7 @@ def open_image(data: bytes) -> Image.Image:
 def has_alpha(img: Image.Image) -> bool:
     if img.mode in ("RGBA", "LA", "PA"):
         return img.getchannel("A").getextrema()[0] < 255
-    if img.mode == "P" and "transparency" in img.info:
-        return True
-    return False
+    return img.mode == "P" and "transparency" in img.info
 
 
 def parse_color(value: str | None, fmt: str) -> tuple[int, ...]:

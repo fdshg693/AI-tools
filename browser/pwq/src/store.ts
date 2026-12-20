@@ -31,7 +31,7 @@ export interface ArtifactEntry {
   createdAt: string;
 }
 
-export const DEFAULT_STORE_SUBDIR = path.join('.playwright-cli', 'pwq');
+const DEFAULT_STORE_SUBDIR = path.join('.playwright-cli', 'pwq');
 
 export function resolveSessionName(sessionArg?: string): string {
   return (sessionArg || process.env.PLAYWRIGHT_CLI_SESSION || '').trim() || 'default';

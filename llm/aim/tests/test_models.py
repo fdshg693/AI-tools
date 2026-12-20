@@ -51,7 +51,7 @@ def test_committed_models_json_example_loads() -> None:
     assert all(spec.model_id and spec.description for spec in loaded.models.values())
     assert all(spec.model_id == spec.model_id.strip() for spec in loaded.models.values())
     assert all(isinstance(spec.enable, bool) for spec in loaded.models.values())
-    assert MODELS == {alias: spec.model_id for alias, spec in loaded.models.items() if spec.enable}
+    assert {alias: spec.model_id for alias, spec in loaded.models.items() if spec.enable} == MODELS
 
 
 def test_list_models_prints_aliases_and_ids(
@@ -285,7 +285,7 @@ def test_ai_help_prints_usage_models_and_descriptions(
         assert alias in out
         assert spec.model_id in out
         assert spec.description in out
-    for alias, spec in MODELS_CONFIG.models.items():
+    for spec in MODELS_CONFIG.models.values():
         if spec.enable:
             continue
         assert spec.description not in out

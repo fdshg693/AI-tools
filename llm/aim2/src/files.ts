@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const BINARY_SNIFF_SIZE = 8192;
-export const EXCLUDED_DIRECTORY_NAMES = new Set([
+const BINARY_SNIFF_SIZE = 8192;
+const EXCLUDED_DIRECTORY_NAMES = new Set([
   '.git',
   '__pycache__',
   'node_modules',
@@ -180,7 +180,7 @@ interface TreeNode {
 /**
  * ディレクトリのツリー listing と各ファイル内容を 1 つの文字列にする。
  */
-export function formatDirectoryText(
+function formatDirectoryText(
   dirPath: string,
   fullContentNames?: Set<string> | null
 ): string {

@@ -65,8 +65,7 @@ def _collect_directory_entries(path: Path) -> tuple[list[tuple[Path, bool]], lis
         directory_names[:] = sorted(
             name for name in directory_names if name not in EXCLUDED_DIRECTORY_NAMES
         )
-        for name in directory_names:
-            entries.append((Path(root) / name, True))
+        entries.extend((Path(root) / name, True) for name in directory_names)
         for name in sorted(file_names):
             file_path = Path(root) / name
             entries.append((file_path, False))

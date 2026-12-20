@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import shutil
 import json
 from pathlib import Path
@@ -144,10 +145,8 @@ def test_update_without_force_replaces_directory_with_unmanaged_files(
     )
     venv_bin = extra.parent / ".venv" / "bin"
     venv_bin.mkdir(parents=True)
-    try:
+    with contextlib.suppress(OSError):
         (venv_bin / "python").symlink_to(tmp_path / "python-outside")
-    except OSError:
-        pass
 
     assert main(["skills", "update", "--config", str(config), "alpha"], cwd=project) == 0
 

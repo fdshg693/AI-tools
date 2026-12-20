@@ -90,7 +90,7 @@ def write_results(
     created = datetime.now(timezone.utc).isoformat(timespec="seconds")
     p = job.plan
     records = []
-    for i, (image, path) in enumerate(zip(result.images, job.paths)):
+    for i, (image, path) in enumerate(zip(result.images, job.paths, strict=False)):
         proc = postprocess.process(
             image.data,
             job.fmt,

@@ -74,8 +74,27 @@ pwdo は `PWDO_PWQ` → PATH 上の `pwq` → 隣の `tools/browser/pwq/dist/cli
 （平均入力 31,376 tok に対し `nano` は 39,679 tok）。**既定を選ぶときは単価ではなく 1 走行の実測で比べる。**
 
 この実測（2026-09）の `ds-flash` は `deepseek/deepseek-v4-flash-0731` で、ほかの alias は当時の `models.json` のもの。
-今の `models.json.example` は alias を `ds-flash`（`deepseek/deepseek-v4.1-flash-1214`）と `kimi`（`moonshotai/kimi-k3.1-pro`）の
-2 つにしており、既定はアンブレラの `registry/models.yaml` の役割（simple）に従う。新しい ID での実測は未取得。
+今の `models.json.example` は alias を `ds-flash`（同じ `deepseek/deepseek-v4-flash-0731`）と `kimi`（`moonshotai/kimi-k3.1-pro`）の 2 つにしている。
+
+#### 後継モデルに替えなかった理由（2026-12-17 の再実測）
+
+アンブレラの `registry/models.yaml` の simple は `deepseek/deepseek-v4.1-flash-1214` だが、
+**`pwdo` の既定には使わない**（SSOT に `pwdo` 専用の例外として `deepseek-v4-flash` を載せている）。
+同じ環境（WSL・`@playwright/cli` 0.1.26）で同じ測り方をした結果:
+
+| モデル                               | S1  | S2  |  S3   |  S4   | long  | short | 1 走行の平均（S3・S4・long） |
+| ------------------------------------ | :-: | :-: | :---: | :---: | :---: | :---: | ---------------------------: |
+| **`ds-flash`（v4-0731、既定）**      |  —  |  —  | **3** | **2** | **2** |   —   |                  **$0.0034** |
+| v4.1-1214（registry の simple）      |  3  |  3  |   1   |   0   |   0   |   3   |                      $0.0034 |
+| `kimi`（`moonshotai/kimi-k3.1-pro`） |  —  |  —  |   2   |   2   |   2   |   —   |                      $0.0235 |
+
+（pass / 3。— は未測定。long・short は下の「3 経路で比べる」と同じタスク）
+
+**v4.1 は短い区間では同等だが、区間が長いか「諦める」判断が要ると落ちる。**
+落ちた 8 走行はどれも作業自体（カート投入・フォーム入力・在庫切れの確認）は済ませたあと、
+`find` で確かめ直し続けて `--max-steps=20` に当たる（`budget-exceeded`）。
+`kimi` は 7 倍高く、成功率は v4-0731 を上回らない。**単価や世代で既定を動かさない**という上の結論が、もう一度確かめられた。
+走行ごとの値は `docs/topics/browser-automation/delegation.md`（アンブレラ）「既定モデルの再実測（2026-12-17）」。
 
 **上限値 `--max-steps=20` / `--max-usd=0.05` / `--timeout=180` はこの実測で据え置きと判断した。**
 pass した走行の最大ステップは 18 で、コスト上限より**ステップ上限が先に効く**構成になっている。
@@ -232,7 +251,7 @@ pwdo は素通ししない（自分のコマンドしか受けない）ので衝
     "actions": 4
   },
   "cost": {
-    "model": "deepseek/deepseek-v4.1-flash-1214",
+    "model": "deepseek/deepseek-v4-flash-0731",
     "inputTokens": 18420,
     "outputTokens": 610,
     "usd": 0.0021

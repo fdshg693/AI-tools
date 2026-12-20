@@ -14,7 +14,6 @@ URL 構成は nginx/nginx.conf と同じ:
 from __future__ import annotations
 
 import argparse
-import functools
 import http.server
 import pathlib
 import socketserver

@@ -110,10 +110,7 @@ def _split_anchor(raw: str) -> tuple[str, str | None]:
 
 def _overlaps(span: tuple[int, int], occupied: list[tuple[int, int]]) -> bool:
     start, end = span
-    for other_start, other_end in occupied:
-        if start < other_end and end > other_start:
-            return True
-    return False
+    return any(start < other_end and end > other_start for other_start, other_end in occupied)
 
 
 def _fence_at(text: str, index: int) -> bool:
@@ -177,10 +174,7 @@ def _mask_code(text: str) -> str:
             i = close + 1
             line_start = False
             continue
-        if text[i] == "\n":
-            line_start = True
-        else:
-            line_start = False
+        line_start = text[i] == "\n"
         i += 1
     return "".join(chars)
 

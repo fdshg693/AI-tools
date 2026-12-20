@@ -7,6 +7,7 @@ be saved whatever state the environment is in.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import shutil
@@ -165,10 +166,8 @@ def _scope_skill_versions(scope: InstallScope, canonical_id: str) -> list[str | 
             continue
         version = entry.get("version")
         if entry.get("mode") == "link":
-            try:
+            with contextlib.suppress(*_LOOKUP_ERRORS):
                 version = _store_version(scope.root, entry) or version
-            except _LOOKUP_ERRORS:
-                pass
         versions.append(version)
     return versions
 

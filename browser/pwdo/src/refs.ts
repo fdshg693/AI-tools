@@ -11,7 +11,7 @@
 /** ref らしきトークン。`e12` と、遷移で前置きが付いた `f1e12` の両方。 */
 const REF_TOKEN = /\b((?:f\d+)?e\d+)\b/g;
 
-export function extractRefs(text: string): string[] {
+function extractRefs(text: string): string[] {
   return [...new Set(text.match(REF_TOKEN) ?? [])];
 }
 
@@ -22,7 +22,7 @@ const REF_ROW = /^\|\s*((?:f\d+)?e\d+)\s*\|([^|]*)\|([^|]*)\|\s*$/;
  * ref → 見出し（`ボタン「カートに追加」` の形）。**操作ログ用**であって、照合には使わない。
  * 表が出ない形式（pwq が素通しした生 YAML 等）では空になるだけで、照合は REF_TOKEN 側が担保する。
  */
-export function parseRefLabels(digestText: string): [string, string][] {
+function parseRefLabels(digestText: string): [string, string][] {
   const out: [string, string][] = [];
   for (const line of digestText.split('\n')) {
     const m = line.match(REF_ROW);

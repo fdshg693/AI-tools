@@ -40,7 +40,7 @@ const AUTH_PATH =
   /(^|\/)(login|log-in|signin|sign-in|signon|sso|oauth2?|auth|authenticate|session[s]?\/new|mfa|otp|2fa|verify|ログイン|サインイン)(\/|$)/i;
 
 /** 認証壁を検知した層。返却物には出さない（呼び出し側の分岐材料にならない）が、`--verbose` で見える。 */
-export type AuthLayer = 'input' | 'navigation' | 'observation';
+type AuthLayer = 'input' | 'navigation' | 'observation';
 
 export interface AuthWall {
   layer: AuthLayer;

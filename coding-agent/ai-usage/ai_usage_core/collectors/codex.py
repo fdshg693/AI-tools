@@ -10,6 +10,7 @@ rather than assumed.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import shutil
 import subprocess
@@ -82,10 +83,8 @@ def collect() -> dict:
     except Exception:
         return _empty()
     finally:
-        try:
+        with contextlib.suppress(Exception):
             proc.stdin.close()
-        except Exception:
-            pass
         proc.terminate()
         try:
             proc.wait(timeout=5)

@@ -25,7 +25,7 @@ export type Status = 'done' | 'needs-confirmation' | 'blocked' | 'budget-exceede
  * 分けてあるのは、実測でモデルが `disabled` のボタンに `login-wall` を選んだ走行があるため——
  * 呼び出し側が「本当に認証壁か」を信頼度で切り分けられるようにする。
  */
-export type BlockReason = GiveUpReason | 'auth-required';
+type BlockReason = GiveUpReason | 'auth-required';
 
 export const EXIT_CODE: Record<Status, number> = {
   'done': 0,
