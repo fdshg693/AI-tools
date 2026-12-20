@@ -221,57 +221,8 @@ def execute_remove_locked(
         ]
         if len(current) != len(selected_paths):
             raise InstallError("managed manifest changed before remove; refusing changes")
-        forget = {path.casefold() for path in missing}
-        operations: list[dict] = []
-        moved: list[dict] = []
-        for entry in current:
-            if keep_files:
-                if entry["mode"] == "link":
-                    raise InstallError(
-                        f"--keep-files cannot be used with a link entry: {entry['installPath']}"
-                    )
-                continue
-            if entry["installPath"].casefold() in forget:
-                if not installation_missing(root, entry):
-                    raise InstallError(
-                        "managed installation reappeared after it was found missing; "
-                        f"refusing changes: {entry['installPath']}"
-                    )
-                continue
-            target = verify_managed_entry(root, entry, force=force)
-            moved.append(entry)
-            if entry["mode"] == "link":
-                operations.append(
-                    {
-                        "kind": "link",
-                        "target": target.relative_to(root).as_posix(),
-                        "backup": (
-                            target.parent / f".{target.name}.skill-tools-backup-{uuid.uuid4().hex}"
-                        )
-                        .relative_to(root)
-                        .as_posix(),
-                        "linkTarget": str(link_target(target)),
-                        "hadTarget": True,
-                        "replaced": False,
-                    }
-                )
-                continue
-            operations.append(
-                {
-                    "target": target.relative_to(root).as_posix(),
-                    "incoming": (target.parent / f".{target.name}.unused-{uuid.uuid4().hex}")
-                    .relative_to(root)
-                    .as_posix(),
-                    "backup": (
-                        target.parent / f".{target.name}.skill-tools-backup-{uuid.uuid4().hex}"
-                    )
-                    .relative_to(root)
-                    .as_posix(),
-                    "hadTarget": True,
-                    "replaced": False,
-                    "newFiles": {},
-                }
-            )
+        moved = _select_removals(root, current, force=force, missing=missing, keep_files=keep_files)
+        operations = [_removal_operation(root, entry, target) for entry, target in moved]
         has_link = any(operation.get("kind") == "link" for operation in operations)
         with journaled_transaction(
             root,
@@ -280,7 +231,7 @@ def execute_remove_locked(
             os_error_message="could not remove managed skill directory",
             state_dir=state_dir,
         ) as record:
-            for entry, operation in zip(moved, operations, strict=True):
+            for (entry, _), operation in zip(moved, operations, strict=True):
                 target = _safe_project_entry_path(root, operation["target"])
                 backup = _safe_project_entry_path(root, operation["backup"])
                 # Re-check after the lock and immediately before moving the directory
@@ -302,6 +253,66 @@ def execute_remove_locked(
         raise
     except OSError as exc:
         raise InstallError(f"could not remove managed skill directory: {exc}") from exc
+
+
+def _select_removals(
+    root: Path,
+    entries: list[dict],
+    *,
+    force: bool,
+    missing: Collection[str],
+    keep_files: bool,
+) -> list[tuple[dict, Path]]:
+    """The entries whose files must go, with their verified install paths.
+
+    Entries left out are only dropped from the manifest (``keep_files``, or
+    planned as ``missing`` and still absent).
+    """
+
+    forget = {path.casefold() for path in missing}
+    selected: list[tuple[dict, Path]] = []
+    for entry in entries:
+        if keep_files:
+            if entry["mode"] == "link":
+                raise InstallError(
+                    f"--keep-files cannot be used with a link entry: {entry['installPath']}"
+                )
+            continue
+        if entry["installPath"].casefold() in forget:
+            if not installation_missing(root, entry):
+                raise InstallError(
+                    "managed installation reappeared after it was found missing; "
+                    f"refusing changes: {entry['installPath']}"
+                )
+            continue
+        selected.append((entry, verify_managed_entry(root, entry, force=force)))
+    return selected
+
+
+def _removal_operation(root: Path, entry: dict, target: Path) -> dict:
+    """The journal operation that moves one installed skill to its backup."""
+
+    def sibling(label: str) -> str:
+        path = target.parent / f".{target.name}.{label}-{uuid.uuid4().hex}"
+        return path.relative_to(root).as_posix()
+
+    if entry["mode"] == "link":
+        return {
+            "kind": "link",
+            "target": target.relative_to(root).as_posix(),
+            "backup": sibling("skill-tools-backup"),
+            "linkTarget": str(link_target(target)),
+            "hadTarget": True,
+            "replaced": False,
+        }
+    return {
+        "target": target.relative_to(root).as_posix(),
+        "incoming": sibling("unused"),
+        "backup": sibling("skill-tools-backup"),
+        "hadTarget": True,
+        "replaced": False,
+        "newFiles": {},
+    }
 
 
 def _execute_install_locked(
