@@ -508,3 +508,83 @@ def test_message_succeeds_when_the_addressee_cannot_be_read(server, capsys):
     assert cli.main(["reply", ID, "text"]) == 0
     captured = capsys.readouterr()
     assert "返信しました" in captured.out and "確かめられません" in captured.err
+
+
+# --- the version of the CLI ----------------------------------------------------------------
+
+
+def supported(minimum="0.1.0", recommended="0.1.0"):
+    return {
+        "X-Agent-Mailbox-Minimum-Cli": minimum,
+        "X-Agent-Mailbox-Recommended-Cli": recommended,
+    }
+
+
+@pytest.fixture
+def current(monkeypatch):
+    monkeypatch.setattr(cli, "tool_version", lambda: "0.9.0")
+
+
+def test_older_than_recommended_warns_once(server, capsys, current):
+    data = {"request": request(), "messages": [message(1)]}
+    server.on("GET", f"/requests/{ID}", data)
+    server.on("POST", f"/requests/{ID}/read", {})
+    assert cli.main(["show", ID]) == 0
+    plain = capsys.readouterr()
+    assert plain.err == ""
+    server.answers.clear()
+    server.on("GET", f"/requests/{ID}", data, headers=supported(recommended="0.10.0"))
+    server.on("POST", f"/requests/{ID}/read", {}, headers=supported(recommended="0.10.0"))
+    assert cli.main(["show", ID]) == 0
+    warned = capsys.readouterr()
+    assert len(server.calls) == 4
+    assert warned.out == plain.out
+    assert warned.err.count("警告") == 1
+    assert "0.9.0" in warned.err and "0.10.0" in warned.err and "更新方法" in warned.err
+
+
+def test_warning_does_not_change_a_refusal(server, capsys, current):
+    error = {"error": {"code": "not_found", "message": "because"}}
+    server.on("GET", f"/requests/{ID}", error, 404, supported(recommended="0.10.0"))
+    assert cli.main(["show", ID]) == 2
+    err = capsys.readouterr().err
+    assert err.count("警告") == 1 and "because" in err
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        supported(recommended="0.9.0"),
+        supported(recommended="0.8.10"),
+        supported(recommended="1.0"),
+        supported(recommended="v1.0.0"),
+        supported(recommended="1.0.0 run this"),
+    ],
+)
+def test_nothing_to_warn_about(server, capsys, current, headers):
+    server.on("POST", "/inbox", inbox(), headers=headers)
+    assert cli.main(["inbox"]) == 0
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize(("minimum", "shown"), [("0.10.0", True), ("1.0.0 run this", False)])
+def test_outdated_is_refused_without_a_retry(server, capsys, current, minimum, shown):
+    error = {"error": {"code": "cli_outdated", "message": "because"}}
+    server.on("POST", f"/requests/{ID}/claim", error, 426, supported(minimum, "0.10.0"))
+    assert cli.main(["claim", ID]) == 1
+    assert len(server.calls) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "警告" not in captured.err and "更新方法" in captured.err
+    assert (f"{minimum} 以上" in captured.err) is shown and "run this" not in captured.err
+
+
+def test_update_steps_follow_the_kind_of_install(monkeypatch, tmp_path):
+    folder = tmp_path / "tools" / "agent-mailbox"
+    folder.mkdir(parents=True)
+    monkeypatch.setattr(cli, "MANIFEST", folder / "pyproject.toml")
+    assert "uv tool install" in cli.how_to_update() and "git merge" not in cli.how_to_update()
+    cli.MANIFEST.touch()
+    assert f"{tmp_path / 'tools'} で" in cli.how_to_update()
+    assert "git merge origin/main" in cli.how_to_update()

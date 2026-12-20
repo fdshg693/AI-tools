@@ -12,6 +12,19 @@ Python 3.11 以上・uv・git が要る。
 uv tool install --editable tools/agent-mailbox
 ```
 
+## 更新
+
+サーバーは、対応する CLI の最低版と推奨版を応答で知らせる。推奨版より古ければ、CLI は標準エラーに警告を 1 回出し、操作は続ける。最低版より古ければ、サーバーが断り、終了コード 1 になる。どちらも、入れ方に合う更新方法を表示する。
+
+- **clone から入れた（editable）**: `tools` サブモジュールの中で `git fetch origin` と `git merge origin/main` を行う。再インストールは要らない。`just sub-init` はアンブレラが記録した commit までしか進まず、作業ブランチからも外れるので使わない。
+- **GitHub から入れた**: 次をもう一度実行する。`uv tool upgrade` は、タグで固定して入れたものを上げない。
+
+  ```bash
+  uv tool install "git+https://github.com/fdshg693/AI-tools.git#subdirectory=agent-mailbox"
+  ```
+
+サーバーの最低版・推奨版に使う版は、pre-commit が自動で上げる patch にせず、`pyproject.toml` の minor を手で上げて作る。しきい値を上げる規則は [infra/agent-mailbox/AGENTS.md](../../infra/agent-mailbox/AGENTS.md#cli-の版)。
+
 ## セットアップ
 
 1. サーバーに端末を登録し、トークンを受け取る（[端末](../../infra/agent-mailbox/README.md#端末)）。URL は `infra/agent-mailbox` の `just info` で見る。
@@ -60,7 +73,7 @@ echo "PR を作りました" | agent-mailbox done <ID>
 | コード | 意味                                                                     |
 | ------ | ------------------------------------------------------------------------ |
 | 0      | 成功                                                                     |
-| 1      | 設定・通信・認証・サーバーの失敗                                         |
+| 1      | 設定・通信・認証・サーバーの失敗か、CLI が古くて断られた                 |
 | 2      | 入力の誤りか、依頼の今の状態・この端末ではできない操作                   |
 | 3      | 先にほかのセッションが着手した（`claim` だけ）。着手者を標準エラーに出す |
 
