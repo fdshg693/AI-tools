@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const PACKAGE_ROOT = path.resolve(SCRIPT_DIR, '..');
-export const DEFAULT_ENV_PATH = path.join(PACKAGE_ROOT, '.env');
-export const DEFAULT_MODELS_PATH = path.join(PACKAGE_ROOT, 'models.json');
+const DEFAULT_ENV_PATH = path.join(PACKAGE_ROOT, '.env');
+const DEFAULT_MODELS_PATH = path.join(PACKAGE_ROOT, 'models.json');
 
 
 export function readPackageVersion(): string {
@@ -133,7 +133,7 @@ export function resolveApiKey(provider: string, envPath = DEFAULT_ENV_PATH): Pro
   }
 }
 
-export interface ModelSpec {
+interface ModelSpec {
   enable: boolean;
   provider: string;
   id: string;

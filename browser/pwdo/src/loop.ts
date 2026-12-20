@@ -25,8 +25,6 @@ import type { OperationContext } from './observe.js';
  *  - **終了状態の決定**。README の 5 値へ畳む
  */
 
-export type { Limit };
-
 export interface LoopOptions {
   model: LanguageModel;
   instruction: string;
@@ -68,7 +66,7 @@ export interface LoopOutcome {
  *
  * `prepareStep` の戻り値の `messages` は以降のステップの土台として永続するので、圧縮は 1 度効けば残る。
  */
-export function compressHistory(messages: ModelMessage[], refCount: number, url?: string): ModelMessage[] {
+function compressHistory(messages: ModelMessage[], refCount: number, url?: string): ModelMessage[] {
   const observationParts: { message: number; part: number }[] = [];
   messages.forEach((message, mi) => {
     if (message.role !== 'tool' || !Array.isArray(message.content))

@@ -56,10 +56,7 @@ def collapse_paths(paths: list[str], max_depth: int | None) -> list[str]:
     present: set[str] = set()
     for path in paths:
         parts = [part for part in path.split("/") if part]
-        if len(parts) <= max_depth:
-            entry = path
-        else:
-            entry = "/".join(parts[:max_depth]) + "/"
+        entry = path if len(parts) <= max_depth else "/".join(parts[:max_depth]) + "/"
         if entry not in present:
             present.add(entry)
             seen.append(entry)

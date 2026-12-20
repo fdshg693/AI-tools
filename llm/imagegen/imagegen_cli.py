@@ -111,7 +111,9 @@ def _read_prompt(args: argparse.Namespace) -> str:
         try:
             text = Path(args.prompt_file).read_text(encoding="utf-8")
         except OSError as exc:
-            raise config.ConfigError(f"プロンプトファイル {args.prompt_file} を読めません: {exc}")
+            raise config.ConfigError(
+                f"プロンプトファイル {args.prompt_file} を読めません: {exc}"
+            ) from exc
     elif args.prompt is not None and args.prompt != "-":
         text = args.prompt
     elif args.prompt is None and sys.stdin.isatty():

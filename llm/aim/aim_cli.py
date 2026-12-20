@@ -18,7 +18,8 @@ from openrouter import OpenRouter
 from openrouter.errors import OpenRouterError
 
 if TYPE_CHECKING:
-    from aim_pricing import AimPricingError, ModelCost
+    from aim_pricing import AimPricingError as AimPricingError
+    from aim_pricing import ModelCost
 
 _PRICING_EXPORTS = frozenset(
     {
@@ -383,6 +384,45 @@ def _build_log_record(
     }
 
 
+def _chat_request(
+    model_id: str,
+    prompt: str,
+    *,
+    web: bool,
+    user: str | None,
+    session_id: str | None,
+    trace: dict[str, str],
+) -> dict:
+    """chat.send / send_async に渡す引数。"""
+    return {
+        "model": model_id,
+        "messages": [{"role": "user", "content": prompt}],
+        "stream": False,
+        "tools": WEB_TOOLS if web else None,
+        "user": user,
+        "session_id": session_id,
+        "trace": trace,
+    }
+
+
+def _finish_call(
+    model_id: str,
+    prompt: str,
+    res,
+    *,
+    user: str | None,
+    session_id: str | None,
+    trace: dict[str, str],
+    return_trace_id: bool,
+) -> str | tuple[str, str]:
+    """応答を calls.jsonl へ記録し、call / call_async の戻り値を作る。"""
+    append_log(
+        _build_log_record(model_id, prompt, res, user=user, session_id=session_id, trace=trace)
+    )
+    text = extract_text(res.choices[0].message.content)
+    return (text, trace["trace_id"]) if return_trace_id else text
+
+
 def call(
     client: OpenRouter,
     model_id: str,
@@ -401,26 +441,26 @@ def call(
     trace_idで突き合わせられるようにするため）。
     return_trace_id=Trueの場合、戻り値は (応答テキスト, trace_id) のタプルになる。
 
-    ここにログ等を追加すれば、client/call_async 経由の利用者にも同様の挙動が及ぶ。
+    ここにログ等を追加する場合は _finish_call に足せば、call_async 経由の利用者にも同様の挙動が及ぶ。
     """
     trace = _resolve_trace(trace)
     try:
         res = client.chat.send(
-            model=model_id,
-            messages=[{"role": "user", "content": prompt}],
-            stream=False,
-            tools=WEB_TOOLS if web else None,
-            user=user,
-            session_id=session_id,
-            trace=trace,
+            **_chat_request(
+                model_id, prompt, web=web, user=user, session_id=session_id, trace=trace
+            )
         )
     except OpenRouterError as e:
         raise AimError(str(e)) from e
-    append_log(
-        _build_log_record(model_id, prompt, res, user=user, session_id=session_id, trace=trace)
+    return _finish_call(
+        model_id,
+        prompt,
+        res,
+        user=user,
+        session_id=session_id,
+        trace=trace,
+        return_trace_id=return_trace_id,
     )
-    text = extract_text(res.choices[0].message.content)
-    return (text, trace["trace_id"]) if return_trace_id else text
 
 
 async def call_async(
@@ -438,21 +478,21 @@ async def call_async(
     trace = _resolve_trace(trace)
     try:
         res = await client.chat.send_async(
-            model=model_id,
-            messages=[{"role": "user", "content": prompt}],
-            stream=False,
-            tools=WEB_TOOLS if web else None,
-            user=user,
-            session_id=session_id,
-            trace=trace,
+            **_chat_request(
+                model_id, prompt, web=web, user=user, session_id=session_id, trace=trace
+            )
         )
     except OpenRouterError as e:
         raise AimError(str(e)) from e
-    append_log(
-        _build_log_record(model_id, prompt, res, user=user, session_id=session_id, trace=trace)
+    return _finish_call(
+        model_id,
+        prompt,
+        res,
+        user=user,
+        session_id=session_id,
+        trace=trace,
+        return_trace_id=return_trace_id,
     )
-    text = extract_text(res.choices[0].message.content)
-    return (text, trace["trace_id"]) if return_trace_id else text
 
 
 def _die(message: str) -> None:

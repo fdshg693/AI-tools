@@ -8,6 +8,7 @@ Exit codes: 0 ok, 1 runtime error (settings, API, file), 2 usage error.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import re
 import sys
@@ -162,10 +163,9 @@ def cmd_say(args: argparse.Namespace) -> int:
         output_format, extension = output.choose_format(out_arg, args.format)
     except output.OutputError as exc:
         raise UsageError(str(exc)) from exc
-    try:
+    # a voice name without a locale: Azure will report it
+    with contextlib.suppress(ssml.SsmlOptionError):
         _check_length(spoken, voice, rate, settings)
-    except ssml.SsmlOptionError:
-        pass  # a voice name without a locale: Azure will report it
 
     path = output.resolve_output_path(out_arg, extension, settings.output_dir, "say")
     eprint(f"azspeech: {voice} で合成します（課金文字数の概算 {billable}、漢字は 1 字 2 文字）")
@@ -232,7 +232,7 @@ def cmd_dialogue(args: argparse.Namespace) -> int:
     )
 
     if args.dry_run:
-        for i, (chunk, document) in enumerate(zip(chunks, documents), start=1):
+        for i, (chunk, document) in enumerate(zip(chunks, documents, strict=False), start=1):
             first, last = chunk.lines[0].number, chunk.lines[-1].number
             print(
                 f"<!-- request {i}/{len(chunks)}: lines {first}-{last}, "

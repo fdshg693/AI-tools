@@ -9,7 +9,7 @@ import { UsageError, type CliIO } from './io';
 export const COMMAND = 'openrouter-models';
 export const VERSION: string = pkg.version;
 
-export const HELP = `${COMMAND} — OpenRouter のモデルを毎回ライブ取得して一覧・比較する
+const HELP = `${COMMAND} — OpenRouter のモデルを毎回ライブ取得して一覧・比較する
 
 使い方:
   ${COMMAND} list [--provider <slug>] [--id <部分一致>] [--limit <1-${MAX_LIMIT}>] [--json]

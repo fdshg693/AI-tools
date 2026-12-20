@@ -91,30 +91,8 @@ DEFAULT_ALLOW_EXTERNAL = False
 # here via ``collect_titles``.
 
 
-def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Map a site with Tavily and fetch each page title with minimal arguments.",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=(
-            "Role: discovery. With --topic NAME, appends one aggregated URL+title list to\n"
-            "<TAVILY_OUTPUT_DIR>/NAME/map/NNNN-<domain>.json (one map = one file, never split).\n"
-            "Omit --topic to print one ResultEnvelope to stdout."
-        ),
-    )
-    parser.add_argument(
-        "url",
-        help="Root URL to map.",
-    )
-    parser.add_argument(
-        "--detail",
-        choices=sorted(DETAIL_PRESETS),
-        default=DEFAULT_DETAIL,
-        help="High-level preset for the Tavily map request and title fetching.",
-    )
-    parser.add_argument(
-        "--instruction",
-        help="Optional natural-language focus for Tavily map.",
-    )
+def add_map_filter_args(parser: argparse.ArgumentParser) -> None:
+    """Add the shared map filter arguments (path/domain filters and --allow-external)."""
     parser.add_argument(
         "--select-path",
         action="append",
@@ -145,6 +123,33 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=DEFAULT_ALLOW_EXTERNAL,
         help="Include external-domain URLs in the mapped result set.",
     )
+
+
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Map a site with Tavily and fetch each page title with minimal arguments.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Role: discovery. With --topic NAME, appends one aggregated URL+title list to\n"
+            "<TAVILY_OUTPUT_DIR>/NAME/map/NNNN-<domain>.json (one map = one file, never split).\n"
+            "Omit --topic to print one ResultEnvelope to stdout."
+        ),
+    )
+    parser.add_argument(
+        "url",
+        help="Root URL to map.",
+    )
+    parser.add_argument(
+        "--detail",
+        choices=sorted(DETAIL_PRESETS),
+        default=DEFAULT_DETAIL,
+        help="High-level preset for the Tavily map request and title fetching.",
+    )
+    parser.add_argument(
+        "--instruction",
+        help="Optional natural-language focus for Tavily map.",
+    )
+    add_map_filter_args(parser)
     parser.add_argument(
         "--topic",
         help=TOPIC_ARG_HELP,

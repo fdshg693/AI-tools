@@ -35,7 +35,7 @@ export interface AskInput {
   persist: boolean;
 }
 
-export interface AskUsage {
+interface AskUsage {
   inputTokens?: number;
   outputTokens?: number;
   totalTokens?: number;
@@ -68,7 +68,7 @@ export function isSkipped<T extends object>(r: T | AskSkipped): r is AskSkipped 
 /** ref らしきトークン。`e12` と、遷移で前置きが付いた `f1e12` の両方。 */
 const REF_TOKEN = /\b((?:f\d+)?e\d+)\b/g;
 
-export function extractRefs(text: string): string[] {
+function extractRefs(text: string): string[] {
   return [...new Set(text.match(REF_TOKEN) ?? [])];
 }
 

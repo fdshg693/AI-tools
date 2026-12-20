@@ -2,7 +2,6 @@ import { tool, type ToolApprovalStatus, type TypedToolCall, type ToolSet } from 
 import { z } from 'zod';
 
 import { find, observe, runAction, type ActionResult, type ObserveResult, type OperationContext } from './observe.js';
-import { ObserveError } from './observe.js';
 import { RefStore } from './refs.js';
 import {
   AuthWallError, createUrlPolicy, describePolicy, hostOf, isAllowedUrl, isAuthUrl, isCredentialLabel,
@@ -168,12 +167,6 @@ function guardObservation(state: DelegationState, text: string, page: PageInfo):
   state.authWall = { layer: 'observation', host: hostOf(page.url) };
   throw new AuthWallError(state.authWall);
 }
-
-/**
- * 不可逆操作の判定は guards.ts が持つ（日本語・英語の停止語）。ここは呼ぶだけ。
- * **停止語だけでは必ず漏れる**ので、モデル側の申告（`confirm_needed`）と二重にしてある。
- */
-export { isIrreversibleLabel as isIrreversible };
 
 export function createTools(ctx: OperationContext, state: DelegationState) {
   const applyObservation = (result: ObserveResult, kind: 'observe' | 'find', note: string): string => {
@@ -346,8 +339,6 @@ export function createTools(ctx: OperationContext, state: DelegationState) {
   };
 }
 
-export type PwdoTools = ReturnType<typeof createTools>;
-
 /**
  * 入力層の否認理由。**そのままモデルへ渡る**ので、代わりに何をすべきかまで書く。
  * ここでページ由来の語（欄の名前）を引かないこと——否認理由はモデルの次の発話に引用されうる。
@@ -432,6 +423,8 @@ export function createApproval(state: DelegationState) {
     }
     // 停止（1 本目）。停止語に当たったクリックは実行せず、ここで委譲を終える。
     // 2 本目はモデル側の `confirm_needed`（loop.ts で拾う）。**片方だけにしない。**
+    // 不可逆操作の判定は guards.ts が持つ（日本語・英語の停止語）。ここは呼ぶだけ。
+    // **停止語だけでは必ず漏れる**ので、モデル側の申告（`confirm_needed`）と二重にしてある。
     if (toolCall.toolName === 'click' && isIrreversibleLabel(label)) {
       state.pending = { tool: toolCall.toolName, ref, label: clampLabel(label), source: 'stop-word' };
       return { type: 'user-approval', reason: `不可逆の可能性がある操作です: ${clampLabel(label)}` };
@@ -440,4 +433,3 @@ export function createApproval(state: DelegationState) {
   };
 }
 
-export { ObserveError };

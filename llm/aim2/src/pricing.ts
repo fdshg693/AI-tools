@@ -4,10 +4,9 @@
  * ローカルプロバイダ（Ollama 等）は無料、その他の直接接続プロバイダには静的単価または案内を提供。
  */
 
-export const TOKENS_PER_MILLION = 1_000_000;
-export const CHARS_PER_TOKEN = 4;
-export const MODEL_URL_TEMPLATE = 'https://openrouter.ai/api/v1/model/{author}/{slug}';
-export const FETCH_TIMEOUT_MS = 10_000;
+const TOKENS_PER_MILLION = 1_000_000;
+const CHARS_PER_TOKEN = 4;
+const FETCH_TIMEOUT_MS = 10_000;
 
 export class PricingError extends Error {
   constructor(message: string) {
@@ -78,7 +77,7 @@ export function splitOpenRouterModelId(modelId: string): { author: string; slug:
 /**
  * OpenRouter Models API から単価を取得
  */
-export async function fetchOpenRouterModelCost(modelId: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<ModelCost> {
+async function fetchOpenRouterModelCost(modelId: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<ModelCost> {
   const trimmed = modelId.trim();
   if (trimmed.endsWith(':free')) {
     return {

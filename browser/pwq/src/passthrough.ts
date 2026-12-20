@@ -38,7 +38,7 @@ function pathExtCandidates(): string[] {
 }
 
 /** PATH と PATHEXT を自前で走査する。Node の spawn は win32 で .cmd を直接起動できないため。 */
-export function findOnPath(name: string): string | undefined {
+function findOnPath(name: string): string | undefined {
   const dirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
   const exts = pathExtCandidates();
   for (const dir of dirs) {
@@ -59,7 +59,7 @@ export function findOnPath(name: string): string | undefined {
  * npm / pnpm が生成する Windows の .cmd シムから、実体の JS パスを取り出す。
  * シムは `"%~dp0\..\path\to\cli.js"` の形でパスを埋め込んでいる。
  */
-export function extractJsFromCmdShim(shimPath: string): string | undefined {
+function extractJsFromCmdShim(shimPath: string): string | undefined {
   let text: string;
   try {
     text = fs.readFileSync(shimPath, 'utf-8');

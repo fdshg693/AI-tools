@@ -198,7 +198,7 @@ def _warn_about_unknown_results(
 ) -> None:
     unknown = [
         f"{result.kind} {result.canonical_id}"
-        for result, ok in zip(results, in_catalog)
+        for result, ok in zip(results, in_catalog, strict=False)
         if ok is False
     ]
     if not unknown:
@@ -280,7 +280,9 @@ def _command_search(
     in_catalog = _check_results_in_catalog(config, results)
     _warn_about_unknown_results(results, in_catalog)
     if args.json:
-        payload = [_result_payload(result, flag) for result, flag in zip(results, in_catalog)]
+        payload = [
+            _result_payload(result, flag) for result, flag in zip(results, in_catalog, strict=False)
+        ]
         print(json.dumps(payload, indent=2))
     else:
         _print_search_table(results)

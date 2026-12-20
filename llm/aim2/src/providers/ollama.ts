@@ -13,5 +13,3 @@ export class OllamaAdapter implements ProviderAdapter {
     return client(modelId);
   }
 }
-
-export default new OllamaAdapter();

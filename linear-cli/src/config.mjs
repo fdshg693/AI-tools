@@ -6,7 +6,7 @@ const CONFIG_DIR_NAME = ".linear-cli";
 const CONFIG_FILE_NAME = "config.json";
 
 /** `start` から親方向に `.linear-cli/config.json` を探索する。見つからなければ null。 */
-export function findConfigPath(start) {
+function findConfigPath(start) {
   let current = start;
   const root = parse(current).root;
   for (;;) {

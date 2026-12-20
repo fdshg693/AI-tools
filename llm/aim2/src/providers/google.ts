@@ -13,5 +13,3 @@ export class GoogleAdapter implements ProviderAdapter {
     return client(modelId);
   }
 }
-
-export default new GoogleAdapter();

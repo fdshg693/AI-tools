@@ -56,10 +56,7 @@ def _frame_info(data: bytes) -> tuple[int, int] | None:
     sample_rate = _SAMPLE_RATES[version][rate_index]
     coefficient = 144 if version == 3 else 72
     length = coefficient * kbps * 1000 // sample_rate + padding
-    if version == 3:
-        side = 17 if mono else 32
-    else:
-        side = 9 if mono else 17
+    side = (17 if mono else 32) if version == 3 else (9 if mono else 17)
     return length, side
 
 

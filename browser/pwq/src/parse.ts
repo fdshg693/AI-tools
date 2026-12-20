@@ -87,7 +87,7 @@ export function snapshotLink(parsed: ParsedOutput, cwd: string): string | undefi
 /**
  * 出力中のパスは Windows では `\`、`--filename` 指定時は `/` と混在する。両方を解決する。
  */
-export function resolveCliPath(link: string, cwd: string): string {
+function resolveCliPath(link: string, cwd: string): string {
   return path.resolve(cwd, link.replace(/\\/g, '/'));
 }
 

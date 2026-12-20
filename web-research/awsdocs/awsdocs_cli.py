@@ -206,7 +206,7 @@ async def _read_all(
                 raise RuntimeError(
                     f"read_documentation returned {len(items)} results for {len(batch)} URLs"
                 )
-            for i, item in zip(batch, items):
+            for i, item in zip(batch, items, strict=False):
                 if _apply_read_item(states[i], item, follow):
                     next_pending.append(i)
         pending = next_pending

@@ -13,5 +13,3 @@ export class OpenRouterAdapter implements ProviderAdapter {
     return client(modelId);
   }
 }
-
-export default new OpenRouterAdapter();

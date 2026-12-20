@@ -59,8 +59,7 @@ def load_profiles(user_data_dir: Path, machines: Sequence[Profile] = ()) -> list
             settings_path=user_data_dir / "User" / "settings.json",
         )
     ]
-    for entry in raw_profiles:
-        profiles.append(_profile_from_entry(user_data_dir, entry))
+    profiles.extend(_profile_from_entry(user_data_dir, entry) for entry in raw_profiles)
     profiles.sort(key=lambda profile: (profile.name != DEFAULT_NAME, profile.name))
     profiles.extend(machines)
     _reject_duplicate_names(profiles)

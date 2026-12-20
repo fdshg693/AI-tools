@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import tempfile
 from contextlib import contextmanager
 from collections.abc import Iterator
@@ -12,6 +11,7 @@ from pathlib import Path
 from .manifest import MANIFEST_RELATIVE_PATH, load_manifest
 from ..models import InstallError
 from ..fs_links import is_link_like
+from ..file_lock import exclusive_file_lock
 
 
 def _state_directory(project: Path, state_dir: Path | None) -> Path:
@@ -107,26 +107,5 @@ def _project_install_lock(cwd: Path, *, state_dir: Path | None = None) -> Iterat
     lock_root = Path(tempfile.gettempdir()) / "skill-tools-locks"
     lock_root.mkdir(parents=True, exist_ok=True)
     lock_path = lock_root / f"{hashlib.sha256(project_key).hexdigest()}.lock"
-    with lock_path.open("a+b") as lock_file:
-        lock_file.seek(0)
-        if os.name == "nt":
-            import msvcrt
-
-            if lock_file.read(1) == b"":
-                lock_file.write(b"0")
-                lock_file.flush()
-            lock_file.seek(0)
-            msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
-            try:
-                yield
-            finally:
-                lock_file.seek(0)
-                msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+    with exclusive_file_lock(lock_path):
+        yield

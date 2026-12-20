@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 from pathlib import Path
 
@@ -89,10 +90,8 @@ def test_scan_registers_projects_without_following_links_or_excluded_dirs(
     _make_project(base / "node_modules" / "pkg")
     _make_project(base / "x" / "y" / "z" / "too-deep")
     outside = _make_project(tmp_path / "outside")
-    try:
+    with contextlib.suppress(OSError):
         (base / "link").symlink_to(outside, target_is_directory=True)
-    except OSError:
-        pass
 
     assert (
         main(

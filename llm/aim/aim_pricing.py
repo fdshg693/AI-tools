@@ -38,9 +38,9 @@ def worst_case_price_per_token(model: dict, field: str) -> float:
     """
     pricing = model["pricing"]
     values = [float(pricing[field])]
-    for override in pricing.get("overrides", []):
-        if field in override:
-            values.append(float(override[field]))
+    values.extend(
+        float(override[field]) for override in pricing.get("overrides", []) if field in override
+    )
     return max(values)
 
 

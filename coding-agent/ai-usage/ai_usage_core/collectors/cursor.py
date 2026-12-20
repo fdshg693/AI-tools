@@ -22,6 +22,7 @@ the default `show` output.
 
 from __future__ import annotations
 
+import contextlib
 import queue
 import shutil
 import threading
@@ -98,10 +99,8 @@ class _PtySession:
         return "".join(chunks)
 
     def close(self) -> None:
-        try:
+        with contextlib.suppress(Exception):
             self._pty.close(force=True)
-        except Exception:
-            pass
 
 
 def _render_final_screen(raw: str) -> str:

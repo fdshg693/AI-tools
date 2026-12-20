@@ -24,6 +24,7 @@ Lifecycle:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 from collections.abc import Sequence
@@ -107,10 +108,9 @@ def serve(session: InteractiveSession, address: str, authkey: bytes, name: str) 
                     request = None
                 if request is not None:
                     response, should_stop = handle_request(session, request)
-                    try:
+                    # caller went away before we could answer -- nothing to do
+                    with contextlib.suppress(OSError):
                         conn.send(response)
-                    except OSError:
-                        pass  # caller went away before we could answer -- nothing to do
             finally:
                 conn.close()
             if should_stop or not session.is_alive():

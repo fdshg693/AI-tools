@@ -47,7 +47,5 @@ def resolve_tools(names: list[str]) -> list[BaseTool]:
         raise ValueError(f"未知のツール名です: {unknown} (利用可能なツール: {available})")
     tools = [TOOL_REGISTRY[name] for name in names]
     present = {t.name for t in tools}
-    for tool in ALWAYS_ON_TOOLS:
-        if tool.name not in present:
-            tools.append(tool)
+    tools.extend(tool for tool in ALWAYS_ON_TOOLS if tool.name not in present)
     return tools

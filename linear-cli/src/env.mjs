@@ -4,8 +4,8 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
-export const PACKAGE_ROOT = path.resolve(SCRIPT_DIRECTORY, "..");
-export const DEFAULT_ENV_PATH = path.join(PACKAGE_ROOT, ".env");
+const PACKAGE_ROOT = path.resolve(SCRIPT_DIRECTORY, "..");
+const DEFAULT_ENV_PATH = path.join(PACKAGE_ROOT, ".env");
 
 export function readPackageVersion() {
   const raw = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, "package.json"), "utf8"));
