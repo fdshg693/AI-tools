@@ -312,12 +312,46 @@ def test_empty_inbox(server, capsys):
     assert "ありません" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("answered", ["all", None])
+def test_inbox_of_every_environment(server, capsys, answered):
+    claimed = request(status="claimed", claimer=CLAIMER, target={"device": "wsl"})
+    data = inbox(claimed=[claimed]) | ({"scope": answered} if answered else {})
+    server.on("POST", "/inbox", data)
+    assert cli.main(["inbox", "--all"]) == 0
+    assert server.bodies("/inbox")[0]["scope"] == "all"
+    captured = capsys.readouterr()
+    assert "宛先: 端末 wsl" in captured.out
+    if answered:
+        assert "着手中の依頼（全環境）" in captured.out and "別のブランチ" not in captured.out
+        assert "ほかの環境宛" in captured.out and captured.err == ""
+    else:  # a server from before scope
+        assert "--all が無視されました" in captured.err
+
+
+def test_inbox_asks_for_this_session_only_by_default(server, capsys):
+    server.on("POST", "/inbox", inbox())
+    assert cli.main(["inbox"]) == 0
+    assert "scope" not in server.bodies("/inbox")[0]
+
+
+@pytest.mark.parametrize("answer", [{"read": 1, "force": True}, {"read": 0}])
+def test_show_mark_read(server, capsys, answer):
+    server.on("GET", f"/requests/{ID}", {"request": request(), "messages": [message(1)]})
+    server.on("POST", f"/requests/{ID}/read", answer)
+    assert cli.main(["show", "--mark-read", ID]) == 0
+    assert server.bodies(f"/requests/{ID}/read")[0]["force"] is True
+    ignored = "--mark-read が無視されました" in capsys.readouterr().err
+    assert ignored is ("force" not in answer)
+
+
 def test_show_marks_exactly_the_shown_messages_as_read(server, capsys):
     messages = [message(number) for number in range(501)]
     server.on("GET", f"/requests/{ID}", {"request": request(), "messages": messages})
     server.on("POST", f"/requests/{ID}/read", {"read": 1})
     assert cli.main(["show", ID.upper()]) == 0
-    sent = [body["message_ids"] for body in server.bodies(f"/requests/{ID}/read")]
+    bodies = server.bodies(f"/requests/{ID}/read")
+    assert all("force" not in body for body in bodies)
+    sent = [body["message_ids"] for body in bodies]
     assert [len(part) for part in sent] == [500, 1]
     assert sum(sent, []) == [item["id"] for item in messages]
 

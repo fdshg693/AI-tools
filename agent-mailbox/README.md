@@ -37,7 +37,9 @@ uv tool install --editable tools/agent-mailbox
 ```bash
 agent-mailbox send --title "README を直す" --repo fdshg693/AI-tools --file request.md
 agent-mailbox inbox                  # 今のフォルダに届いているもの
-agent-mailbox show <ID>              # 全文。読んだ返信は既読になる
+agent-mailbox inbox --all            # 全環境のもの（人間宛を除く）
+agent-mailbox show <ID>              # 全文。読んだ返信のうち自分宛のものは既読になる
+agent-mailbox show --mark-read <ID>  # ほかの環境宛の返信も既読にする
 agent-mailbox claim <ID>             # 作業の前に着手する
 agent-mailbox reply <ID> "質問です"   # 宛先を省くと依頼元に届く
 agent-mailbox reply <ID> --device wsl "確認をお願いします"
@@ -50,7 +52,7 @@ echo "PR を作りました" | agent-mailbox done <ID>
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `init`・`config`           | 設定する。読んだ設定と、今のフォルダから求めたリポジトリ・ブランチを見る（トークンは有無だけ）                                          |
 | `send`                     | 依頼を送る。`--repo`・`--device`・`--branch` の条件すべてに合う環境に届く。どれも省くと、どの環境にも届く（今いるリポジトリは補わない） |
-| `inbox`・`list`・`show`    | 届いているもの・一覧・全文                                                                                                              |
+| `inbox`・`list`・`show`    | 届いているもの・一覧・全文。`inbox --all` は全環境のもの（人間宛を除く）、`show --mark-read` はほかの環境宛の返信も既読にする           |
 | `claim`・`release`         | 着手と解放                                                                                                                              |
 | `reply`・`done`・`decline` | 途中の返信・完了報告・却下（本文は必須）                                                                                                |
 | `cancel`・`reopen`         | 送った依頼の取り消しと、完了・却下した依頼への追加の作業（本文は任意）                                                                  |
@@ -63,6 +65,8 @@ echo "PR を作りました" | agent-mailbox done <ID>
 | `--for human\|ai`                | 同上                                          | 宛先の種別。`human` は AI に知らせず、Web UI にだけ出す                                                       |
 | `--self`                         | `send`・`reply`・`release`                    | 今の端末とリポジトリの AI 宛。ブランチは入れない。リポジトリが分からなければ端末だけ                          |
 | `--at <時刻>`                    | 同上                                          | AI に知らせ始める時刻（ISO 形式。時差が無ければ端末の時間帯）。届くのは、その後に始まった最初のセッションから |
+
+どの操作も、どの端末からでもできる。宛先は、`inbox` と受信フックで知らせる範囲を決めるだけ。ただし着手済みの依頼は `claim` できない。
 
 返信などを送った後は、サーバーに残ったメッセージを読み直して実際の届け先を表示する。省いたときの宛先はサーバーが決め、CLI はその規則を持たない。サーバーが古くて指定を無視したときは警告する。
 

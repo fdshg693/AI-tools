@@ -262,9 +262,16 @@ def _unsure(identifier: str) -> None:
     )
 
 
-def cmd_inbox(_: argparse.Namespace) -> int:
+def cmd_inbox(args: argparse.Namespace) -> int:
     client, found = connect(), here()
-    print(render.inbox(client.post("/inbox", found.session()), found.branch))
+    fields = {"scope": "all"} if args.all else {}
+    data = client.post("/inbox", found.session(), **fields)
+    everything = args.all and data.get("scope") == "all"
+    print(render.inbox(data, found.branch, everything=everything))
+    if args.all and not everything:
+        eprint(
+            "警告: サーバーが古く、--all が無視されました。今のフォルダ宛のものだけを出しています"
+        )
     return EXIT_OK
 
 
@@ -289,11 +296,17 @@ def cmd_show(args: argparse.Namespace) -> int:
     print(render.thread(data), flush=True)
     # Only what was printed: a reply that arrives now stays unread.
     shown = [message["id"] for message in data["messages"]]
+    fields = {"force": True} if args.mark_read else {}
     try:
         session = here().session()
         for start in range(0, len(shown), MAX_READ_IDS):
             part = shown[start : start + MAX_READ_IDS]
-            client.post(f"/requests/{args.id}/read", session, message_ids=part)
+            answer = client.post(f"/requests/{args.id}/read", session, message_ids=part, **fields)
+            if args.mark_read and not answer.get("force"):
+                eprint(
+                    "警告: サーバーが古く、--mark-read が無視されました。自分宛の返信だけを既読にしました"
+                )
+                break
     except (ApiError, ConnectionFailed) as error:
         eprint(f"警告: 既読にできませんでした。次のセッションでもう一度知らせます: {error}")
     return EXIT_OK
@@ -368,9 +381,12 @@ AI_HELP_NOTES = """\
 - 本文: 引数・--file <パス>・標準入力（- か省略）のどれか。長い本文や記号の多い本文は --file か標準入力で渡す。
   release・cancel・reopen の本文は任意で、省くと標準入力も読まない。件名は 200 文字、本文は 20 KB まで。
 - ID は UUID の全体で指定する。
-- show は全文を出し、表示した返信を既読にする。inbox と list では既読にならない。
-- できる人: claim は宛先に合う端末。release・done は着手した端末。decline は、未着手なら宛先の端末、着手後は
-  着手した端末。cancel・reopen は送った端末。reply はどの端末からでもできる。
+- show は全文を出し、表示した返信のうち自分宛のものを既読にする。ほかの環境宛の返信は、show --mark-read の
+  ときだけ既読にする（その環境は通知を失う）。人間宛の返信は Web UI でしか既読にならない。inbox と list では
+  既読にならない。
+- inbox は今のフォルダ宛のものだけを出す。inbox --all は、人間宛を除く全環境の未着手・着手中・未読の返信を出す。
+- できる人: どの操作も、どの端末からでもできる（宛先は知らせる範囲を決めるだけ）。ただし着手済みの依頼は claim
+  できない。ほかの環境宛の依頼や、ほかのセッションの着手に手を出すのは、ユーザーの了承を得てから。
 - 状態: open → claimed → done / declined。release で open に、reopen で claimed（着手者は同じ）に戻る。
 - 終了コード: 0 成功。3 先にほかのセッションが着手した（作業しない）。2 入力の誤りか、今の状態・端末ではできない
   操作。1 設定・通信・認証・サーバーの失敗か、CLI が古くて断られた。claim が 0 以外なら着手できていない。
@@ -435,7 +451,12 @@ def build_parser() -> argparse.ArgumentParser:
     add_address(send)
     add_body(send, required=True)
 
-    add("inbox", "今のフォルダに届いている依頼・着手中の依頼・未読の返信を見る", cmd_inbox)
+    inbox = add("inbox", "今のフォルダに届いている依頼・着手中の依頼・未読の返信を見る", cmd_inbox)
+    inbox.add_argument(
+        "--all",
+        action="store_true",
+        help="今のフォルダ宛に限らず、全環境のもの（人間宛を除く）を見る",
+    )
 
     listing = add("list", "依頼の一覧（更新の新しい順）", cmd_list)
     listing.add_argument(
@@ -449,7 +470,12 @@ def build_parser() -> argparse.ArgumentParser:
     listing.add_argument("--limit", type=int, default=20, help="件数（1〜100、既定 20）")
     listing.add_argument("--cursor", help="前の一覧が示した続きの位置")
 
-    add("show", "依頼とやり取りの全文を見る（読んだ返信は既読になる）", cmd_show, id=True)
+    show = add("show", "依頼とやり取りの全文を見る（読んだ返信は既読になる）", cmd_show, id=True)
+    show.add_argument(
+        "--mark-read",
+        action="store_true",
+        help="ほかの環境宛の返信も既読にする（人間宛は除く）",
+    )
     add("claim", "着手する（作業の前に実行する）", cmd_claim, id=True)
     for name, path, text, done, required in (
         ("release", "release", "着手をやめ、未着手に戻す", "未着手に戻しました。", False),
