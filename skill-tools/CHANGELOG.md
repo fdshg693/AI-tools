@@ -8,6 +8,14 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.26.0 - 2026-12-21
+
+### Added
+
+- `skills upstream --patch [FILE]` で、source にも manifest にも書かずに、インストール時の中身から配置先の中身への差分を git 形式で標準出力（`FILE` を付けたらそのファイル）へ出せる。パスは source のルートからの相対なので、source のリポジトリで `git apply` するか、`feedback add` の本文に貼って渡せる。GitHub source（インストール時に記録した commit と比べる）・別の clone から入れた entry・衝突した entry にも使える。link 方式の entry はストアのコピーとの差分になる。
+- `--patch` では、インストール後に source 側も変わっていて元の中身が無いファイルを `base unavailable`、UTF-8 で読めないファイルを `binary` として外し、stderr に出す。`--include-new`・`--include-deleted` は書き戻すときと同じに効く。`--force` とは併用できない（終了コード 2）。
+- GitHub source・別の source の entry・衝突で止まったときの案内に、`--patch` を足した。
+
 ## 0.25.0 - 2026-12-21
 
 ### Added

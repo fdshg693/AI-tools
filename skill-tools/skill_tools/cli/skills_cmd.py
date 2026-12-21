@@ -409,13 +409,23 @@ def _add_upstream_command(sub) -> None:
             "up the change on their next `skills update`.\n"
             "- A write that fails restores the source files it changed. Copy entries and each "
             "skill store are written in separate steps, each planned again first. The output "
-            "lists the git repositories written to: bump meta.version and commit there."
+            "lists the git repositories written to: bump meta.version and commit there.\n\n"
+            "--patch [FILE] writes nothing to the source or the manifest: it prints (or saves "
+            "to FILE) a git-style diff from the skill as installed to the installed files, with "
+            "paths relative to the source root, for `git apply` in the source repository or "
+            "for a `feedback add` body. It works for any source: a GitHub entry is compared "
+            "with the commit recorded at install, a local one with its clone. A file whose "
+            "original is no longer there (changed in the source since install, or the clone "
+            "is gone) is left out as `base unavailable`, and so is a non-UTF-8 file "
+            "(`binary`); --include-new / --include-deleted work as above."
         ),
         epilog=_examples(
             "skill-tools skills upstream --dry-run alpha",
             "skill-tools skills upstream alpha",
             "skill-tools skills upstream --all --include-new",
             "skill-tools skills upstream --global alpha",
+            "skill-tools skills upstream alpha --patch > alpha.patch",
+            "skill-tools skills upstream --patch alpha.patch --all",
         ),
     )
     _add_runtime_arguments(upstream, index_path=False)
@@ -441,4 +451,12 @@ def _add_upstream_command(sub) -> None:
         "--include-deleted",
         action="store_true",
         help="also delete from the source the files deleted at the install location",
+    )
+    upstream.add_argument(
+        "--patch",
+        nargs="?",
+        const="-",
+        metavar="FILE",
+        help="write nothing; print the changes as a diff for `git apply`, or save it to FILE "
+        "(without FILE, put --patch after the skill names)",
     )

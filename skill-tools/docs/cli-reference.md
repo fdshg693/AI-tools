@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.25.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.26.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -479,7 +479,7 @@ usage: skill-tools skills upstream [-h] [--config CONFIG] [--source {local,githu
                                    [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
                                    [--github-ref GITHUB_REF] [--project-dir PROJECT_DIR |
                                    --global] [--all] [--dry-run] [--force] [--include-new]
-                                   [--include-deleted]
+                                   [--include-deleted] [--patch [FILE]]
                                    [skills ...]
 
 For skills edited where they are installed, write the changed files back into the skill's
@@ -511,6 +511,14 @@ only re-recorded; a file changed here and in the source (or gone from the source
   written in separate steps, each planned again first. The output lists the git repositories
   written to: bump meta.version and commit there.
 
+--patch [FILE] writes nothing to the source or the manifest: it prints (or saves to FILE) a
+git-style diff from the skill as installed to the installed files, with paths relative to the
+source root, for `git apply` in the source repository or for a `feedback add` body. It works for
+any source: a GitHub entry is compared with the commit recorded at install, a local one with its
+clone. A file whose original is no longer there (changed in the source since install, or the clone
+is gone) is left out as `base unavailable`, and so is a non-UTF-8 file (`binary`); --include-new /
+--include-deleted work as above.
+
 positional arguments:
   skills                canonical skill IDs, bundle names, or install paths
 
@@ -537,12 +545,16 @@ options:
   --force               on a conflict, write the installed version over the source file
   --include-new         also add files created at the install location to the source
   --include-deleted     also delete from the source the files deleted at the install location
+  --patch [FILE]        write nothing; print the changes as a diff for `git apply`, or save it to
+                        FILE (without FILE, put --patch after the skill names)
 
 examples:
   skill-tools skills upstream --dry-run alpha
   skill-tools skills upstream alpha
   skill-tools skills upstream --all --include-new
   skill-tools skills upstream --global alpha
+  skill-tools skills upstream alpha --patch > alpha.patch
+  skill-tools skills upstream --patch alpha.patch --all
 ```
 
 ## skill-tools hooks

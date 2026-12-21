@@ -14,6 +14,7 @@ manifest's hashes instead of a copy entry's ``files``.
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import os
 import shutil
@@ -406,3 +407,143 @@ def apply_upstream(
                 f"writing to the source failed and the source was restored: {exc}{note}"
             ) from exc
     return [path for _, _, path in work]
+
+
+# -- --patch ----------------------------------------------------------------
+
+SKIP_BASE = "base unavailable"
+SKIP_BINARY = "binary"
+
+
+@dataclass(frozen=True)
+class PatchFile:
+    """One file of a ``--patch``: its diff, or why it was left out."""
+
+    relative: str
+    diff: str | None = None
+    skip: str | None = None
+
+
+def _text(data: bytes | None) -> str | None:
+    if data is None:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _mode(path: Path | None) -> str:
+    try:
+        executable = path is not None and bool(path.stat().st_mode & 0o111)
+    except OSError:
+        executable = False
+    return "100755" if executable else "100644"
+
+
+def unified_patch(
+    path: str, old: str | None, new: str | None, *, old_mode: str, new_mode: str
+) -> str:
+    """A git-style diff of one file (``old``/``new`` None: created/deleted) for `git apply`."""
+
+    header = [f"diff --git a/{path} b/{path}\n"]
+    if old is None:
+        header.append(f"new file mode {new_mode}\n")
+    elif new is None:
+        header.append(f"deleted file mode {old_mode}\n")
+    body = list(
+        difflib.unified_diff(
+            (old or "").splitlines(keepends=True),
+            (new or "").splitlines(keepends=True),
+            "/dev/null" if old is None else f"a/{path}",
+            "/dev/null" if new is None else f"b/{path}",
+        )
+    )
+    lines = []
+    for line in body:
+        lines.append(line)
+        if not line.endswith("\n"):
+            lines.append("\n\\ No newline at end of file\n")
+    return "".join(header + lines)
+
+
+def patch_entry(
+    install_dir: Path,
+    base_hashes: Mapping[str, str],
+    skill_dir: PurePosixPath,
+    read_base: Callable[[str], tuple[bytes, Path | None] | None],
+    policy: BundlePolicy,
+    options: UpstreamOptions,
+    *,
+    restored_by_include: Callable[[str], bool],
+    ignored: Callable[[list[str]], set[str]],
+) -> list[PatchFile]:
+    """The diff from the source as installed to the installed files; nothing is written.
+
+    ``read_base(relative)`` returns the original bytes (and the source path,
+    for its file mode) only when they still hash to the recorded base, so the
+    patch never undoes changes made in the source since install. Files whose
+    original cannot be had, and files that are not UTF-8, are left out with a
+    reason instead.
+    """
+
+    found: list[PatchFile] = []
+
+    def diff(relative: str, local: Path | None, base: tuple[bytes, Path | None] | None) -> None:
+        old = None if base is None else _text(base[0])
+        new = None if local is None else _text(local.read_bytes())
+        if (base is not None and old is None) or (local is not None and new is None):
+            found.append(PatchFile(relative, skip=SKIP_BINARY))
+            return
+        path = (skill_dir / relative).as_posix()
+        old_mode = _mode(None if base is None else base[1])
+        new_mode = _mode(local)
+        found.append(
+            PatchFile(relative, unified_patch(path, old, new, old_mode=old_mode, new_mode=new_mode))
+        )
+
+    for relative, recorded in sorted(base_hashes.items()):
+        local_path = _recorded_file_path(install_dir, relative)
+        if not local_path.is_file():
+            if not options.include_deleted:
+                found.append(PatchFile(relative, skip="deleted here (pass --include-deleted)"))
+            elif relative == "SKILL.md":
+                found.append(PatchFile(relative, skip="SKILL.md is never deleted"))
+            elif (base := _base(read_base, relative, recorded)) is None:
+                found.append(PatchFile(relative, skip=SKIP_BASE))
+            else:
+                diff(relative, None, base)
+            continue
+        if _sha256(local_path.read_bytes()) == recorded:
+            continue
+        if restored_by_include(relative):
+            found.append(PatchFile(relative, skip="restored by include: in .skill-tools"))
+        elif (base := _base(read_base, relative, recorded)) is None:
+            found.append(PatchFile(relative, skip=SKIP_BASE))
+        else:
+            diff(relative, local_path, base)
+
+    candidates = [
+        relative for relative in _new_files(install_dir, base_hashes) if policy.keep(relative)
+    ]
+    rest = [relative for relative in candidates if not policy.included(relative)]
+    skipped_by_git = ignored(rest)
+    for relative in candidates:
+        if relative not in rest:
+            found.append(PatchFile(relative, skip="restored by include: in .skill-tools"))
+        elif relative in skipped_by_git:
+            found.append(PatchFile(relative, skip="ignored by git in the source"))
+        elif not options.include_new:
+            found.append(PatchFile(relative, skip="new file (pass --include-new)"))
+        else:
+            diff(relative, _recorded_file_path(install_dir, relative), None)
+    return sorted(found, key=lambda item: item.relative)
+
+
+def _base(
+    read_base: Callable[[str], tuple[bytes, Path | None] | None], relative: str, recorded: str
+) -> tuple[bytes, Path | None] | None:
+    base = read_base(relative)
+    if base is None or _sha256(base[0]) != recorded:
+        return None
+    return base

@@ -428,3 +428,159 @@ def test_failed_store_record_restores_the_source(linked, monkeypatch, capsys) ->
     assert "source was restored" in capsys.readouterr().err
     assert (source / ALPHA_DIR / "references" / "guide.md").read_text("utf-8") == "alpha guide\n"
     assert _store_files(store) == before
+
+
+def _git_apply_check(source: Path, patch: Path) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", "-C", str(source), "apply", "--check", str(patch)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.fixture
+def git_source(env):
+    if shutil.which("git") is None:
+        pytest.skip("git is not available")
+    source, project, config = env
+    subprocess.run(["git", "init", "-q", str(source)], check=True)
+    return source, project, config
+
+
+def test_patch_writes_nothing_and_applies_in_the_source(git_source, tmp_path, capsys) -> None:
+    source, project, config = git_source
+    installed = _installed(project)
+    (installed / "references" / "guide.md").write_text("better\nmore", encoding="utf-8")
+    (installed / "references" / "new.md").write_text("new\n", encoding="utf-8")
+    before = _files(project)
+    patch = tmp_path / "alpha.patch"
+
+    assert _upstream(config, project, "--include-new", "--patch", str(patch), "alpha") == 0
+
+    err = capsys.readouterr().err
+    assert f"patch\t{ALPHA_ID}\treferences/guide.md" in err
+    assert f"patch\t{ALPHA_ID}\treferences/new.md" in err
+    text = patch.read_text("utf-8")
+    assert "a/plugins/one/skills/alpha/references/guide.md" in text
+    assert "\\ No newline at end of file" in text
+    # Nothing written: the source and the manifest are as they were.
+    assert (source / ALPHA_DIR / "references" / "guide.md").read_text("utf-8") == "alpha guide\n"
+    assert _files(project) == before
+    result = _git_apply_check(source, patch)
+    assert result.returncode == 0, result.stderr
+    subprocess.run(["git", "-C", str(source), "apply", str(patch)], check=True)
+    assert (source / ALPHA_DIR / "references" / "guide.md").read_text("utf-8") == "better\nmore"
+    assert (source / ALPHA_DIR / "references" / "new.md").read_text("utf-8") == "new\n"
+
+
+def test_patch_goes_to_stdout_without_a_file(env, capsys) -> None:
+    _, project, config = env
+    (_installed(project) / "references" / "guide.md").write_text("better\n", encoding="utf-8")
+
+    assert _upstream(config, project, "alpha", "--patch") == 0
+
+    out = capsys.readouterr().out
+    assert out.startswith("diff --git a/plugins/one/skills/alpha/references/guide.md")
+    assert "+better" in out
+
+
+def test_patch_deletion_applies(git_source, tmp_path, capsys) -> None:
+    source, project, config = git_source
+    (_installed(project) / "references" / "guide.md").unlink()
+    patch = tmp_path / "alpha.patch"
+
+    assert _upstream(config, project, "--include-deleted", "--patch", str(patch), "alpha") == 0
+
+    assert "deleted file mode" in patch.read_text("utf-8")
+    result = _git_apply_check(source, patch)
+    assert result.returncode == 0, result.stderr
+
+
+def test_patch_leaves_out_files_without_a_base_and_binaries(env, capsys) -> None:
+    source, project, config = env
+    installed = _installed(project)
+    (installed / "references" / "guide.md").write_text("here\n", encoding="utf-8")
+    (source / ALPHA_DIR / "references" / "guide.md").write_text("there\n", encoding="utf-8")
+    (installed / "SKILL.md").write_bytes(b"\xff\xfe not utf-8")
+
+    assert _upstream(config, project, "alpha", "--patch") == 0
+
+    captured = capsys.readouterr()
+    assert "references/guide.md: base unavailable" in captured.err
+    assert "SKILL.md: binary" in captured.err
+    assert "(nothing to patch)" in captured.err
+    assert captured.out == ""
+
+
+def test_patch_rejects_force(env) -> None:
+    _, project, config = env
+    assert _upstream(config, project, "--force", "alpha", "--patch") == 2
+
+
+def test_patch_for_a_link_entry_uses_the_store_copy(linked, capsys) -> None:
+    source, store, config, (project, _) = linked
+    (_installed(project) / "references" / "guide.md").write_text("better\n", encoding="utf-8")
+    before = _store_files(store)
+
+    assert _upstream(config, project, "alpha", "--patch") == 0
+
+    assert "+better" in capsys.readouterr().out
+    assert _store_files(store) == before
+    assert (source / ALPHA_DIR / "references" / "guide.md").read_text("utf-8") == "alpha guide\n"
+
+
+def _as_github(project: Path, commit: str) -> None:
+    from skill_tools.install.manifest import write_manifest
+    from skill_tools.install.state import manifest_path
+
+    manifest = load_project_manifest(project)
+    github = {"type": "github", "owner": "o", "repository": "r", "ref": "main", "commit": commit}
+    entries = [{**entry, "source": github} for entry in manifest["entries"]]
+    write_manifest(manifest_path(project), {**manifest, "entries": entries})
+
+
+def test_patch_for_a_github_entry_reads_the_recorded_commit(env, monkeypatch, capsys) -> None:
+    from skill_tools.cli import skills_upstream
+    from skill_tools.source import LocalSource
+
+    source, project, config = env
+    opened: list[tuple] = []
+
+    class FakeGitHub:
+        def __init__(self, owner: str, repository: str, ref: str) -> None:
+            opened.append((owner, repository, ref))
+            self._local = LocalSource(source)
+
+        def list_files(self, roots):
+            return self._local.list_files(roots)
+
+        def read_file(self, path):
+            return self._local.read_file(path)
+
+    monkeypatch.setattr(skills_upstream, "GitHubSource", FakeGitHub)
+    _as_github(project, "abc123")
+    (_installed(project) / "references" / "guide.md").write_text("better\n", encoding="utf-8")
+
+    assert _upstream(config, project, "alpha", "--patch") == 0
+
+    assert "+better" in capsys.readouterr().out
+    assert opened == [("o", "r", "abc123")]
+
+
+def test_patch_with_the_source_clone_gone_leaves_files_out(env, tmp_path, capsys) -> None:
+    from skill_tools.install.manifest import write_manifest
+    from skill_tools.install.state import manifest_path
+
+    _, project, config = env
+    manifest = load_project_manifest(project)
+    gone = {"type": "local", "path": str(tmp_path / "gone")}
+    entries = [{**entry, "source": gone} for entry in manifest["entries"]]
+    write_manifest(manifest_path(project), {**manifest, "entries": entries})
+    (_installed(project) / "references" / "guide.md").write_text("better\n", encoding="utf-8")
+
+    assert _upstream(config, project, "alpha", "--patch") == 0
+
+    err = capsys.readouterr().err
+    assert "its source cannot be read" in err
+    assert "references/guide.md: base unavailable" in err
