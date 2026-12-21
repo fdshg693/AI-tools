@@ -8,6 +8,14 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.27.0 - 2026-12-21
+
+### Added
+
+- `hooks upstream` で、配置先で直したフックのファイルを、元のソース（agent-tooling の `scenarios/`・adapter・共通モジュール）へ書き戻せる。カタログの `sourcemap.json` で差分を元のソースの行へ対応させ、source の `build` で配布ファイルを作り直し、作り直したファイルが配置先と一致したときだけ manifest のハッシュを付け直す。一致しない・ビルドが失敗したときは元のソースを戻して再ビルドし、終了コード 4 で止まる。
+- source の配布ファイルもインストール後に変わっていたら衝突として止まる（`--force` で今のソースに当てる）。ビルダーが書いた行への変更・`sourcemap.json` の無いカタログ・`generated/` の未コミットの変更・ビルドに要るツールが無いときも終了コード 4。登録エントリの手編集は書き戻さず `hook.yaml` を直すよう案内する。
+- `hooks upstream --patch [FILE]` で、元のソースのパスに読み替えた git 形式の差分を出せる。対応できなかった変更は配布ファイルのパスのまま印を付けて残す。
+
 ## 0.26.0 - 2026-12-21
 
 ### Added

@@ -64,7 +64,7 @@ index:
 | グループ      | 動詞                                                                     | 対象                                                        |
 | ------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------- |
 | `skills`      | `list` `install` `installed` `update` `sync` `remove` `adopt` `upstream` | `ai-tools.yaml` に登録されたスキル                          |
-| `hooks`       | `list` `install` `installed` `update` `sync` `remove`                    | `repo-hooks.yaml` のエージェントフック                      |
+| `hooks`       | `list` `install` `installed` `update` `sync` `remove` `upstream`         | `repo-hooks.yaml` のエージェントフック                      |
 | `lock`        | （単独）                                                                 | `skill-tools.lock` の書き出し                               |
 | `store`       | `list` `update` `gc`                                                     | `--mode link` の共有ストア                                  |
 | `tools`       | `list` `install`                                                         | `repo-tools.yaml` のツール                                  |

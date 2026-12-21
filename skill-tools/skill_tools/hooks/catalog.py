@@ -228,6 +228,12 @@ def _read_catalog_location(source: CatalogSource) -> PurePosixPath | None:
     return _safe_path(data["catalog"], f"{REPO_HOOKS_FILENAME}.catalog")
 
 
+def hook_catalog_path(source: CatalogSource) -> PurePosixPath | None:
+    """Where the source's hook catalog is (source-root relative), or None without repo-hooks.yaml."""
+
+    return _read_catalog_location(source)
+
+
 def load_hook_catalog(source: CatalogSource) -> tuple[HookRecord, ...]:
     """Load every hook the source publishes; a source without repo-hooks.yaml has none."""
 

@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.26.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.27.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -20,7 +20,8 @@ positional arguments:
     install & manage:
       skills            list, install, update, sync, and remove the skills registered in
                         ai-tools.yaml
-      hooks             list, install, update, sync, and remove the agent hooks in repo-hooks.yaml
+      hooks             list, install, update, sync, remove, and upstream the agent hooks in
+                        repo-hooks.yaml
       lock              write skill-tools.lock (the skills and hooks this project manages, with
                         versions and hashes) from the managed manifest
       store             inspect and maintain the shared skill store used by --mode link
@@ -577,6 +578,8 @@ positional arguments:
     update         update hooks managed in this project (or with --global, user-wide)
     sync           make the managed hooks match hooks.install in the config: install the listed
                    hooks that are missing and remove managed hooks that are no longer listed
+    upstream       carry fixes made to installed hook files back to the hook sources in the local
+                   source clone, and rebuild
     remove         remove hooks managed in this project (or with --global, user-wide)
 
 options:
@@ -770,6 +773,84 @@ options:
 examples:
   skill-tools hooks sync --dry-run
   skill-tools hooks sync --update
+```
+
+### skill-tools hooks upstream
+
+```text
+usage: skill-tools hooks upstream [-h] [--config CONFIG] [--source {local,github}] [--repo REPO]
+                                  [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
+                                  [--github-ref GITHUB_REF] [--project-dir PROJECT_DIR | --global]
+                                  [--agent AGENT] [--dry-run] [--force] [--patch [FILE]]
+                                  [hooks ...]
+
+For hook files edited where they are installed, write the change back into the modules the hook is
+built from (scenarios, adapters, common code) in the configured local source, rebuild the
+distributed files with the source's build command, and record the new hashes so the next `hooks
+update` does not stop on drift. Nothing is committed: commit the sources and generated/ in the
+source repository yourself.
+
+A distributed hook file is a build output. Its diff from the source's generated file is moved line
+by line onto the source modules through sourcemap.json (next to the hook catalog). The run counts
+only when the rebuilt file equals the installed one; otherwise the source modules are put back,
+generated/ is rebuilt again, and it exits 4.
+
+- Each installed file is compared with the hash recorded at install and the source's generated
+  file. A file changed here only is written back; one already equal to the source is only
+  re-recorded; one whose generated file changed in the source since install is a conflict (exit 4,
+  nothing written; --force maps the change onto the current sources anyway).
+- A change in lines the builder wrote itself (merged imports, markers, the Copilot guard), or a
+  catalog without sourcemap.json, cannot be written back (exit 4): pass --patch. So can two copies
+  that change the same lines differently.
+- The rebuild runs the source's own command (sourcemap.json `build`, then `check`) in the source
+  root, so the tools it needs (just, uv) must be on PATH. It stops first when generated/ has
+  uncommitted changes.
+- Registration entries edited by hand (.claude/settings.json etc.) are not written back: change
+  the hook's hook.yaml in the source. Seed files and files deleted here are left alone. Hooks
+  marked distributable: false are skipped.
+- Only hooks installed from the configured local source are written (another source, or a GitHub
+  source: exit 3). The rebuild changes the files of the same hook for the other agents too: they
+  and other projects pick them up with `hooks update`.
+
+--patch [FILE] writes nothing: it prints (or saves to FILE) a git-style diff of the source
+modules, paths relative to the source root, for `git apply` or a `feedback add` body. A change it
+cannot map stays a diff of the generated file, marked with a `# skill-tools:` line. A file whose
+original is no longer in the source is left out as `base unavailable`.
+
+positional arguments:
+  hooks                 managed hook ids (default: every managed hook)
+
+options:
+  -h, --help            show this help message and exit
+  --config CONFIG       path to skill-tools.yaml
+  --source {local,github}
+                        override the configured skill catalog source
+  --repo REPO           local repository clone (with --source local)
+  --github-owner GITHUB_OWNER
+                        GitHub owner override
+  --github-repo GITHUB_REPOSITORY
+                        GitHub repository override
+  --github-ref GITHUB_REF
+                        GitHub ref override
+  --project-dir PROJECT_DIR
+                        project root to install into and manage (default: the current directory);
+                        an existing directory, relative to the current directory; its
+                        skill-tools.yaml is used instead of the current directory's
+  --global              install into and manage the user-wide location under the home directory
+                        (e.g. ~/.claude/skills); no project skill-tools.yaml is read
+  --agent AGENT         only these agents (agent name(s), comma-separated: claude, codex, cursor,
+                        antigravity, copilot, kilo)
+  --dry-run             show what would be written without writing
+  --force               when the source's generated file changed too, map the change onto the
+                        current sources anyway
+  --patch [FILE]        write nothing; print the changes as a diff for `git apply`, or save it to
+                        FILE (without FILE, put --patch after the hook ids)
+
+examples:
+  skill-tools hooks upstream --dry-run nested_agents_md
+  skill-tools hooks upstream nested_agents_md --agent claude
+  skill-tools hooks upstream --global
+  skill-tools hooks upstream nested_agents_md --patch > hook.patch
 ```
 
 ### skill-tools hooks remove

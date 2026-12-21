@@ -286,11 +286,17 @@ def _command_patch(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> 
                 print(f"patch\t{name}\t{item.relative}", file=sys.stderr)
             else:
                 print(f"skip: {name}: {item.relative}: {item.skip}", file=sys.stderr)
+    return emit_patch(diffs, args.patch, cwd)
+
+
+def emit_patch(diffs: Sequence[str], target: str, cwd: Path) -> int:
+    """Print the diffs (``target`` "-") or save them to the file ``target``."""
+
     text = "".join(diffs)
     if not text:
         print("(nothing to patch)", file=sys.stderr)
         return 0
-    if args.patch == "-":
+    if target == "-":
         sys.stdout.flush()
         stream = getattr(sys.stdout, "buffer", None)
         if stream is not None:
@@ -299,7 +305,7 @@ def _command_patch(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> 
         else:
             sys.stdout.write(text)
         return 0
-    destination = Path(args.patch).expanduser()
+    destination = Path(target).expanduser()
     if not destination.is_absolute():
         destination = cwd / destination
     try:
@@ -340,6 +346,11 @@ class _PatchBases:
     def __init__(self, root: Path) -> None:
         self.root = root
         self._sources: dict[tuple, object | None] = {}
+
+    def open(self, recorded: dict):
+        """The source an entry was installed from (None: a local clone that is gone)."""
+
+        return self._open(recorded)
 
     def _open(self, recorded: dict):
         if recorded.get("type") == "local":

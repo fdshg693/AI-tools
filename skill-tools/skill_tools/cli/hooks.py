@@ -42,7 +42,7 @@ from .arguments import (
 def _add_hooks_command(commands) -> None:
     hooks = commands.add_parser(
         "hooks",
-        help="list, install, update, sync, and remove the agent hooks in repo-hooks.yaml",
+        help="list, install, update, sync, remove, and upstream the agent hooks in repo-hooks.yaml",
         description=(
             "Agent hooks from the hook catalog that the source's repo-hooks.yaml points to, "
             "for claude, codex, cursor, antigravity, copilot, and kilo. install copies the "
@@ -151,6 +151,75 @@ def _add_hooks_command(commands) -> None:
         "(with --update, also replace modified files of the hooks being updated)",
     )
     _add_update_argument(sync, "hooks")
+
+    upstream = subcommands.add_parser(
+        "upstream",
+        help="carry fixes made to installed hook files back to the hook sources in the local "
+        "source clone, and rebuild",
+        description=(
+            "For hook files edited where they are installed, write the change back into the "
+            "modules the hook is built from (scenarios, adapters, common code) in the "
+            "configured local source, rebuild the distributed files with the source's build "
+            "command, and record the new hashes so the next `hooks update` does not stop on "
+            "drift. Nothing is committed: commit the sources and generated/ in the source "
+            "repository yourself.\n\n"
+            "A distributed hook file is a build output. Its diff from the source's generated "
+            "file is moved line by line onto the source modules through sourcemap.json (next "
+            "to the hook catalog). The run counts only when the rebuilt file equals the "
+            "installed one; otherwise the source modules are put back, generated/ is rebuilt "
+            "again, and it exits 4.\n\n"
+            "- Each installed file is compared with the hash recorded at install and the "
+            "source's generated file. A file changed here only is written back; one already "
+            "equal to the source is only re-recorded; one whose generated file changed in the "
+            "source since install is a conflict (exit 4, nothing written; --force maps the "
+            "change onto the current sources anyway).\n"
+            "- A change in lines the builder wrote itself (merged imports, markers, the "
+            "Copilot guard), or a catalog without sourcemap.json, cannot be written back "
+            "(exit 4): pass --patch. So can two copies that change the same lines differently.\n"
+            "- The rebuild runs the source's own command (sourcemap.json `build`, then "
+            "`check`) in the source root, so the tools it needs (just, uv) must be on PATH. "
+            "It stops first when generated/ has uncommitted changes.\n"
+            "- Registration entries edited by hand (.claude/settings.json etc.) are not written "
+            "back: change the hook's hook.yaml in the source. Seed files and files deleted "
+            "here are left alone. Hooks marked distributable: false are skipped.\n"
+            "- Only hooks installed from the configured local source are written (another "
+            "source, or a GitHub source: exit 3). The rebuild changes the files of the same "
+            "hook for the other agents too: they and other projects pick them up with "
+            "`hooks update`.\n\n"
+            "--patch [FILE] writes nothing: it prints (or saves to FILE) a git-style diff of the "
+            "source modules, paths relative to the source root, for `git apply` or a "
+            "`feedback add` body. A change it cannot map stays a diff of the generated file, "
+            "marked with a `# skill-tools:` line. A file whose original is no longer in the "
+            "source is left out as `base unavailable`."
+        ),
+        epilog=_examples(
+            "skill-tools hooks upstream --dry-run nested_agents_md",
+            "skill-tools hooks upstream nested_agents_md --agent claude",
+            "skill-tools hooks upstream --global",
+            "skill-tools hooks upstream nested_agents_md --patch > hook.patch",
+        ),
+    )
+    _add_runtime_arguments(upstream, index_path=False)
+    _add_scope_arguments(upstream, global_option=True)
+    upstream.add_argument("hooks", nargs="*", help="managed hook ids (default: every managed hook)")
+    upstream.add_argument("--agent", help=f"only these agents ({agent_help})")
+    upstream.add_argument(
+        "--dry-run", action="store_true", help="show what would be written without writing"
+    )
+    upstream.add_argument(
+        "--force",
+        action="store_true",
+        help="when the source's generated file changed too, map the change onto the current "
+        "sources anyway",
+    )
+    upstream.add_argument(
+        "--patch",
+        nargs="?",
+        const="-",
+        metavar="FILE",
+        help="write nothing; print the changes as a diff for `git apply`, or save it to FILE "
+        "(without FILE, put --patch after the hook ids)",
+    )
 
     remove = subcommands.add_parser(
         "remove",
