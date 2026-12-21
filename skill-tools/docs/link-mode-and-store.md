@@ -20,7 +20,7 @@ store:
 
 **リンクにする前に知っておくこと**
 
-- **リンクしたスキルのファイルを編集すると、ストアのコピーが変わり、そこを指す全プロジェクトに効きます。** さらにストアの drift として扱われ、次の `skills update`／`store update` は `--force` なしでは止まります。プロジェクトだけで手を入れたいスキルは `copy` にします。
+- **リンクしたスキルのファイルを編集すると、ストアのコピーが変わり、そこを指す全プロジェクトに効きます。** さらにストアの drift として扱われ、次の `skills update`／`store update` は `--force` なしでは止まります。直した内容を残すなら、local source から入れたスキルは `skills upstream <skill>` で source へ書き戻します（source を直し、ストアの記録を付け直すので drift は消えます）。プロジェクトだけで手を入れたいスキルは `copy` にします。
 - **リンクにした配置先は `.gitignore` に入れてください。** Git for Windows は Junction をふつうのディレクトリとして扱い、`git add -A` でリンク先の中身を通常のファイルとしてコミットしてしまいます。Windows 以外の symlink はリンク先の絶対パスとして記録され、他の環境では壊れたリンクになります。skill-tools は `.gitignore` を編集しません。
 - **リンクのスキルを読まないエージェントや版があります。** Claude Code は Windows の Junction のスキルを読みます（確認済み）が、symlink のスキルディレクトリを読まない不具合の報告がまだ open です（主に macOS/Linux）。Codex・Cursor・Kilo Code は修正済みと報告されています。Antigravity はリンクのスキルを読まない報告があります。スキルが一覧に出なければ `skills install --mode copy --overwrite <skill>` でコピーに戻します。
 - **リンクのスキルを改造・改名するときは、先に `skills install --mode copy --overwrite <skill>` で copy 方式に入れ直してから `skills remove --keep-files <skill>` で管理から外します。** リンクを手で改名すると、元の場所にリンクが無いので `store gc` が猶予の後にストアの実体を消し、改名したリンクが切れます。リンクを手で消した entry は `skills remove` が manifest から外し（`(directory missing)`）、ストアの参照の記録は `store gc` が回収します。

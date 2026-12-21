@@ -355,16 +355,76 @@ def test_file_restored_by_include_is_not_written_back(
     assert (source / ALPHA_DIR / ".env").read_text("utf-8") == "KEY=placeholder\n"
 
 
-def test_link_entry_is_refused(tmp_path, make_repo, write_config, capsys) -> None:
+@pytest.fixture
+def linked(tmp_path: Path, make_repo, write_config):
+    """Two projects linking alpha to the same store entry."""
+
     source = make_repo(tmp_path / "source")
-    project = (tmp_path / "project").resolve()
-    project.mkdir()
+    store = (tmp_path / "store").resolve()
     config = write_config(tmp_path / "cfg.yaml", source, tmp_path / "index.json")
     with config.open("a", encoding="utf-8") as stream:
-        stream.write(f"store:\n  path: {(tmp_path / 'store').resolve().as_posix()}\n")
-    argv = ["skills", "install", "--config", str(config), "--mode", "link", "alpha"]
-    assert main(argv, cwd=project) == 0
+        stream.write(f"store:\n  path: {store.as_posix()}\n")
+    projects = []
+    for name in ("project", "other"):
+        project = (tmp_path / name).resolve()
+        project.mkdir()
+        argv = ["skills", "install", "--config", str(config), "--mode", "link", "alpha"]
+        assert main(argv, cwd=project) == 0
+        projects.append(project)
+    return source.resolve(), store, config, projects
+
+
+def _store_files(store: Path) -> dict[str, str]:
+    [entry] = load_project_manifest(store, state_dir=store / ".skill-tools")["entries"]
+    return entry["files"]
+
+
+def test_link_entry_is_written_back_and_the_store_re_recorded(linked, capsys) -> None:
+    source, store, config, (project, other) = linked
+    [project_entry] = load_project_manifest(project)["entries"]
+    (_installed(project) / "references" / "guide.md").write_text("better\n", encoding="utf-8")
+
+    assert _upstream(config, project, "alpha") == 0
+
+    assert f"write\t{ALPHA_ID}\treferences/guide.md" in capsys.readouterr().out
+    assert (source / ALPHA_DIR / "references" / "guide.md").read_text("utf-8") == "better\n"
+    assert _store_files(store)["references/guide.md"] == _sha(b"better\n")
+    # The project's own entry (a link with no files) is left as it was.
+    assert load_project_manifest(project)["entries"] == [project_entry]
+    # Neither the store nor any linking project sees drift any more.
+    for cwd in (project, other):
+        assert main(["skills", "update", "--config", str(config), "alpha"], cwd=cwd) == 0
+    assert main(["store", "update", "--config", str(config)], cwd=project) == 0
+    assert (_installed(other) / "references" / "guide.md").read_text("utf-8") == "better\n"
+
+
+def test_link_entry_conflict_writes_nothing(linked, capsys) -> None:
+    source, store, config, (project, _) = linked
+    before = _store_files(store)
+    (_installed(project) / "references" / "guide.md").write_text("here\n", encoding="utf-8")
+    (source / ALPHA_DIR / "references" / "guide.md").write_text("there\n", encoding="utf-8")
 
     assert _upstream(config, project, "alpha") == 4
-    assert _upstream(config, project, "--all") == 0
-    assert "link-mode entry" in capsys.readouterr().err
+
+    assert "conflict: " in capsys.readouterr().err
+    assert (source / ALPHA_DIR / "references" / "guide.md").read_text("utf-8") == "there\n"
+    assert _store_files(store) == before
+
+
+def test_failed_store_record_restores_the_source(linked, monkeypatch, capsys) -> None:
+    from skill_tools.install.store import Store
+
+    source, store, config, (project, _) = linked
+    before = _store_files(store)
+    (_installed(project) / "references" / "guide.md").write_text("better\n", encoding="utf-8")
+
+    def fail(self, manifest, files):
+        raise OSError("store file in use")
+
+    monkeypatch.setattr(Store, "record_files_locked", fail)
+
+    assert _upstream(config, project, "alpha") == 4
+
+    assert "source was restored" in capsys.readouterr().err
+    assert (source / ALPHA_DIR / "references" / "guide.md").read_text("utf-8") == "alpha guide\n"
+    assert _store_files(store) == before

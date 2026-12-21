@@ -384,10 +384,13 @@ def _add_upstream_command(sub) -> None:
         "upstream",
         help="write skill files edited at the install location back to the local source clone",
         description=(
-            "For copy-mode skills edited where they are installed, write the changed files back "
-            "into the skill's directory in the configured local source (a clone on this "
-            "machine), and record the new hashes so the next `skills update` does not stop on "
-            "drift. Nothing is committed: commit in the source repository yourself.\n\n"
+            "For skills edited where they are installed, write the changed files back into the "
+            "skill's directory in the configured local source (a clone on this machine), and "
+            "record the new hashes so the next `skills update` does not stop on drift. Nothing "
+            "is committed: commit in the source repository yourself.\n\n"
+            "A link-mode skill was edited in its skill store copy: that copy is written back "
+            "and the store entry's hashes are re-recorded (the project's own entry does not "
+            "change), so every project linking to it stays current.\n\n"
             "Each recorded file is compared three ways: the installed file, the source file, "
             "and the hash recorded at install. A file changed only here is written; a file "
             "already equal to the source is only re-recorded; a file changed here and in the "
@@ -400,12 +403,13 @@ def _add_upstream_command(sub) -> None:
             "through an include: in .skill-tools (.env etc.) are never written back.\n"
             "- Only entries installed from the configured local source are written (another "
             "source, or a GitHub source: exit 3). A skill gone from the catalog exits 2; a "
-            "link-mode entry or a missing installed directory exits 4 (with --all: skipped).\n"
+            "missing installed directory or a broken link exits 4 (with --all: skipped).\n"
             "- Files in the source that changed since install are left alone; the next "
             "`skills update` brings them in. Other projects with a copy of the same skill pick "
             "up the change on their next `skills update`.\n"
-            "- A write that fails restores the source files it changed. The output lists the "
-            "git repositories written to: bump meta.version and commit there."
+            "- A write that fails restores the source files it changed. Copy entries and each "
+            "skill store are written in separate steps, each planned again first. The output "
+            "lists the git repositories written to: bump meta.version and commit there."
         ),
         epilog=_examples(
             "skill-tools skills upstream --dry-run alpha",
@@ -419,9 +423,7 @@ def _add_upstream_command(sub) -> None:
     upstream.add_argument(
         "skills", nargs="*", help="canonical skill IDs, bundle names, or install paths"
     )
-    upstream.add_argument(
-        "--all", action="store_true", help="every managed copy-mode skill in the scope"
-    )
+    upstream.add_argument("--all", action="store_true", help="every managed skill in the scope")
     upstream.add_argument(
         "--dry-run", action="store_true", help="show what would be written without writing"
     )

@@ -26,7 +26,7 @@ import json
 import os
 import time
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -36,9 +36,9 @@ from ..fs_links import is_link_like, same_link_target, same_path
 from ..models import ConfigError, InstallError, SkillBundle
 from .installer import execute_install_locked, execute_remove_locked, record_entry_versions_locked
 from .plan import InstallPlan
-from .state import load_project_manifest, _project_install_lock
+from .state import load_project_manifest, manifest_path, _project_install_lock
 from .transaction import recover_transaction
-from .manifest import MANIFEST_RELATIVE_PATH
+from .manifest import MANIFEST_RELATIVE_PATH, write_manifest
 from .manifest_entries import bundle_file_hashes
 from .manifest_verify import verify_entry
 from .store_keys import (
@@ -290,6 +290,45 @@ class Store:
                 item for item in referrers if item.store_path.casefold() == path.casefold()
             ),
         )
+
+    @contextlib.contextmanager
+    def locked_manifest(self) -> Iterator[dict[str, Any]]:
+        """Hold the store lock (journal recovered) and yield the store manifest.
+
+        For ``skills upstream`` on link entries: the store entry's recorded
+        hashes are the base, and ``record_files_locked`` re-records them while
+        the lock is still held. The project lock must not be held meanwhile.
+        """
+
+        if is_link_like(self.root) or not self.root.is_dir():
+            raise InstallError(f"skill store is missing or is a link: {self.root}")
+        with self._lock():
+            recover_transaction(self.root, state_dir=self.state_dir)
+            yield load_project_manifest(self.root, state_dir=self.state_dir)
+
+    def record_files_locked(
+        self, manifest: Mapping[str, Any], files: Mapping[str, Mapping[str, str]]
+    ) -> None:
+        """Re-record the ``files`` of store entries (keyed by store path) under ``locked_manifest``.
+
+        Only the manifest changes; the files themselves are already what the
+        hashes say (they were written back to the source as they are).
+        """
+
+        wanted = {path.casefold(): dict(hashes) for path, hashes in files.items()}
+        entries = [
+            {**entry, "files": wanted[entry["installPath"].casefold()]}
+            if entry["installPath"].casefold() in wanted
+            else entry
+            for entry in manifest["entries"]
+        ]
+        try:
+            write_manifest(
+                manifest_path(self.root, state_dir=self.state_dir),
+                {**manifest, "entries": entries},
+            )
+        except OSError as exc:
+            raise InstallError(f"could not re-record the skill store manifest: {exc}") from exc
 
     def list_entries(self) -> tuple[StoreEntry, ...]:
         """Every store entry with its recorded referrers (records are not re-checked)."""

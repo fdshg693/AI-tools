@@ -8,6 +8,12 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.25.0 - 2026-12-21
+
+### Added
+
+- `skills upstream` が link 方式（`--mode link`）のスキルも書き戻す。編集が入っているストアのコピーを、ストアの記録したハッシュを基準に copy 方式と同じ 3 者比較で source へ書き戻し、ストアの記録を付け直す。同じストアを指す全プロジェクトの `skills update`・`store update` が drift で止まらなくなる。プロジェクト側の entry は変わらない。ストアの記録の付け直しに失敗したときは終了コード 4 で、source に書いた分を戻す。
+
 ## 0.24.0 - 2026-12-21
 
 ### Added

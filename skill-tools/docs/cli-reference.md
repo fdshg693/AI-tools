@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.24.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.25.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -482,10 +482,14 @@ usage: skill-tools skills upstream [-h] [--config CONFIG] [--source {local,githu
                                    [--include-deleted]
                                    [skills ...]
 
-For copy-mode skills edited where they are installed, write the changed files back into the
-skill's directory in the configured local source (a clone on this machine), and record the new
-hashes so the next `skills update` does not stop on drift. Nothing is committed: commit in the
-source repository yourself.
+For skills edited where they are installed, write the changed files back into the skill's
+directory in the configured local source (a clone on this machine), and record the new hashes so
+the next `skills update` does not stop on drift. Nothing is committed: commit in the source
+repository yourself.
+
+A link-mode skill was edited in its skill store copy: that copy is written back and the store
+entry's hashes are re-recorded (the project's own entry does not change), so every project linking
+to it stays current.
 
 Each recorded file is compared three ways: the installed file, the source file, and the hash
 recorded at install. A file changed only here is written; a file already equal to the source is
@@ -498,12 +502,13 @@ only re-recorded; a file changed here and in the source (or gone from the source
   out are never added, and files bundled only through an include: in .skill-tools (.env etc.) are
   never written back.
 - Only entries installed from the configured local source are written (another source, or a GitHub
-  source: exit 3). A skill gone from the catalog exits 2; a link-mode entry or a missing installed
-  directory exits 4 (with --all: skipped).
+  source: exit 3). A skill gone from the catalog exits 2; a missing installed directory or a
+  broken link exits 4 (with --all: skipped).
 - Files in the source that changed since install are left alone; the next `skills update` brings
   them in. Other projects with a copy of the same skill pick up the change on their next `skills
   update`.
-- A write that fails restores the source files it changed. The output lists the git repositories
+- A write that fails restores the source files it changed. Copy entries and each skill store are
+  written in separate steps, each planned again first. The output lists the git repositories
   written to: bump meta.version and commit there.
 
 positional arguments:
@@ -527,7 +532,7 @@ options:
                         skill-tools.yaml is used instead of the current directory's
   --global              install into and manage the user-wide location under the home directory
                         (e.g. ~/.claude/skills); no project skill-tools.yaml is read
-  --all                 every managed copy-mode skill in the scope
+  --all                 every managed skill in the scope
   --dry-run             show what would be written without writing
   --force               on a conflict, write the installed version over the source file
   --include-new         also add files created at the install location to the source
