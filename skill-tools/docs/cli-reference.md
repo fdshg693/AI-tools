@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.23.3。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.24.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -73,6 +73,8 @@ positional arguments:
     remove          remove skills recorded in this project's manifest
     adopt           record unmanaged skill directories that are identical to a catalog skill in
                     the manifest, without moving files (see `skills installed --unmanaged`)
+    upstream        write skill files edited at the install location back to the local source
+                    clone
 
 options:
   -h, --help        show this help message and exit
@@ -468,6 +470,74 @@ examples:
   skill-tools skills adopt --dry-run alpha
   skill-tools skills adopt --all
   skill-tools skills adopt --global .claude/skills/alpha
+```
+
+### skill-tools skills upstream
+
+```text
+usage: skill-tools skills upstream [-h] [--config CONFIG] [--source {local,github}] [--repo REPO]
+                                   [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
+                                   [--github-ref GITHUB_REF] [--project-dir PROJECT_DIR |
+                                   --global] [--all] [--dry-run] [--force] [--include-new]
+                                   [--include-deleted]
+                                   [skills ...]
+
+For copy-mode skills edited where they are installed, write the changed files back into the
+skill's directory in the configured local source (a clone on this machine), and record the new
+hashes so the next `skills update` does not stop on drift. Nothing is committed: commit in the
+source repository yourself.
+
+Each recorded file is compared three ways: the installed file, the source file, and the hash
+recorded at install. A file changed only here is written; a file already equal to the source is
+only re-recorded; a file changed here and in the source (or gone from the source) is a conflict.
+
+- Every chosen skill is planned first; one conflict writes nothing (exit 4). --force writes the
+  installed version over the source anyway.
+- Files deleted here are skipped unless --include-deleted (SKILL.md is never deleted). New files
+  are skipped unless --include-new; files the bundle policy or the source's .gitignore would leave
+  out are never added, and files bundled only through an include: in .skill-tools (.env etc.) are
+  never written back.
+- Only entries installed from the configured local source are written (another source, or a GitHub
+  source: exit 3). A skill gone from the catalog exits 2; a link-mode entry or a missing installed
+  directory exits 4 (with --all: skipped).
+- Files in the source that changed since install are left alone; the next `skills update` brings
+  them in. Other projects with a copy of the same skill pick up the change on their next `skills
+  update`.
+- A write that fails restores the source files it changed. The output lists the git repositories
+  written to: bump meta.version and commit there.
+
+positional arguments:
+  skills                canonical skill IDs, bundle names, or install paths
+
+options:
+  -h, --help            show this help message and exit
+  --config CONFIG       path to skill-tools.yaml
+  --source {local,github}
+                        override the configured skill catalog source
+  --repo REPO           local repository clone (with --source local)
+  --github-owner GITHUB_OWNER
+                        GitHub owner override
+  --github-repo GITHUB_REPOSITORY
+                        GitHub repository override
+  --github-ref GITHUB_REF
+                        GitHub ref override
+  --project-dir PROJECT_DIR
+                        project root to install into and manage (default: the current directory);
+                        an existing directory, relative to the current directory; its
+                        skill-tools.yaml is used instead of the current directory's
+  --global              install into and manage the user-wide location under the home directory
+                        (e.g. ~/.claude/skills); no project skill-tools.yaml is read
+  --all                 every managed copy-mode skill in the scope
+  --dry-run             show what would be written without writing
+  --force               on a conflict, write the installed version over the source file
+  --include-new         also add files created at the install location to the source
+  --include-deleted     also delete from the source the files deleted at the install location
+
+examples:
+  skill-tools skills upstream --dry-run alpha
+  skill-tools skills upstream alpha
+  skill-tools skills upstream --all --include-new
+  skill-tools skills upstream --global alpha
 ```
 
 ## skill-tools hooks

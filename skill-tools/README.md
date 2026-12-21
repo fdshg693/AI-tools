@@ -61,21 +61,21 @@ index:
 
 コマンドは `skill-tools <グループ> <動詞>` の形です（例外はグループをまたぐ `status`・`doctor`・`lock`・`self-update` だけ）。コマンドごとの挙動と例は `skill-tools <グループ> [<動詞>] --help` が正本で、全コマンド分を 1 枚にしたものが [docs/cli-reference.md](docs/cli-reference.md)（生成物）です。
 
-| グループ      | 動詞                                                          | 対象                                                        |
-| ------------- | ------------------------------------------------------------- | ----------------------------------------------------------- |
-| `skills`      | `list` `install` `installed` `update` `sync` `remove` `adopt` | `ai-tools.yaml` に登録されたスキル                          |
-| `hooks`       | `list` `install` `installed` `update` `sync` `remove`         | `repo-hooks.yaml` のエージェントフック                      |
-| `lock`        | （単独）                                                      | `skill-tools.lock` の書き出し                               |
-| `store`       | `list` `update` `gc`                                          | `--mode link` の共有ストア                                  |
-| `tools`       | `list` `install`                                              | `repo-tools.yaml` のツール                                  |
-| `workflows`   | `list` `show`                                                 | `repo-workflows.yaml` のワークフロー                        |
-| `index`       | `build` `search`                                              | スキル・フック・ツールを横断する CLI 専用の検索インデックス |
-| `status`      | （単独）                                                      | 管理下のスキル・フックが最新か                              |
-| `doctor`      | （単独）                                                      | この端末に足りない設定                                      |
-| `projects`    | `list` `scan` `prune` `forget` `report`                       | 管理しているプロジェクトの台帳とインストール数の集計        |
-| `config`      | `show` `explain` `init`                                       | 解決済みの設定                                              |
-| `self-update` | （単独）                                                      | skill-tools 自身の更新                                      |
-| `feedback`    | `add` `list` `resolve`                                        | スキル・ツール・ワークフロー・フックへのフィードバック      |
+| グループ      | 動詞                                                                     | 対象                                                        |
+| ------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| `skills`      | `list` `install` `installed` `update` `sync` `remove` `adopt` `upstream` | `ai-tools.yaml` に登録されたスキル                          |
+| `hooks`       | `list` `install` `installed` `update` `sync` `remove`                    | `repo-hooks.yaml` のエージェントフック                      |
+| `lock`        | （単独）                                                                 | `skill-tools.lock` の書き出し                               |
+| `store`       | `list` `update` `gc`                                                     | `--mode link` の共有ストア                                  |
+| `tools`       | `list` `install`                                                         | `repo-tools.yaml` のツール                                  |
+| `workflows`   | `list` `show`                                                            | `repo-workflows.yaml` のワークフロー                        |
+| `index`       | `build` `search`                                                         | スキル・フック・ツールを横断する CLI 専用の検索インデックス |
+| `status`      | （単独）                                                                 | 管理下のスキル・フックが最新か                              |
+| `doctor`      | （単独）                                                                 | この端末に足りない設定                                      |
+| `projects`    | `list` `scan` `prune` `forget` `report`                                  | 管理しているプロジェクトの台帳とインストール数の集計        |
+| `config`      | `show` `explain` `init`                                                  | 解決済みの設定                                              |
+| `self-update` | （単独）                                                                 | skill-tools 自身の更新                                      |
+| `feedback`    | `add` `list` `resolve`                                                   | スキル・ツール・ワークフロー・フックへのフィードバック      |
 
 ```powershell
 skill-tools skills install alpha

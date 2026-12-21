@@ -8,6 +8,13 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.24.0 - 2026-12-21
+
+### Added
+
+- `skills upstream` で、配置先（プロジェクト・`--global`）で直した copy 方式のスキルのファイルを、設定中の local source（この端末の clone）のスキルのディレクトリへ書き戻せる。配置先・source・インストール時に記録したハッシュの 3 者を比べ、source 側も変わっていたファイルは衝突として何も書かずに終了コード 4 で止まる（`--force` で配置先の内容を優先）。書き戻したファイルのハッシュを manifest に記録し直すので、次の `skills update` は drift で止まらない。
+- `skills upstream` は、配置先で消したファイルは `--include-deleted`、新しく作ったファイルは `--include-new` を付けたときだけ source に反映する。`.skill-tools` の `include:` で入ったファイル（`.env` など）は書き戻さない。git のコミットはしない。書いたファイルが属する git リポジトリと、版を上げてコミットする案内を出す。link 方式の entry と GitHub source はこの版では扱わない。
+
 ## 0.23.0 - 2026-12-20
 
 ### Added
