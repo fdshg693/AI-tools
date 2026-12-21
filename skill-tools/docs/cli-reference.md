@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.27.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.28.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -26,7 +26,7 @@ positional arguments:
                         versions and hashes) from the managed manifest
       store             inspect and maintain the shared skill store used by --mode link
     browse the source:
-      tools             list and install the tools registered in repo-tools.yaml
+      tools             list, install, and reinstall the tools registered in repo-tools.yaml
       workflows         browse purpose-oriented skill workflows
       index             build and search the CLI-only index of skills, hooks, and tools (lexical +
                         embeddings)
@@ -1029,6 +1029,7 @@ positional arguments:
                    and summary
     install        run the install command of repo-tools.yaml entries (all tools when none are
                    named)
+    reinstall      run the install command again for named tools after editing their source
 
 options:
   -h, --help       show this help message and exit
@@ -1043,7 +1044,9 @@ usage: skill-tools tools list [-h] [--config CONFIG] [--source {local,github}] [
 
 Print `tool name<TAB>path<TAB>install command<TAB>summary`; the resolved source goes to stderr.
 path is absolute for a local source and a blob URL for GitHub. summary comes from the entry's
-`description` locator (empty when unset); a broken locator exits 2.
+`description` locator (empty when unset); a broken locator exits 2. `--json` also gives
+`editable`: true when the install command has `--editable`, so an edit to the source at path takes
+effect without reinstalling; false means run `tools reinstall` after an edit.
 
 options:
   -h, --help            show this help message and exit
@@ -1101,6 +1104,47 @@ options:
 examples:
   skill-tools tools install --dry-run
   skill-tools tools install aim tav
+```
+
+### skill-tools tools reinstall
+
+```text
+usage: skill-tools tools reinstall [-h] [--config CONFIG] [--source {local,github}] [--repo REPO]
+                                   [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
+                                   [--github-ref GITHUB_REF] [--index-path INDEX_PATH] [--force]
+                                   [--dry-run]
+                                   tools [tools ...]
+
+Run each named tool's `install` command again in the source root, after its source was edited. An
+editable tool (`--editable` in its install command) already runs the source, so it is skipped
+unless --force is given. Needs a local source. Afterwards prints, per tool, the git repository of
+its path and `git status --short` of the path, so the edit can be committed there (for a
+submodule, commit there first and then update the pointer). Stops at the first failing command
+(exit 4).
+
+positional arguments:
+  tools                 tool names or repo-relative paths from repo-tools.yaml (at least one)
+
+options:
+  -h, --help            show this help message and exit
+  --config CONFIG       path to skill-tools.yaml
+  --source {local,github}
+                        override the configured skill catalog source
+  --repo REPO           local repository clone (with --source local)
+  --github-owner GITHUB_OWNER
+                        GitHub owner override
+  --github-repo GITHUB_REPOSITORY
+                        GitHub repository override
+  --github-ref GITHUB_REF
+                        GitHub ref override
+  --index-path INDEX_PATH
+                        override the CLI index path
+  --force               reinstall editable tools too
+  --dry-run             show the install commands without running them
+
+examples:
+  skill-tools tools reinstall aim2
+  skill-tools tools reinstall skill-tools --force
 ```
 
 ## skill-tools workflows

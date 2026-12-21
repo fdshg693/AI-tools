@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 
 from ..config import create_source
 from ..repo_tools.descriptions import resolve_description
 from ..repo_tools.load import (
+    RepoTool,
     install_repo_tools,
     load_repo_tools,
     resolve_install_root,
@@ -28,7 +30,7 @@ from .doctor_cmd import warn_missing_setup
 def _add_tools_command(commands) -> None:
     tools = commands.add_parser(
         "tools",
-        help="list and install the tools registered in repo-tools.yaml",
+        help="list, install, and reinstall the tools registered in repo-tools.yaml",
         description=(
             "CLI tools registered in the source's repo-tools.yaml. Every entry is listed and "
             "installable; `release` is not consulted."
@@ -37,6 +39,7 @@ def _add_tools_command(commands) -> None:
     sub = tools.add_subparsers(dest="tools_command", required=True, metavar="<tools command>")
     _add_list_tools_command(sub)
     _add_install_tools_command(sub)
+    _add_reinstall_tools_command(sub)
 
 
 def _add_list_tools_command(sub) -> None:
@@ -50,7 +53,9 @@ def _add_list_tools_command(sub) -> None:
             "Print `tool name<TAB>path<TAB>install command<TAB>summary`; the resolved source "
             "goes to stderr. path is absolute for a local source and a blob URL for GitHub. "
             "summary comes from the entry's `description` locator (empty when unset); a "
-            "broken locator exits 2."
+            "broken locator exits 2. `--json` also gives `editable`: true when the install "
+            "command has `--editable`, so an edit to the source at path takes effect without "
+            "reinstalling; false means run `tools reinstall` after an edit."
         ),
         epilog=_examples("skill-tools tools list", "skill-tools tools list --json"),
     )
@@ -82,15 +87,46 @@ def _add_install_tools_command(sub) -> None:
     )
 
 
+def _add_reinstall_tools_command(sub) -> None:
+    parser = sub.add_parser(
+        "reinstall",
+        help="run the install command again for named tools after editing their source",
+        description=(
+            "Run each named tool's `install` command again in the source root, after its "
+            "source was edited. An editable tool (`--editable` in its install command) already "
+            "runs the source, so it is skipped unless --force is given. Needs a local source. "
+            "Afterwards prints, per tool, the git repository of its path and `git status "
+            "--short` of the path, so the edit can be committed there (for a submodule, commit "
+            "there first and then update the pointer). Stops at the first failing command "
+            "(exit 4)."
+        ),
+        epilog=_examples(
+            "skill-tools tools reinstall aim2",
+            "skill-tools tools reinstall skill-tools --force",
+        ),
+    )
+    _add_runtime_arguments(parser)
+    parser.add_argument(
+        "tools",
+        nargs="+",
+        help="tool names or repo-relative paths from repo-tools.yaml (at least one)",
+    )
+    parser.add_argument("--force", action="store_true", help="reinstall editable tools too")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="show the install commands without running them"
+    )
+
+
 def _command_list_tools(args: argparse.Namespace, cwd: Path) -> int:
     config = _load_runtime_config(args, cwd)
     source = create_source(config)
-    rows: list[dict[str, str]] = [
+    rows: list[dict[str, str | bool]] = [
         {
             "name": tool.key,
             "path": display_skill_path(tool.path.as_posix(), source.descriptor),
             "install": tool.install,
             "description": resolve_description(tool, source),
+            "editable": tool.editable,
         }
         for tool in load_repo_tools(source)
     ]
@@ -119,4 +155,72 @@ def _command_install_tools(args: argparse.Namespace, cwd: Path) -> int:
     return 0
 
 
-TOOLS_COMMANDS = {"list": _command_list_tools, "install": _command_install_tools}
+def _command_reinstall_tools(args: argparse.Namespace, cwd: Path) -> int:
+    config = _load_runtime_config(args, cwd)
+    source = create_source(config)
+    selected = select_repo_tools(load_repo_tools(source), args.tools)
+    root = resolve_install_root(source)
+    targets: list[RepoTool] = []
+    for tool in selected:
+        if tool.editable and not args.force:
+            print(
+                f"skip\t{tool.key}\teditable: edits under {tool.path.as_posix()} take effect "
+                "without reinstalling (--force to run it anyway)"
+            )
+        else:
+            targets.append(tool)
+    action = "would reinstall" if args.dry_run else "reinstall"
+    for tool in targets:
+        print(f"{action}\t{tool.key}\t{tool.install}")
+    if args.dry_run:
+        return 0
+    if targets:
+        install_repo_tools(targets, root)
+    print(f"source: {_source_description(source)}", file=sys.stderr)
+    _print_git_status(selected, root)
+    if targets:
+        warn_missing_setup(source, tools=[tool.key for tool in targets])
+    return 0
+
+
+def _git(directory: Path, *arguments: str) -> str | None:
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(directory), *arguments],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    return result.stdout
+
+
+def _print_git_status(tools: tuple[RepoTool, ...], root: Path) -> None:
+    """Show where each tool's edits are to be committed: its git repository and status."""
+
+    for tool in tools:
+        directory = root / tool.path
+        top = _git(directory, "rev-parse", "--show-toplevel")
+        if not top or not top.strip():
+            continue
+        top_path = Path(top.strip())
+        try:
+            pathspec = directory.resolve().relative_to(top_path.resolve()).as_posix()
+        except ValueError:
+            pathspec = "."
+        status = _git(top_path, "status", "--short", "--", pathspec) or ""
+        lines = [line for line in status.splitlines() if line.strip()]
+        summary = f"{len(lines)} changed path(s)" if lines else "no uncommitted changes"
+        print(f"{tool.key}: git repository {top_path}: {summary}", file=sys.stderr)
+        for line in lines:
+            print(f"  {line}", file=sys.stderr)
+
+
+TOOLS_COMMANDS = {
+    "list": _command_list_tools,
+    "install": _command_install_tools,
+    "reinstall": _command_reinstall_tools,
+}

@@ -8,6 +8,13 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.28.0 - 2026-12-21
+
+### Added
+
+- `tools list --json` の各ツールに `editable` を足した。install コマンドに `--editable` があれば `true` で、source の clone をそのまま実行しているので、直した時点で反映される。`false`（`pnpm add -g .` やビルドが要るもの）は直した後に入れ直しが要る。
+- `tools reinstall <name>...` で、source を直したツールの install コマンドをもう一度実行できる。名前の指定は必須。editable なツールは入れ直さずに `skip` と出す（`--force` で実行、`--dry-run` で実行せずに表示）。最後に、ツールごとにそのパスが属する git リポジトリと `git status --short` を標準エラーに出し、コミット先を示す。
+
 ## 0.27.0 - 2026-12-21
 
 ### Added
