@@ -24,6 +24,7 @@ from agent_mailbox.client import OUTDATED, ApiError, Client, ConnectionFailed
 EXIT_OK, EXIT_ERROR, EXIT_USAGE, EXIT_TAKEN = 0, 1, 2, 3
 MAX_READ_IDS = 500  # per call of the API
 STATUSES = tuple(render.STATUS)
+ISSUE_STATUSES = tuple(render.ISSUE_STATUS)
 MANIFEST = Path(__file__).resolve().parents[1] / "pyproject.toml"  # only in an editable install
 GIT_SOURCE = "git+https://github.com/fdshg693/AI-tools.git#subdirectory=agent-mailbox"
 
@@ -82,11 +83,19 @@ def here() -> place.Place:
     return found
 
 
-def request_id(value: str) -> str:
+def _uuid(value: str, name: str) -> str:
     try:
         return str(uuid.UUID(value.strip()))
     except ValueError:
-        raise argparse.ArgumentTypeError("依頼の ID は UUID の全体で指定してください") from None
+        raise argparse.ArgumentTypeError(f"{name}の ID は UUID の全体で指定してください") from None
+
+
+def request_id(value: str) -> str:
+    return _uuid(value, "依頼")
+
+
+def issue_id(value: str) -> str:
+    return _uuid(value, "イシュー")
 
 
 def read_body(args: argparse.Namespace, *, required: bool) -> str:
@@ -242,9 +251,10 @@ def cmd_send(args: argparse.Namespace) -> int:
     address = read_address(args, found)
     body = read_body(args, required=True)
     client, new_id = connect(), str(uuid.uuid4())
+    fields = address | ({"issue_id": args.issue} if args.issue else {})
     try:
         answer = client.post(
-            "/requests", found.session(), id=new_id, title=args.title, body=body, **address
+            "/requests", found.session(), id=new_id, title=args.title, body=body, **fields
         )
     except ConnectionFailed:
         _unsure(new_id)
@@ -252,13 +262,18 @@ def cmd_send(args: argparse.Namespace) -> int:
     request = answer["request"]
     print(f"送りました。\n{render.head(request)}\n{render.title(request)}")
     warn_ignored(address, request)
+    if args.issue and request.get("issue_id") != args.issue:
+        eprint(
+            "警告: 依頼は送れましたが、イシューに入っていません（サーバーが古いと --issue は無視されます）。"
+            "ユーザーに伝えてください"
+        )
     return EXIT_OK
 
 
-def _unsure(identifier: str) -> None:
+def _unsure(identifier: str, show: str = "show") -> None:
     eprint(
         "応答が無く、届いたかどうか分かりません。やり直す前に"
-        f" `agent-mailbox show {identifier}` で確かめてください"
+        f" `agent-mailbox {show} {identifier}` で確かめてください"
     )
 
 
@@ -293,7 +308,7 @@ def cmd_list(args: argparse.Namespace) -> int:
 def cmd_show(args: argparse.Namespace) -> int:
     client = connect()
     data = client.get(f"/requests/{args.id}")
-    print(render.thread(data), flush=True)
+    print(render.thread(data, **_issue_of(client, data["request"])), flush=True)
     # Only what was printed: a reply that arrives now stays unread.
     shown = [message["id"] for message in data["messages"]]
     fields = {"force": True} if args.mark_read else {}
@@ -310,6 +325,21 @@ def cmd_show(args: argparse.Namespace) -> int:
     except (ApiError, ConnectionFailed) as error:
         eprint(f"警告: 既読にできませんでした。次のセッションでもう一度知らせます: {error}")
     return EXIT_OK
+
+
+def _issue_of(client: Client, request: dict) -> dict:
+    """What ``render.thread`` says about the issue. A request may name a deleted one."""
+
+    if not request.get("issue_id"):
+        return {}
+    try:
+        issue = client.get(f"/issues/{request['issue_id']}")["issue"]
+    except (ApiError, ConnectionFailed) as error:
+        if isinstance(error, ApiError) and error.status == 404:
+            return {"issue_deleted": True}
+        eprint(f"警告: イシューの件名を読めませんでした: {error}")
+        return {}
+    return {"issue_title": issue["title"]}
 
 
 def _write(
@@ -360,6 +390,87 @@ def _print_addressee(client: Client, request: dict, message_id: str, address: di
     warn_ignored(address, message)
 
 
+def cmd_issue_create(args: argparse.Namespace) -> int:
+    body = read_body(args, required=False)
+    client, new_id = connect(), str(uuid.uuid4())
+    try:
+        answer = client.post("/issues", here().session(), id=new_id, title=args.title, body=body)
+    except ConnectionFailed:
+        _unsure(new_id, "issue show")
+        raise
+    issue = answer["issue"]
+    print(f"イシューを作りました。\n{render.issue_head(issue)}\n{render.title(issue)}")
+    return EXIT_OK
+
+
+def cmd_issue_list(args: argparse.Namespace) -> int:
+    answer = connect().get("/issues", status=args.status, limit=args.limit, cursor=args.cursor)
+    print(render.issues(answer["issues"]))
+    if cursor := answer.get("next_cursor"):
+        eprint(f"続きがあります: --cursor {render.line(cursor)}")
+    return EXIT_OK
+
+
+def cmd_issue_show(args: argparse.Namespace) -> int:
+    print(render.issue(connect().get(f"/issues/{args.id}")))
+    return EXIT_OK
+
+
+def cmd_issue_edit(args: argparse.Namespace) -> int:
+    changes = {"title": args.title, "status": args.status}
+    if args.body is not None or args.file is not None:
+        changes["body"] = read_body(args, required=False)
+    changes = {key: value for key, value in changes.items() if value is not None}
+    if not changes:
+        raise UsageError("変えるものを --title・--status・本文（引数か --file）で指定してください")
+    return _edit_issue(args.id, changes)
+
+
+def cmd_issue_close(args: argparse.Namespace) -> int:
+    return _edit_issue(args.id, {"status": "closed"})
+
+
+def _edit_issue(identifier: str, changes: dict) -> int:
+    client, path = connect(), f"/issues/{identifier}"
+    version = client.get(path)["issue"]["version"]
+    try:
+        issue = client.patch(path, here().session(), version=version, **changes)["issue"]
+    except ApiError as error:
+        issue = error.payload.get("issue") or {}
+        # After a lost answer, the edit sent again meets its own first attempt.
+        if error.code != "version_conflict" or not _has(issue, changes):
+            raise
+    except ConnectionFailed:
+        _unsure(identifier, "issue show")
+        raise
+    print(
+        f"イシューを変えました。\n{render.issue_head(issue)}\n{render.block(render.title(issue))}"
+    )
+    return EXIT_OK
+
+
+def _has(issue: dict, changes: dict) -> bool:
+    """Are the changes in the issue? The server trims text and stores LF."""
+
+    return all(
+        issue.get(key) == value.replace("\r\n", "\n").strip() for key, value in changes.items()
+    )
+
+
+def cmd_issue_link(args: argparse.Namespace) -> int:
+    request = _write(connect(), here(), args, "issue", issue_id=args.issue)
+    print(f"イシューに入れました。\n{render.head(request)}\n{render.block(render.title(request))}")
+    return EXIT_OK
+
+
+def cmd_issue_unlink(args: argparse.Namespace) -> int:
+    request = _write(connect(), here(), args, "issue", issue_id=None)
+    print(
+        f"イシューから外しました。\n{render.head(request)}\n{render.block(render.title(request))}"
+    )
+    return EXIT_OK
+
+
 # --- parser ------------------------------------------------------------------------------
 
 AI_HELP_NOTES = """\
@@ -387,6 +498,10 @@ AI_HELP_NOTES = """\
 - inbox は今のフォルダ宛のものだけを出す。inbox --all は、人間宛を除く全環境の未着手・着手中・未読の返信を出す。
 - できる人: どの操作も、どの端末からでもできる（宛先は知らせる範囲を決めるだけ）。ただし着手済みの依頼は claim
   できない。ほかの環境宛の依頼や、ほかのセッションの着手に手を出すのは、ユーザーの了承を得てから。
+- イシュー: 依頼を束ねる見出し。1 つの依頼が属するイシューは 0 か 1。send --issue か issue link で入れ（別の
+  イシューに属していれば移る）、issue unlink で外す。属する依頼は issue show で見る（既読にならない）。イシューの
+  作成・編集・付け外しは誰にも知らせない。イシューの状態（open・closed）は依頼の状態と連動しない。1 つに 200 件まで。
+  再び開くのは issue edit --status open。削除は Web UI でだけできる（属する依頼は残る）。
 - 状態: open → claimed → done / declined。release で open に、reopen で claimed（着手者は同じ）に戻る。
 - 終了コード: 0 成功。3 先にほかのセッションが着手した（作業しない）。2 入力の誤りか、今の状態・端末ではできない
   操作。1 設定・通信・認証・サーバーの失敗か、CLI が古くて断られた。claim が 0 以外なら着手できていない。
@@ -410,8 +525,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command", metavar="<command>")
 
-    def add(name: str, text: str, run: Callable[[argparse.Namespace], int], *, id: bool = False):
-        command = commands.add_parser(name, help=text, description=text)
+    def add(
+        name: str,
+        text: str,
+        run: Callable[[argparse.Namespace], int],
+        *,
+        id: bool = False,
+        to: argparse._SubParsersAction = commands,
+    ) -> argparse.ArgumentParser:
+        command = to.add_parser(name, help=text, description=text)
         command.set_defaults(run=run)
         if id:
             command.add_argument("id", type=request_id, metavar="ID", help="依頼の ID")
@@ -448,6 +570,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     send = add("send", "依頼を送る", cmd_send)
     send.add_argument("--title", required=True, help="件名（1 行）")
+    send.add_argument("--issue", type=issue_id, metavar="ISSUE_ID", help="入れるイシュー")
     add_address(send)
     add_body(send, required=True)
 
@@ -491,6 +614,32 @@ def build_parser() -> argparse.ArgumentParser:
         elif name in ("done", "decline"):
             add_address(command, to_self=False, at=False)
         add_body(command, required=required)
+
+    text = "依頼を束ねるイシューを扱う"
+    issue = commands.add_parser("issue", help=text, description=text)
+    issues = issue.add_subparsers(dest="issue_command", metavar="<command>", required=True)
+
+    def add_issue(name: str, text: str, run: Callable[[argparse.Namespace], int]):
+        command = add(name, text, run, to=issues)
+        command.add_argument("id", type=issue_id, metavar="ISSUE_ID", help="イシューの ID")
+        return command
+
+    create = add("create", "イシューを作る", cmd_issue_create, to=issues)
+    create.add_argument("--title", required=True, help="件名（1 行）")
+    add_body(create, required=False)
+    listing = add("list", "イシューの一覧（更新の新しい順）", cmd_issue_list, to=issues)
+    listing.add_argument("--status", choices=ISSUE_STATUSES, help="状態で絞る")
+    listing.add_argument("--limit", type=int, default=20, help="件数（1〜100、既定 20）")
+    listing.add_argument("--cursor", help="前の一覧が示した続きの位置")
+    add_issue("show", "イシューと、属する依頼の一覧を見る", cmd_issue_show)
+    edit = add_issue("edit", "イシューの件名・本文・状態を変える", cmd_issue_edit)
+    edit.add_argument("--title", help="新しい件名（1 行）")
+    edit.add_argument("--status", choices=ISSUE_STATUSES, help="新しい状態")
+    add_body(edit, required=False)
+    add_issue("close", "イシューを閉じる（属する依頼は変わらない）", cmd_issue_close)
+    link = add("link", "依頼をイシューに入れる", cmd_issue_link, id=True, to=issues)
+    link.add_argument("issue", type=issue_id, metavar="ISSUE_ID", help="イシューの ID")
+    add("unlink", "依頼をイシューから外す", cmd_issue_unlink, id=True, to=issues)
     return parser
 
 
@@ -502,10 +651,16 @@ def _status(value: str) -> str:
 
 def print_ai_help(parser: argparse.ArgumentParser) -> None:
     print(parser.format_help().rstrip())
-    commands = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
-    for name, command in commands.choices.items():
-        print(f"\n## agent-mailbox {name}\n\n{command.format_help().rstrip()}")
+    _print_commands(parser)
     print(f"\n{AI_HELP_NOTES.rstrip()}")
+
+
+def _print_commands(parser: argparse.ArgumentParser) -> None:
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for command in action.choices.values():
+                print(f"\n## {command.prog}\n\n{command.format_help().rstrip()}")
+                _print_commands(command)
 
 
 def _refused(error: ApiError) -> int:

@@ -37,6 +37,7 @@ KIND = {
     "cancelled": "取り消し",
     "reopened": "再開",
 }
+ISSUE_STATUS = {"open": "進行中", "closed": "終了"}
 AUDIENCE = {"human": "人間", "ai": "AI"}
 
 
@@ -120,6 +121,8 @@ def head(request: dict) -> str:
     ]
     if claimer := request.get("claimer"):
         lines.append(f"着手: {party(claimer)}（{when(claimer.get('claimed_at'))}）")
+    if issue := request.get("issue_id"):
+        lines.append(f"イシュー: {line(issue)}")
     return "\n".join(lines)
 
 
@@ -192,9 +195,14 @@ def _kind(message: dict) -> str:
     return KIND.get(str(message["kind"]), line(message["kind"]))
 
 
-def thread(data: dict) -> str:
+def thread(data: dict, issue_title: str | None = None, *, issue_deleted: bool = False) -> str:
     request = data["request"]
-    sections = [NOTICE, head(request), block(title(request), clean(request["body"]))]
+    heading = head(request)
+    if issue_deleted:
+        heading += "\n注意: 属していたイシューは削除済みです"
+    elif issue_title is not None:
+        heading += "\n" + block(f"イシューの件名: {line(issue_title)}")
+    sections = [NOTICE, heading, block(title(request), clean(request["body"]))]
     for message in data["messages"]:
         text = f"## {_kind(message)} — {party(message['author'])}（{when(message['created_at'])}）"
         text = "\n".join((text, *addressed(message)))
@@ -207,10 +215,50 @@ def thread(data: dict) -> str:
 def listing(requests: list[dict]) -> str:
     if not requests:
         return "該当する依頼はありません。"
-    rows = [
+    return "\n".join((NOTICE, *map(_row, requests)))
+
+
+def _row(request: dict) -> str:
+    return (
         f"{line(request['id'])}  {status(request['status'])}  {when(request['updated_at'])}\n"
         f"  {party(request['sender'])} → {'  '.join(addressed(request))}\n"
         f"  {block(title(request)).replace(chr(10), ' ')}"
-        for request in requests
+    )
+
+
+def issue_status(value: object) -> str:
+    return ISSUE_STATUS.get(str(value), line(value))
+
+
+def issue_head(issue: dict) -> str:
+    return "\n".join(
+        (
+            f"イシューの ID: {line(issue['id'])}",
+            f"状態: {issue_status(issue['status'])}",
+            f"作成: {party(issue['sender'])}（{when(issue['created_at'])}）",
+        )
+    )
+
+
+def issue(data: dict) -> str:
+    """The issue and the list of its requests."""
+
+    found, requests = data["issue"], data["requests"]
+    return "\n\n".join(
+        (
+            NOTICE,
+            f"{issue_head(found)}\n{block(title(found), clean(found['body']))}",
+            "\n".join((f"## 属する依頼 {len(requests)} 件", *map(_row, requests))),
+        )
+    )
+
+
+def issues(found: list[dict]) -> str:
+    if not found:
+        return "該当するイシューはありません。"
+    rows = [
+        f"{line(item['id'])}  {issue_status(item['status'])}  {when(item['updated_at'])}\n"
+        f"  {block(title(item)).replace(chr(10), ' ')}"
+        for item in found
     ]
     return "\n".join((NOTICE, *rows))

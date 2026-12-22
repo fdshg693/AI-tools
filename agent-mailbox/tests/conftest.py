@@ -72,7 +72,7 @@ class Server:
                 self.end_headers()
                 self.wfile.write(data)
 
-            do_GET = do_POST = answer
+            do_GET = do_POST = do_PATCH = answer
 
             def log_message(self, *args):
                 pass
