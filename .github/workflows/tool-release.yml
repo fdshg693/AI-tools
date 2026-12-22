@@ -136,9 +136,9 @@ jobs:
 
       - name: Set up pnpm
         if: steps.check.outputs.exists == 'false' && steps.kind.outputs.kind == 'node'
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
-          version: 11
+          version: '12.29.0'
 
       - name: Set up Node
         if: steps.check.outputs.exists == 'false' && steps.kind.outputs.kind == 'node'
