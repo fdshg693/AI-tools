@@ -6,7 +6,7 @@ export default defineConfig([
   {
     entry: { core: 'src/core/index.ts' },
     format: ['esm'],
-    target: 'node20',
+    target: 'node22',
     clean: true,
     sourcemap: true,
     bundle: true,
@@ -15,7 +15,7 @@ export default defineConfig([
   {
     entry: { cli: 'src/cli/bin.ts' },
     format: ['esm'],
-    target: 'node20',
+    target: 'node22',
     sourcemap: true,
     bundle: true,
     skipNodeModulesBundle: true,
