@@ -16,11 +16,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tav-cli"
-version = "3.2.15"
+version = "3.2.16"
 description = "Thin CLI wrappers around Tavily"
 requires-python = ">=3.11"
 dependencies = [
-    "tavily-python",
+    "tavily-python>=0.7.27,<0.8",
 ]
 
 [project.scripts]

@@ -41,6 +41,8 @@ jobs:
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.15'
 
       - name: Read release targets from the umbrella's repo-tools.yaml
         id: dirs
@@ -96,6 +98,8 @@ jobs:
       - name: Set up uv
         if: steps.kind.outputs.kind == 'python'
         uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.15'
 
       - name: Read package name/version
         id: pkg
@@ -132,15 +136,15 @@ jobs:
 
       - name: Set up pnpm
         if: steps.check.outputs.exists == 'false' && steps.kind.outputs.kind == 'node'
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
-          version: 11
+          version: '12.29.0'
 
       - name: Set up Node
         if: steps.check.outputs.exists == 'false' && steps.kind.outputs.kind == 'node'
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 26
 
       # The lockfile and allowBuilds live in the umbrella's pnpm-workspace.yaml, not here. Build the
       # package as a one-off workspace: no lockfile, and allow only esbuild's install script (tsup).

@@ -166,8 +166,11 @@ def cmd_tools(args: argparse.Namespace) -> int:
         return EXIT_SUCCESS
 
     for tool in tools:
+        schema = getattr(tool, "input_schema", None)
+        if schema is None:
+            schema = tool.inputSchema
         print(
-            f"## {tool.name}\n{tool.description or ''}\nSchema: {json.dumps(tool.inputSchema, ensure_ascii=False)}\n"
+            f"## {tool.name}\n{tool.description or ''}\nSchema: {json.dumps(schema, ensure_ascii=False)}\n"
         )
     return EXIT_SUCCESS
 
