@@ -144,7 +144,7 @@ jobs:
         if: steps.check.outputs.exists == 'false' && steps.kind.outputs.kind == 'node'
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 26
 
       # The lockfile and allowBuilds live in the umbrella's pnpm-workspace.yaml, not here. Build the
       # package as a one-off workspace: no lockfile, and allow only esbuild's install script (tsup).
