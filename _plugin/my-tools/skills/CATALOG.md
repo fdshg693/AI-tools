@@ -19,7 +19,7 @@ meta:
   requires_skills: none
   status: experimental
   description: 環境をまたぐ作業依頼の送受信（agent-mailbox CLI）の判断基準
-  version: 1.1.1
+  version: 1.2.0
 ---
 
 - aim-cli
