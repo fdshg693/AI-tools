@@ -35,12 +35,10 @@ from ..config import SkillToolsConfig
 from ..fs_links import is_link_like, same_link_target, same_path
 from ..models import ConfigError, InstallError, SkillBundle
 from .installer import execute_install_locked, execute_remove_locked, record_entry_versions_locked
-from .plan import InstallPlan
 from .state import load_project_manifest, manifest_path, _project_install_lock
 from .transaction import recover_transaction
 from .manifest import MANIFEST_RELATIVE_PATH, write_manifest
-from .manifest_entries import bundle_file_hashes
-from .manifest_verify import verify_entry
+from .store_plan import plan_store_copies
 from .store_keys import (
     GC_GRACE_SECONDS,
     GcResult,
@@ -210,44 +208,27 @@ class Store:
             with self._lock():
                 recover_transaction(root, state_dir=self.state_dir)
                 existing = self._entries_by_path()
-                to_copy: list[InstallPlan] = []
-                managed: list[dict[str, Any]] = []
-                versions: dict[str, str | None] = {}
-                for bundle in bundles:
-                    target = root.joinpath(*PurePosixPath(relative[bundle.canonical_id]).parts)
-                    entry = existing.get(relative[bundle.canonical_id].casefold())
-                    if entry is not None:
-                        if refresh and force and not os.path.lexists(target):
-                            # Deleted by hand: --force re-creates it from the source.
-                            to_copy.append(
-                                InstallPlan(
-                                    bundle=bundle, target=target, target_name=None, overwrite=True
-                                )
-                            )
-                            continue
-                        verify_entry(root, entry, force=force and refresh)
-                        if not refresh:
-                            if entry.get("version") != bundle.version and (
-                                bundle_file_hashes(source, bundle) == entry["files"]
-                            ):
-                                versions[entry["installPath"]] = bundle.version
-                            continue
-                        managed.append(entry)
-                    to_copy.append(
-                        InstallPlan(bundle=bundle, target=target, target_name=None, overwrite=True)
+                slots = [
+                    (
+                        bundle,
+                        root.joinpath(*PurePosixPath(relative[bundle.canonical_id]).parts),
+                        existing.get(relative[bundle.canonical_id].casefold()),
                     )
-                if to_copy:
+                    for bundle in bundles
+                ]
+                plan = plan_store_copies(source, slots, root=root, refresh=refresh, force=force)
+                if plan.to_copy:
                     execute_install_locked(
                         source,
-                        tuple(to_copy),
+                        plan.to_copy,
                         root,
                         overwrite=True,
-                        managed_entries=tuple(managed),
+                        managed_entries=plan.managed,
                         force_managed=force,
                         state_dir=self.state_dir,
                     )
-                if versions:
-                    record_entry_versions_locked(root, versions, state_dir=self.state_dir)
+                if plan.versions:
+                    record_entry_versions_locked(root, plan.versions, state_dir=self.state_dir)
                 if new_referrers:
                     now = time.time()
                     stamped = [
