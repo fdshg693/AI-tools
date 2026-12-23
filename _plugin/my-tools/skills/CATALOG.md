@@ -400,10 +400,11 @@ meta:
   dependencies: python3
   requires_install: none
   requires_hooks: task_tracker_session (UserPromptExpansion)
+  needs_hooks: task_tracker_session
   requires_skills: none
   status: draft
   description: no description
-  version: 1.0.5
+  version: 1.0.6
 ---
 
 - tav-cli

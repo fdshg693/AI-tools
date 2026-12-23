@@ -10,10 +10,11 @@ meta:
   dependencies: python3
   requires_install: none
   requires_hooks: task_tracker_session (UserPromptExpansion)
+  needs_hooks: task_tracker_session
   requires_skills: none
   status: draft
   description: no description
-  version: 1.0.5
+  version: 1.0.6
 ---
 
 `/task-tracker <task-name>` は、複数タスクを行き来する開発で「このタスクの話はこのファイルにメモする」という人間側のマッピングコストをなくすためのスキル。呼び出すたびに `.claude/tasks/{task-name}/` にセッションIDが自動記録され（フック `task_tracker_session`、`UserPromptExpansion`。正本は `agent-compat/hooks/agent-tooling/agent_tooling/adapters/claude/task_tracker_session.py`、配置は `skill-tools hooks install --agent claude task_tracker_session`）、このSKILL本体は同じ場所の `CURRENT.md` を都度更新してタスクの現状を追跡する。
