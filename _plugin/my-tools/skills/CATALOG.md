@@ -220,7 +220,7 @@ meta:
   requires_skills: none
   status: experimental
   description: no description
-  version: 1.0.7
+  version: 1.0.8
 ---
 
 - interactive-cli-wrapper

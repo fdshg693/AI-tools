@@ -6,6 +6,7 @@ import pytest
 
 from pyinspect_cli import main
 from pyinspect_core.config import (
+    DIFF_BYTE_LIMIT,
     DIFF_MEMBER_LIMIT,
     DIFF_SIGNATURE_LIMIT,
     EXIT_METADATA_ONLY,
@@ -417,3 +418,31 @@ def test_member_limit(tmp_path: Path) -> None:
     section = _one(tmp_path, "class C: ...\n", f"class C:\n{body}")
     assert f"#### Added members ({DIFF_MEMBER_LIMIT + 1})" in section
     assert f"- (truncated: showing {DIFF_MEMBER_LIMIT} of {DIFF_MEMBER_LIMIT + 1})" in section
+
+
+def test_large_diff_keeps_every_name_and_drops_details(tmp_path: Path) -> None:
+    count = 150
+    pad = "p" * 120
+
+    def source(suffix: str) -> str:
+        functions = "".join(f"def f{i:03}({pad}{suffix}): ...\n" for i in range(count))
+        methods = "".join(f"    def m{i:03}(self, {pad}{suffix}): ...\n" for i in range(count))
+        return f"{functions}class C:\n{methods}"
+
+    gone = f"    def gone(self, {pad}): ...\n"
+    outcome = _diff(
+        tmp_path,
+        _pair({"demo/__init__.py": source("") + gone}, {"demo/__init__.py": source("_new")}),
+    )
+    text = _text(outcome)
+    assert len(text.encode()) <= DIFF_BYTE_LIMIT
+    changed = text.partition(f"#### Changed ({count})\n")[2].partition("\n#### ")[0]
+    members = text.partition(f"#### Changed members ({count})\n")[2]
+    for i in range(count):
+        assert f"- f{i:03}\n" in changed
+        assert f"- C.m{i:03}\n" in members
+    # The public names keep their details first; removed items always keep theirs.
+    assert 0 < changed.count("  - 1.10.0: ") < count
+    assert f"Details of the first {changed.count('  - 1.10.0: ')} only" in changed
+    assert "Details of the first 0 only" in members and "  - 1.10.0: " not in members
+    assert "- C.gone: demo/__init__.py:302-302 def gone(self, ppp" in text

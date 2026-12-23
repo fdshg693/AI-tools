@@ -59,5 +59,8 @@ DIFF_CLASS_LIMIT = 5
 # A longer signature is shown only around its first difference.
 DIFF_SIGNATURE_LIMIT = 300
 DIFF_CONTEXT_CHARS = 60
+# UTF-8 size of the whole file. Above it, added and changed items are listed by name only.
+# Below 50,000 so that CRLF line ends still fit.
+DIFF_BYTE_LIMIT = 48_000
 
 PYPI_JSON_BASE = "https://pypi.org/pypi"

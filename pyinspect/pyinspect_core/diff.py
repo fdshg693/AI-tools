@@ -19,6 +19,7 @@ from pyinspect_core.cache import (
     CacheState,
 )
 from pyinspect_core.config import (
+    DIFF_BYTE_LIMIT,
     DIFF_CLASS_LIMIT,
     DIFF_CONTEXT_CHARS,
     DIFF_FILE_LIMIT,
@@ -75,6 +76,76 @@ def _limited(lines: list[str], limit: int) -> list[str]:
 def _group(title: str, lines: list[str], limit: int) -> list[str]:
     """A counted heading and its lines; nothing when there are none."""
     return [f"#### {title} ({len(lines)})", "", *_limited(lines, limit), ""] if lines else []
+
+
+@dataclass(frozen=True)
+class _Entry:
+    name: str
+    text: str  # location and signature included
+
+
+@dataclass
+class _Listing:
+    """A list that keeps every name but gives up details when the file gets too large."""
+
+    title: str
+    entries: list[_Entry]
+    limit: int
+    priority: int  # lower keeps its details first
+    detailed: int = 0  # how many entries from the top are written in full
+
+    @property
+    def shown(self) -> list[_Entry]:
+        return self.entries[: self.limit]
+
+    def lines(self) -> list[str]:
+        lines = [
+            entry.text if i < self.detailed else f"- {entry.name}"
+            for i, entry in enumerate(self.entries)
+        ]
+        grouped = _group(self.title, lines, self.limit)
+        if self.detailed < len(self.shown):
+            grouped[2:2] = [
+                f"Details of the first {self.detailed} only, to keep this file small. "
+                "Look up the others with `--symbol` in each version.",
+                "",
+            ]
+        return grouped
+
+
+def _listing(title: str, entries: list[_Entry], limit: int, priority: int) -> list[_Listing]:
+    return [_Listing(title, entries, limit, priority)] if entries else []
+
+
+_Block = str | _Listing
+
+
+def _render(blocks: list[_Block]) -> str:
+    lines: list[str] = []
+    for block in blocks:
+        lines.extend([block] if isinstance(block, str) else block.lines())
+    return "\n".join(lines)
+
+
+def _fit(blocks: list[_Block]) -> str:
+    """The text with as many details as ``DIFF_BYTE_LIMIT`` allows. Names alone can exceed it."""
+    listings = [block for block in blocks if isinstance(block, _Listing)]
+    for listing in listings:
+        listing.detailed = len(listing.shown)
+    text = _render(blocks)
+    if len(text.encode()) <= DIFF_BYTE_LIMIT:
+        return text
+    for listing in listings:
+        listing.detailed = 0
+    # The counts of detailed entries can grow by two digits each.
+    left = DIFF_BYTE_LIMIT - len(_render(blocks).encode()) - 2 * len(listings)
+    for listing in sorted(listings, key=lambda item: item.priority):
+        for entry in listing.shown:
+            left -= len(entry.text.encode()) - len(f"- {entry.name}".encode())
+            if left < 0:
+                return _render(blocks)
+            listing.detailed += 1
+    return _render(blocks)
 
 
 # Notes
@@ -272,17 +343,17 @@ class _SharedClass:
 class _MemberReport:
     """What to write about members under one root."""
 
-    added: list[str] = field(default_factory=list)
+    added: list[_Entry] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
-    changed: list[str] = field(default_factory=list)
+    changed: list[_Entry] = field(default_factory=list)
     outside: list[str] = field(default_factory=list)
     elsewhere: set[str] = field(default_factory=set)  # roots that list a difference of a class here
 
-    def lines(self) -> list[str]:
-        lines = [
-            *_group("Added members", self.added, DIFF_MEMBER_LIMIT),
+    def lines(self) -> list[_Block]:
+        lines: list[_Block] = [
+            *_listing("Added members", self.added, DIFF_MEMBER_LIMIT, 3),
             *_group("Removed members", self.removed, DIFF_MEMBER_LIMIT),
-            *_group("Changed members", self.changed, DIFF_MEMBER_LIMIT),
+            *_listing("Changed members", self.changed, DIFF_MEMBER_LIMIT, 2),
         ]
         if self.outside:
             title = "Classes above with base classes that could not be followed"
@@ -363,9 +434,9 @@ def _member_reports(
         if old is not None and new is not None:
             items = PublicName(name, old.target), PublicName(name, new.target)
             texts = old.describe(), new.describe()
-            report.changed.append(_changed_line(versions, items, texts) + also)
+            report.changed.append(_Entry(name, _changed_line(versions, items, texts) + also))
         elif new is not None:
-            report.added.append(format_name(PublicName(name, new.target)) + also)
+            report.added.append(_Entry(name, format_name(PublicName(name, new.target)) + also))
         elif old is not None:
             report.removed.append(format_name(PublicName(name, old.target)) + also)
 
@@ -386,18 +457,21 @@ def _root_lines(
     trees: tuple[SourceTree, SourceTree],
     surfaces: tuple[Surface, Surface],
     members: _MemberReport,
-) -> list[str]:
+) -> list[_Block]:
     before, after = ({item.name: item for item in surface.names} for surface in surfaces)
-    changed: list[str] = []
+    changed: list[_Entry] = []
     for name in sorted(before.keys() & after.keys()):
         a, b = before[name], after[name]
         texts = trees[0].describe(a.target), trees[1].describe(b.target)
         if texts[0] != texts[1]:
-            changed.append(_changed_line((old.version, new.version), (a, b), texts))
-    added = [format_name(after[name]) for name in sorted(after.keys() - before.keys())]
+            text = _changed_line((old.version, new.version), (a, b), texts)
+            changed.append(_Entry(name, text))
+    added = [
+        _Entry(name, format_name(after[name])) for name in sorted(after.keys() - before.keys())
+    ]
     removed = [format_name(before[name]) for name in sorted(before.keys() - after.keys())]
 
-    lines = [f"- Names: {_basis(surfaces[0])} -> {_basis(surfaces[1])}"]
+    lines: list[_Block] = [f"- Names: {_basis(surfaces[0])} -> {_basis(surfaces[1])}"]
     for side, surface in zip((old, new), surfaces, strict=True):
         lines.extend(f"- Partial ({side.version}): {path}: {why}" for path, why in surface.partial)
     if any(surface.partial for surface in surfaces):
@@ -410,17 +484,17 @@ def _root_lines(
             "removed although both versions define it."
         )
     lines.append("")
-    groups = [
-        *_group("Added", added, DIFF_NAME_LIMIT),
+    groups: list[_Block] = [
+        *_listing("Added", added, DIFF_NAME_LIMIT, 1),
         *_group("Removed", removed, DIFF_NAME_LIMIT),
-        *_group("Changed", changed, DIFF_NAME_LIMIT),
+        *_listing("Changed", changed, DIFF_NAME_LIMIT, 0),
         *members.lines(),
     ]
     return [*lines, *(groups or ["- No differences", ""])]
 
 
 @gc_paused()
-def _name_lines(old: Side, new: Side) -> list[str]:
+def _name_lines(old: Side, new: Side) -> list[_Block]:
     trees = SourceTree(old.tree_root), SourceTree(new.tree_root)
     before, after = ({root.name: root for root in tree.roots} for tree in trees)
     surfaces = {
@@ -428,7 +502,7 @@ def _name_lines(old: Side, new: Side) -> list[str]:
         for name in sorted(before.keys() & after.keys())
     }
     members = _member_reports((old.version, new.version), trees, surfaces)
-    lines: list[str] = []
+    lines: list[_Block] = []
     for name in sorted(before.keys() | after.keys()):
         lines.extend([f"### {name}", ""])
         if name in surfaces:
@@ -456,7 +530,7 @@ def _version_lines(label: str, side: Side) -> Iterable[str]:
 def render_diff(a: Side, b: Side) -> str:
     """Always from the older version to the newer one."""
     old, new = sorted((a, b), key=lambda side: Version(side.version))
-    lines = [f"# {new.release.name} {old.version} -> {new.version}", ""]
+    lines: list[_Block] = [f"# {new.release.name} {old.version} -> {new.version}", ""]
     notes = _notes(old, new)
     if notes:
         lines.extend(["## Notes", "", *(f"- {note}" for note in notes), ""])
@@ -465,7 +539,7 @@ def render_diff(a: Side, b: Side) -> str:
     if old.state.is_fetched and new.state.is_fetched:
         lines.extend(["## Files", "", *_file_lines(old, new)])
         lines.extend(["## Public names", "", *_name_lines(old, new)])
-    return "\n".join(lines)
+    return _fit(lines)
 
 
 def write_diff(a: Side, b: Side) -> Path:
