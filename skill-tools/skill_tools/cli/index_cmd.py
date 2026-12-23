@@ -65,8 +65,8 @@ def _add_search_command(sub) -> None:
         description=(
             "Rank the skills, distributable hooks, registered tools, and templates in the "
             "saved index together; --kind narrows the search. The `canonicalId` of a result is what "
-            "`skills install`, `hooks install`, or `tools install` accepts for its kind "
-            "(`tools install` needs a local source); a template's is its name in `templates list`. "
+            "`skills install`, `hooks install`, `tools install`, or `templates install` accepts for "
+            "its kind (`tools install` needs a local source). "
             "A GitHub source is not fetched again. A missing index, a missing API key, or an "
             "index of another source exits non-zero; a fingerprint mismatch or an old index only warns. With a local source, results no "
             "longer in the source's catalog are warned about (`inSourceCatalog: false` in "

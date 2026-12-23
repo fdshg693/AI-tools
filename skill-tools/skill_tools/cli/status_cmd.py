@@ -1,4 +1,4 @@
-"""`status`: whether managed skills and hooks are current, without changing anything.
+"""`status`: whether managed skills, hooks, and templates are current, without changing anything.
 
 For one scope (the CWD, ``--project-dir``, ``--global``) or every scope in the
 projects ledger (``--all-projects``), each managed entry gets one state:
@@ -16,6 +16,14 @@ projects ledger (``--all-projects``), each managed entry gets one state:
 - ``intact`` (``--offline`` only): files match the manifest; the source was not read
 - ``interrupted``: a transaction journal is left in the scope (or in the store a
   link points into); the entries are not judged
+
+Templates are judged from skill-tools.templates.lock by version and hashes, never
+by source. They use ``missing`` / ``not-in-catalog`` / ``outdated`` / ``up-to-date`` /
+``intact`` and
+
+- ``conflict``: files changed on both sides are still unsettled
+- ``customized``: current, with files changed here (expected, so not a problem)
+- ``unreadable``: the lock itself cannot be used
 
 Nothing is written: no journal recovery, no lock, no ledger touch. The
 decisions reuse the same tests as ``skills update`` / ``hooks update``
@@ -41,6 +49,7 @@ from ..hooks.install import HookTarget, expected_hook_entry
 from ..hooks.registrars import RegistrationDocument
 from ..install.state import _journal_path, load_project_manifest
 from ..install.manifest import MANIFEST_RELATIVE_PATH, hook_file_paths
+from ..install.lockfile import lock_source
 from ..install.manifest_entries import bundle_file_hashes
 from ..install.manifest_verify import (
     copy_entry_drift,
@@ -63,6 +72,15 @@ from ..projects.fleet import (
     ledger_scopes,
     refuse_global_overrides,
 )
+from ..templates.catalog import load_template_catalog, parse_version
+from ..templates.install import local_changes, upstream_hashes
+from ..templates.lock import (
+    KINDS,
+    TEMPLATE_LOCK_NAME,
+    has_template_lock,
+    load_template_lock,
+    tracked_kinds,
+)
 from .arguments import (
     _examples,
     _add_runtime_arguments,
@@ -80,18 +98,22 @@ NOT_IN_CATALOG = "not-in-catalog"
 SOURCE_MISMATCH = "source-mismatch"
 INTACT = "intact"
 INTERRUPTED = "interrupted"
-FINE_STATES = frozenset({UP_TO_DATE, INTACT})
+CONFLICT = "conflict"
+CUSTOMIZED = "customized"
+UNREADABLE = "unreadable"
+FINE_STATES = frozenset({UP_TO_DATE, INTACT, CUSTOMIZED})
 SCOPE_ERROR = "error"
+_KIND_ORDER = ("skill", "hook", "template")
 ATTENTION_EXIT_CODE = 5
 
 
 def _add_status_command(commands) -> None:
     parser = commands.add_parser(
         "status",
-        help="show whether managed skills and hooks are up to date, drifted, or gone "
+        help="show whether managed skills, hooks, and templates are up to date, changed, or gone "
         "(changes nothing)",
         description=(
-            "List every managed skill and hook with its state, using the checks of `skills "
+            "List every managed skill, hook, and template with its state, using the checks of `skills "
             "update` / `hooks update` without applying them. Changes nothing: no journal "
             "recovery, no lock, no ledger update.\n\n"
             "States: up-to-date; outdated (`1.0.0 -> 1.1.0`, or `content changed`); drifted "
@@ -99,6 +121,9 @@ def _add_status_command(commands) -> None:
             "was edited); missing; not-in-catalog; source-mismatch (`skills update` skips it); "
             "intact (with --offline, which only checks files against the manifest). A scope "
             "with an interrupted transaction shows `interrupted`.\n\n"
+            "Templates (from skill-tools.templates.lock; the source they came from does not matter) "
+            "also have: conflict (files changed on both sides are unsettled) and customized (current, "
+            "with files changed here; does not need attention).\n\n"
             "Output is TSV (kind, id, path, state, detail) with a `summary:` on stderr; "
             "--all-projects adds a scope column and refuses --config / --source / --repo / "
             "--github-* (each project reads its own config). Exit 0 whenever the list is "
@@ -128,7 +153,7 @@ def _add_status_command(commands) -> None:
 
 @dataclass
 class EntryStatus:
-    kind: str  # "skill" | "hook"
+    kind: str  # "skill" | "hook" | "template"
     id: str
     path: str
     state: str
@@ -140,12 +165,18 @@ class EntryStatus:
     available_version: str | None = None
     modified: list[str] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)
+    conflicts: list[str] = field(default_factory=list)
 
     def to_json(self) -> dict[str, Any]:
         payload: dict[str, Any] = {"kind": self.kind, "id": self.id}
         if self.kind == "hook":
             payload["agent"] = self.agent
             payload["installDir"] = self.path
+        elif self.kind == "template":
+            payload["installTo"] = self.path
+            payload["installedVersion"] = self.installed_version
+            payload["availableVersion"] = self.available_version
+            payload["conflicts"] = self.conflicts
         else:
             payload["target"] = self.target
             payload["installPath"] = self.path
@@ -184,6 +215,7 @@ class ScopeReport:
             "source": self.source,
             "skills": [item.to_json() for item in self.entries if item.kind == "skill"],
             "hooks": [item.to_json() for item in self.entries if item.kind == "hook"],
+            "templates": [item.to_json() for item in self.entries if item.kind == "template"],
         }
 
 
@@ -217,6 +249,7 @@ class _Checker:
         self.stores: dict[tuple[str, str], _StoreCheck] = {}
         self.store_manifests: dict[str, dict | Exception] = {}
         self.hashes: dict[tuple[str, str], dict[str, str]] = {}
+        self.templates: dict[tuple[str, str], dict[str, dict[str, str]]] = {}
 
     # -- scopes ---------------------------------------------------------------
 
@@ -231,7 +264,8 @@ class _Checker:
             )
             return report
         manifest = load_project_manifest(scope.root, state_dir=scope.state_dir)
-        if not manifest["entries"] and not manifest["hooks"]:
+        templates = self.template_entries(scope, report)
+        if not manifest["entries"] and not manifest["hooks"] and not templates:
             return report
         config = source = None
         if not self.args.offline:
@@ -242,6 +276,9 @@ class _Checker:
         documents: dict[str, RegistrationDocument | InstallError] = {}
         for entry in manifest["hooks"]:
             report.entries.append(self.hook(scope, entry, config, source, documents))
+        for entry in templates:
+            report.entries.append(self.template(scope, entry, config, source))
+        report.entries.sort(key=lambda item: _KIND_ORDER.index(item.kind))
         if source is not None:
             report.source = _source_description(source)
         return report
@@ -486,6 +523,77 @@ class _Checker:
             status.detail = "content changed"
         return status
 
+    # -- templates ------------------------------------------------------------
+
+    @staticmethod
+    def template_entries(scope: InstallScope, report: ScopeReport) -> list[dict]:
+        """The recorded templates; an unusable lock is a row of its own, not a failure."""
+
+        if scope.is_global or not has_template_lock(scope.root):
+            return []
+        try:
+            return list(load_template_lock(scope.root).values())
+        except InstallError as exc:
+            row = EntryStatus("template", "-", TEMPLATE_LOCK_NAME, UNREADABLE, str(exc))
+            report.entries.append(row)
+            return []
+
+    def template(self, scope: InstallScope, entry: dict, config, source) -> EntryStatus:
+        status = EntryStatus(
+            "template",
+            entry["name"],
+            entry["installTo"],
+            INTACT,
+            installed_version=entry["version"],
+            conflicts=list(entry["conflicts"]),
+        )
+        try:
+            status.modified, status.missing = local_changes(scope.root, entry)
+        except InstallError as exc:
+            status.state, status.detail = DRIFTED, str(exc)
+            return status
+        tracked = tracked_kinds(entry)
+        if tracked and len(status.missing) == len(tracked):
+            status.state, status.detail = MISSING, "every file of the template is gone"
+            return status
+        if entry["conflicts"]:
+            status.state = CONFLICT
+            status.detail = ", ".join(entry["conflicts"])
+            return status
+        customized = bool(status.modified or status.missing)
+        status.state = CUSTOMIZED if customized else INTACT
+        status.detail = _drift_detail(status.modified, status.missing)
+        if source is None:
+            return status
+        template = self.sources.catalog(
+            config, "templates", lambda src: {t.name: t for t in load_template_catalog(src)}
+        ).get(entry["name"])
+        if template is None:
+            status.state = NOT_IN_CATALOG
+            status.detail = "the source no longer publishes this template"
+            return status
+        status.available_version = template.version
+        old, new = parse_version(entry["version"]), parse_version(template.version)
+        if new > old:
+            status.state, status.detail = OUTDATED, f"{entry['version']} -> {template.version}"
+            return status
+        status.state = CUSTOMIZED if customized else UP_TO_DATE
+        if new < old:
+            note = f"the source has the older {template.version}"
+            status.detail = "; ".join(item for item in (status.detail, note) if item)
+        elif not self._same_template(entry, template, config, source):
+            status.state, status.detail = OUTDATED, "content changed"
+        return status
+
+    def _same_template(self, entry: dict, template, config, source) -> bool:
+        origin = lock_source(source.descriptor)
+        if origin["type"] != "local" and entry["source"] == origin:
+            return True  # the very commit it was taken from; saves one request per file
+        key = (SourceCache.key(config), template.name)
+        if key not in self.templates:
+            self.templates[key] = upstream_hashes(template, source)
+        return all(self.templates[key][kind] == entry[kind] for kind in KINDS)
+
     @staticmethod
     def _document(
         scope: InstallScope,
@@ -523,10 +631,10 @@ def _print_text(reports: list[ScopeReport], *, fleet: bool) -> None:
             rows.append([*prefix, "scope", "-", "-", report.status, report.detail])
             continue
         for item in report.entries:
-            identifier = item.id if item.kind == "skill" else f"{item.id} ({item.agent})"
+            identifier = f"{item.id} ({item.agent})" if item.kind == "hook" else item.id
             rows.append([*prefix, item.kind, identifier, item.path, item.state, item.detail])
     if not rows:
-        print("(no managed skills or hooks)")
+        print("(no managed skills, hooks, or templates)")
         return
     header = ["kind", "id", "path", "state", "detail"]
     print("\t".join((["scope"] if fleet else []) + header))

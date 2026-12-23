@@ -11,7 +11,7 @@
 | `skill`    | `ai-tools.yaml` に登録されたスキル                              | source repo 相対の `SKILL.md` のパス | `SKILL.md` の本文                                    | `skills install <canonicalId>`                |
 | `hook`     | フックカタログのうち配布するもの（`distributable: false` 以外） | フック ID                            | ID・説明・対応エージェント・必要なツール             | `hooks install --agent <agent> <canonicalId>` |
 | `tool`     | `repo-tools.yaml` の全ツール                                    | 登録名                               | 登録名・説明・登録パス直下の `README.md`（あれば）   | `tools install <canonicalId>`                 |
-| `template` | `repo-templates.yaml` が指すフォルダの全テンプレート            | テンプレート名                       | 名前・説明・テンプレート直下の `README.md`（あれば） | `path` のフォルダの `README.md` の手順        |
+| `template` | `repo-templates.yaml` が指すフォルダの全テンプレート            | テンプレート名                       | 名前・説明・テンプレート直下の `README.md`（あれば） | `templates install <canonicalId>`             |
 
 - 検索は local source と GitHub source の両方で動きます。ただし `tools install` は local source だけなので、GitHub source で見つけたツールを入れるには clone が要ります。
 - GitHub source の `index build` は、項目ごとに API を 1 回以上呼びます（175 件で約 1 分半）。未認証の上限（60 回/時）では足りないので、環境変数 `GITHUB_TOKEN` を設定してください。`index search` は GitHub に接続しません。

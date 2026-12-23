@@ -297,3 +297,88 @@ def embedder(unit_vector):
         return [unit_vector(1.0) for _ in texts]
 
     return _embedder
+
+
+TEMPLATE_AGENTS = "# {name}\n\nrules {version}\n\n## 導入先固有の運用\n\nwrite here\n"
+
+
+class TemplateProject:
+    """A source with two templates (``threads`` includes ``plans``) and a project."""
+
+    def __init__(self, tmp_path: Path, capsys) -> None:
+        self.tmp_path = tmp_path
+        self.source = tmp_path / "source"
+        self.root = (tmp_path / "project").resolve()
+        self.root.mkdir()
+        self.config = write_local_config(
+            tmp_path / "templates-cfg.yaml", self.source, tmp_path / "index.json"
+        )
+        self._capsys = capsys
+        self.write_source("registry/repo-templates.yaml", "version: 1\nroot: core\n")
+        self.release("plans", "1.0.0")
+        self.write_source("core/plans/guides/a.md", "one\ntwo\nthree\n")
+        self.write_source("core/plans/guides/b.md", "b\n")
+        self.write_source("core/plans/status.md", "sample\n")
+        self.release("threads", "1.0.0")
+        self.write_source("core/threads/guide.md", "threads\n")
+
+    def write_source(self, path: str, text: str) -> None:
+        self._write(self.source / path, text)
+
+    def write(self, path: str, text: str) -> None:
+        self._write(self.root / path, text)
+
+    @staticmethod
+    def _write(path: Path, text: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode("utf-8"))
+
+    def read(self, path: str) -> str:
+        return (self.root / path).read_bytes().decode("utf-8")
+
+    def release(self, name: str, version: str, notes: str = "- change") -> None:
+        """Set the version, the CHANGELOG, and the version line of AGENTS.md."""
+
+        includes = '[[includes]]\ntemplate = "plans"\nto = "planning"\n'
+        self.write_source(
+            f"core/{name}/template.toml",
+            f'schema = 1\nversion = "{version}"\ndescription = "{name}"\n'
+            f'install_to = "{name}"\nsectioned = ["AGENTS.md"]\n'
+            f'after_install = "link {name}"\n'
+            + ('seed = ["status.md", "new-status.md"]\n' if name == "plans" else includes),
+        )
+        self.write_source(
+            f"core/{name}/AGENTS.md", TEMPLATE_AGENTS.format(name=name, version=version)
+        )
+        path = self.source / f"core/{name}/CHANGELOG.md"
+        old = path.read_text(encoding="utf-8").removeprefix("# Log\n") if path.exists() else ""
+        self.write_source(
+            f"core/{name}/CHANGELOG.md", f"# Log\n\n## {version} - 2026-01-01\n\n{notes}\n{old}"
+        )
+
+    def run(self, *argv: str, cwd: Path | None = None) -> tuple[int, str, str]:
+        from skill_tools.cli import main
+
+        needs_config = argv[1:2] not in {("installed",), ("remove",)}
+        extra = ["--config", str(self.config)] if needs_config and argv[0] != "projects" else []
+        code = main([*argv, *extra], cwd=cwd or self.root)
+        captured = self._capsys.readouterr()
+        return code, captured.out, captured.err
+
+    def templates(self, *argv: str) -> tuple[int, str, str]:
+        return self.run("templates", *argv)
+
+    def lock(self) -> dict:
+        from skill_tools.templates.lock import load_template_lock
+
+        return load_template_lock(self.root)
+
+    def states(self, *argv: str, cwd: Path | None = None) -> dict[str, dict]:
+        _, out, _ = self.run("status", "--json", *argv, cwd=cwd)
+        rows = json.loads(out)["scopes"][0]["templates"]
+        return {row["installTo"]: row for row in rows}
+
+
+@pytest.fixture
+def template_project(tmp_path: Path, capsys) -> TemplateProject:
+    return TemplateProject(tmp_path, capsys)

@@ -1,6 +1,6 @@
 ---
 name: skill-tools-cli
-description: ai-tools.yamlに登録済みのAgent Skillを一覧・他プロジェクトへ配置し、スキル・フック・CLIツール・テンプレートを横断検索し、目的別workflowを確認し、repo-hooks.yamlのエージェントフックを配置・登録する`skill-tools` CLIの使い方を説明する。手元のプロジェクトへスキルやフックを導入したい、配布対象やworkflowを確認したい、自然文や本文語彙でスキル・フック・ツールを検索したい、source（local clone / GitHub）やindexの解決結果を確認したい、入れたスキルやフックが黙って動かない・端末に足りない設定を`skill-tools doctor`で調べたい、スキル・ツール・workflow・フックの使い方フィードバックを`skill-tools feedback add`で残したい場合に使う。スキルの新規作成・SKILL.mdの編集自体は対象外。
+description: ai-tools.yamlに登録済みのAgent Skillを一覧・他プロジェクトへ配置し、スキル・フック・CLIツール・テンプレートを横断検索し、目的別workflowを確認し、repo-hooks.yamlのエージェントフックを配置・登録し、テンプレートを導入・更新する`skill-tools` CLIの使い方を説明する。手元のプロジェクトへスキル・フック・テンプレートを導入したい、テンプレートの更新で出た衝突を片付けたい、配布対象やworkflowを確認したい、自然文や本文語彙でスキル・フック・ツールを検索したい、source（local clone / GitHub）やindexの解決結果を確認したい、入れたスキルやフックが黙って動かない・端末に足りない設定を`skill-tools doctor`で調べたい、スキル・ツール・workflow・フックの使い方フィードバックを`skill-tools feedback add`で残したい場合に使う。スキルの新規作成・SKILL.mdの編集自体は対象外。
 # 前提条件: `skill-tools`コマンドがPATH上にインストール済み（`uv tool install --editable tools/skill-tools`）であり、
 # index search / index build を使う場合は OPENROUTER_API_KEY が設定済みであること。このスキルはインストール・セットアップは一切行わない
 # このスキルの設計意図・前提条件の背景は同階層のREADME.md参照（人間のメンテナ向け）
@@ -14,14 +14,14 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・使い方FBの判断基準
-  version: 1.6.0
+  version: 1.7.0
 ---
 
 # skill-tools の使い方
 
-`skill-tools`は`ai-tools.yaml`に登録された plugin / workspace root 配下の`SKILL.md`バンドルを、一覧（`skills list`）・他プロジェクトへの配置（`skills install`）で扱うCLI。スキル・配布するフック・CLIツール・テンプレートは、語彙と意味検索を組み合わせた横断検索（`index search` / `index build`）で探せる。加えて、同じsourceの`repo-tools.yaml`に登録された`tools/`配下のCLIツールを`tools list`/`tools install`で列挙・インストールし、`repo-workflows.yaml`の目的別workflowを表示し、`repo-hooks.yaml`が指すフックカタログのエージェントフックを`hooks`サブコマンドで配置・登録できる。スキル本文の作成・編集や、各SSOTへの登録自体は扱わない。
+`skill-tools`は`ai-tools.yaml`に登録された plugin / workspace root 配下の`SKILL.md`バンドルを、一覧（`skills list`）・他プロジェクトへの配置（`skills install`）で扱うCLI。スキル・配布するフック・CLIツール・テンプレートは、語彙と意味検索を組み合わせた横断検索（`index search` / `index build`）で探せる。加えて、同じsourceの`repo-tools.yaml`に登録された`tools/`配下のCLIツールを`tools list`/`tools install`で列挙・インストールし、`repo-workflows.yaml`の目的別workflowを表示し、`repo-hooks.yaml`が指すフックカタログのエージェントフックを`hooks`サブコマンドで配置・登録でき、`repo-templates.yaml`が指すテンプレートを`templates`サブコマンドで導入・更新できる。スキル本文の作成・編集や、各SSOTへの登録自体は扱わない。
 
-このスキルは skill-tools 0.24.0 以降（`templates list`と`--kind template`が加わった版）が前提。0.18.0 でコマンドが`skills install`のような「グループ + 動詞」になり、旧名（`install-skills`・`--fb`等）は未知のコマンドとしてエラーになる。各コマンドのフラグ・出力・例の正本は`skill-tools <group> <command> --help`（まとめたものは`tools/skill-tools/docs/cli-reference.md`）で、このスキルはその上での判断基準だけを書く。
+このスキルは skill-tools 0.25.0 以降（`templates install`・`update`が加わった版）が前提。0.18.0 でコマンドが`skills install`のような「グループ + 動詞」になり、旧名（`install-skills`・`--fb`等）は未知のコマンドとしてエラーになる。各コマンドのフラグ・出力・例の正本は`skill-tools <group> <command> --help`（まとめたものは`tools/skill-tools/docs/cli-reference.md`）で、このスキルはその上での判断基準だけを書く。
 
 ## 前提条件
 
@@ -267,6 +267,31 @@ skill-tools hooks installed --global
 - プロジェクトと`--global`の両方に同じフックを入れると二重に発火する（skill-toolsは検出しない）。どちらか一方にする
 - ホーム（またはその親）をプロジェクトのルートにした`hooks install` / `hooks update`は終了コード`2`で止まり、`--global`を案内する
 
+## `templates` — リポジトリにコピーして使うフォルダの導入と更新
+
+```powershell
+skill-tools templates list
+skill-tools templates install plans --dry-run
+skill-tools templates install plans
+skill-tools templates update --dry-run
+skill-tools templates diff plans plans/guides
+```
+
+テンプレート（プラン運用、設計判断の記録など）は、実体をプロジェクトにコミットして使う。導入先で書き足して育てるものなので、更新はファイルごとに手元の変更を見分ける。判定の表と記録の形は`tools/skill-tools/docs/templates.md`。
+
+- **導入したら、ファイルと`skill-tools.templates.lock`を一緒にコミットし、`next:`の案内を実行する。** ルートの`AGENTS.md`への1行は自動では書かれない。`.skill-tools/`はgitignoreする
+- 手でコピー済みのフォルダにも、同じ`templates install`（場所が違えば`--to`）を使う。違うファイルだけが衝突になる
+- 自分のプランや記録、`AGENTS.md`の「導入先固有の運用」以降は更新で変わらない。導入先の決まりはその節に書けば衝突しない
+- **終了コード`4`で`conflict:`が出たら、失敗ではなく、残りは取り込み済み。** 差分（`-`が手元、`+`が上流）を読んで、ファイルごとに`templates update <name>`へ次を付ける
+  - 手元の変更が整形だけ・不要 → `--theirs PATH`（手元の変更は消える）
+  - 両方要る → 手で統合してから`--ours PATH`
+  - 今後も自分で持つ・消したままにする → `--local PATH`
+- `--theirs-all`は、全部の衝突の差分をユーザーか自分が確かめてから使う。意図した変更か分からないものは、捨てる前にユーザーに確認する
+- `held`はメジャー更新の見送り。表示された「導入先の作業」を読み、作業ごとユーザーに確認してから`--major`を付ける
+- `keep-seed`・`seed-changed`は導入先のファイルなので書き換わらない。要る変更だけ`templates diff <name> PATH`を見て手で取り込む
+- 状態は`skill-tools status`。`customized`は手元の変更があるだけで、対応は要らない
+- テンプレート自体を直すのはこのスキルの対象外。source側の`templates/core/VERSIONING.md`に従う
+
 ## `doctor` — 端末に足りない設定を調べる
 
 ```powershell
@@ -294,7 +319,7 @@ skill-tools index search --query "応答が終わったら通知したい" --kin
 ```
 
 - **既定ではスキル・配布するフック・`repo-tools.yaml`のツール・テンプレートをまとめて順位付けする。** 何で解決できるか分からないときは`--kind`を付けない。読み込むスキルを探すなど、欲しい種類が決まっているときは`--kind skill|hook|tool|template`（繰り返し可）で絞る。全種類の検索で目当てが埋もれたときも、種類を絞ると上がることがある
-- 結果の`kind`で次のコマンドを選び、`canonicalId`をそのまま渡す: `skill`→`skills install`、`hook`→`hooks install --agent <agent>`（対応エージェントは`--json`の`agents`）、`tool`→`tools install`。`template`（プランや設計判断の記録など、リポジトリにコピーして使うフォルダ）には導入コマンドがまだ無いので、`path`のフォルダの`README.md`の手順で導入する。一覧は`templates list`。**GitHub sourceではツールを検索できても`tools install`はできない**ので、cloneしてlocal sourceにする必要があるとユーザーに伝える
+- 結果の`kind`で次のコマンドを選び、`canonicalId`をそのまま渡す: `skill`→`skills install`、`hook`→`hooks install --agent <agent>`（対応エージェントは`--json`の`agents`）、`tool`→`tools install`。`template`（プランや設計判断の記録など、リポジトリにコピーして使うフォルダ）→`templates install`（上の「`templates`」）。**GitHub sourceではツールを検索できても`tools install`はできない**ので、cloneしてlocal sourceにする必要があるとユーザーに伝える
 - `--kind`が未知の引数、または`template`が選べない値としてエラー（終了コード`2`）になるのはCLIが古いため（順に0.23.0・0.24.0より前）。`index build`では直らないので、skill-toolsの更新を案内する
 - `index build`が`warning: hooks（tools・templates） are left out of the index ...`を出したら、その種類は検索に出ない。多くはサブモジュールの未初期化。スキルの検索はそのまま使える
 
@@ -317,6 +342,7 @@ skill-tools index search --query "応答が終わったら通知したい" --kin
 | `2`    | catalog / configuration / index                                                  | `config show`で採用設定とindexの状態を確認。index未作成なら`index build`                        |
 | `3`    | source（clone パス不正、GitHub取得失敗等）                                       | source設定・ネットワーク・refを確認                                                             |
 | `4`    | install（skill・フックの配置失敗、`tools install`のコマンド失敗・GitHub source） | 配置先の権限・既存ディレクトリ（rollback済み）、または`install`コマンドの出力・source種別を確認 |
+| `4`    | `templates install` / `update`の衝突                                             | 残りは取り込み済み。上の「`templates`」の手順で片付ける                                         |
 | `5`    | `status --exit-code`・`doctor --exit-code`が要対応を見つけた                     | 失敗ではなく判定結果。一覧の項目を直す                                                          |
 | `1`    | その他（APIキー未設定など）                                                      | メッセージに従う。`index search`系ならAPIキーを確認                                             |
 

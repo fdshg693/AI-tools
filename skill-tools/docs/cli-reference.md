@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.24.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.25.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -8,13 +8,13 @@
 usage: skill-tools [-h] <command> ...
 
 List, install, update, and remove the Agent Skills registered in ai-tools.yaml and the agent hooks
-published by repo-hooks.yaml, list and install the tools in repo-tools.yaml, list the templates in
-repo-templates.yaml, browse repo-workflows.yaml, and search all of them but the workflows.
-Commands are `skill-tools <group> <verb>`: a group is a plural noun for things you can count
-(skills, hooks, tools, templates, workflows, projects) or a singular one (config, store, index,
-feedback), and the same verb means the same thing in every group (list: the catalog; installed:
-what is managed here; install / update / sync / remove). Only commands that span groups stand
-alone: status, doctor, lock, self-update.
+published by repo-hooks.yaml, list and install the tools in repo-tools.yaml, install and update
+the templates in repo-templates.yaml, browse repo-workflows.yaml, and search all of them but the
+workflows. Commands are `skill-tools <group> <verb>`: a group is a plural noun for things you can
+count (skills, hooks, tools, templates, workflows, projects) or a singular one (config, store,
+index, feedback), and the same verb means the same thing in every group (list: the catalog;
+installed: what is managed here; install / update / sync / remove). Only commands that span groups
+stand alone: status, doctor, lock, self-update.
 
 positional arguments:
   <command>
@@ -22,18 +22,18 @@ positional arguments:
       skills            list, install, update, sync, and remove the skills registered in
                         ai-tools.yaml
       hooks             list, install, update, sync, and remove the agent hooks in repo-hooks.yaml
+      templates         list, install, update, and remove the templates in repo-templates.yaml
       lock              write skill-tools.lock (the skills and hooks this project manages, with
                         versions and hashes) from the managed manifest
       store             inspect and maintain the shared skill store used by --mode link
     browse the source:
       tools             list and install the tools registered in repo-tools.yaml
-      templates         list the templates in repo-templates.yaml
       workflows         browse purpose-oriented skill workflows
       index             build and search the CLI-only index of skills, hooks, tools, and templates
                         (lexical + embeddings)
     state & setup:
-      status            show whether managed skills and hooks are up to date, drifted, or gone
-                        (changes nothing)
+      status            show whether managed skills, hooks, and templates are up to date, changed,
+                        or gone (changes nothing)
       doctor            show the settings this device still needs for the skills, hooks, and tools
                         to work (changes nothing)
       projects          show and maintain the ledger of projects skill-tools manages
@@ -944,11 +944,18 @@ usage: skill-tools templates [-h] <templates command> ...
 
 Folders to copy into a repository and keep there (plans, decision records, ...), from the folder
 that the source's repo-templates.yaml points to. Each template has its own version, declared in
-its template.toml. Nothing is written.
+its template.toml. What a project holds is recorded in skill-tools.templates.lock, which is
+committed with the files. An update takes over everything that does not conflict with your
+changes.
 
 positional arguments:
   <templates command>
     list               list templates as name, version, default destination, and summary
+    install            copy a template into the project and record it
+    installed          list the templates recorded in the project
+    update             take over the source's current version of installed templates
+    diff               show how the project's files differ from the source's current version
+    remove             delete a template's unchanged files and its record
 
 options:
   -h, --help           show this help message and exit
@@ -963,7 +970,7 @@ usage: skill-tools templates list [-h] [--config CONFIG] [--source {local,github
 
 Print `name<TAB>version<TAB>default destination<TAB>summary`; the resolved source goes to stderr.
 The destination is relative to the adopting repository's root (`.` is the root itself). --json
-adds the template's location, the templates installed with it, and what to do after copying. A
+adds the template's location, the templates installed with it, and what to do after installing. A
 GitHub source is read with one API request per template; set GITHUB_TOKEN when the rate limit is
 hit.
 
@@ -986,6 +993,217 @@ options:
 examples:
   skill-tools templates list
   skill-tools templates list --json
+```
+
+### skill-tools templates install
+
+```text
+usage: skill-tools templates install [-h] [--config CONFIG] [--source {local,github}]
+                                     [--repo REPO] [--github-owner GITHUB_OWNER]
+                                     [--github-repo GITHUB_REPOSITORY] [--github-ref GITHUB_REF]
+                                     [--index-path INDEX_PATH] [--project-dir PROJECT_DIR]
+                                     [--to DIR] [--theirs PATH] [--theirs-all] [--ours PATH]
+                                     [--local PATH] [--dry-run]
+                                     name
+
+Copy a template (and those it includes) into the project, record it in skill-tools.templates.lock,
+and print what to do next. Commit the lock with the files.
+
+It also takes over a template copied by hand: identical files are recorded, missing ones are
+added, and different ones are conflicts. Files meant to be rewritten (seeds) are kept when they
+exist. After moving an installed template's folder, install it with --to at the new place to move
+its record.
+
+A file changed both here and in the source is a conflict: it is left as it is, everything else is
+taken over, the differences are printed, and the exit code is 4. Settle it with the options below.
+
+positional arguments:
+  name                  template name (see `templates list`)
+
+options:
+  -h, --help            show this help message and exit
+  --config CONFIG       path to skill-tools.yaml
+  --source {local,github}
+                        override the configured skill catalog source
+  --repo REPO           local repository clone (with --source local)
+  --github-owner GITHUB_OWNER
+                        GitHub owner override
+  --github-repo GITHUB_REPOSITORY
+                        GitHub repository override
+  --github-ref GITHUB_REF
+                        GitHub ref override
+  --index-path INDEX_PATH
+                        override the CLI index path
+  --project-dir PROJECT_DIR
+                        project root to install into and manage (default: the current directory);
+                        an existing directory, relative to the current directory; its
+                        skill-tools.yaml is used instead of the current directory's
+  --to DIR              destination relative to the project root (default: the template's own)
+  --dry-run             show the changes without writing
+
+settling files:
+  PATH is relative to the project root; the options are repeatable
+
+  --theirs PATH         discard your changes to this file and take the source's (the diff is
+                        shown)
+  --theirs-all          like --theirs for every file in conflict
+  --ours PATH           keep your file this time; it conflicts again when the source's next
+                        changes. Also marks a file you have merged by hand
+  --local PATH          from now on the file is yours (also one you deleted): updates only mention
+                        changes. --theirs or --ours undoes it
+
+examples:
+  skill-tools templates install plans --dry-run
+  skill-tools templates install plans --to docs/plans
+  skill-tools templates install plans --theirs-all
+```
+
+### skill-tools templates installed
+
+```text
+usage: skill-tools templates installed [-h] [--project-dir PROJECT_DIR] [--json]
+
+Print `name<TAB>version<TAB>destination<TAB>notes` from skill-tools.templates.lock, without
+reading the source; notes are unsettled conflicts and the template it was installed with.
+`skill-tools status` compares them with the source.
+
+options:
+  -h, --help            show this help message and exit
+  --project-dir PROJECT_DIR
+                        project root to install into and manage (default: the current directory);
+                        an existing directory, relative to the current directory; its
+                        skill-tools.yaml is used instead of the current directory's
+  --json                write the records as JSON
+
+examples:
+  skill-tools templates installed --json
+```
+
+### skill-tools templates update
+
+```text
+usage: skill-tools templates update [-h] [--config CONFIG] [--source {local,github}] [--repo REPO]
+                                    [--github-owner GITHUB_OWNER]
+                                    [--github-repo GITHUB_REPOSITORY] [--github-ref GITHUB_REF]
+                                    [--index-path INDEX_PATH] [--project-dir PROJECT_DIR]
+                                    [--to DIR] [--major] [--theirs PATH] [--theirs-all]
+                                    [--ours PATH] [--local PATH] [--dry-run]
+                                    [name]
+
+Update one template, or all of them, together with those they include, and print the CHANGELOG
+entries in between. Files you changed stay when the source did not change them; files the template
+does not know are never touched. A major version is held back, and only its migration steps are
+shown, unless --major is given.
+
+A file changed both here and in the source is a conflict: it is left as it is, everything else is
+taken over, the differences are printed, and the exit code is 4. Settle it with the options below.
+
+positional arguments:
+  name                  template name (default: every template)
+
+options:
+  -h, --help            show this help message and exit
+  --config CONFIG       path to skill-tools.yaml
+  --source {local,github}
+                        override the configured skill catalog source
+  --repo REPO           local repository clone (with --source local)
+  --github-owner GITHUB_OWNER
+                        GitHub owner override
+  --github-repo GITHUB_REPOSITORY
+                        GitHub repository override
+  --github-ref GITHUB_REF
+                        GitHub ref override
+  --index-path INDEX_PATH
+                        override the CLI index path
+  --project-dir PROJECT_DIR
+                        project root to install into and manage (default: the current directory);
+                        an existing directory, relative to the current directory; its
+                        skill-tools.yaml is used instead of the current directory's
+  --to DIR              which one, when installed at several places
+  --major               apply major versions too
+  --dry-run             show the changes without writing
+
+settling files:
+  PATH is relative to the project root; the options are repeatable
+
+  --theirs PATH         discard your changes to this file and take the source's (the diff is
+                        shown)
+  --theirs-all          like --theirs for every file in conflict
+  --ours PATH           keep your file this time; it conflicts again when the source's next
+                        changes. Also marks a file you have merged by hand
+  --local PATH          from now on the file is yours (also one you deleted): updates only mention
+                        changes. --theirs or --ours undoes it
+
+examples:
+  skill-tools templates update --dry-run
+  skill-tools templates update plans --major
+  skill-tools templates update plans --theirs plans/guides/progress.md
+```
+
+### skill-tools templates diff
+
+```text
+usage: skill-tools templates diff [-h] [--config CONFIG] [--source {local,github}] [--repo REPO]
+                                  [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
+                                  [--github-ref GITHUB_REF] [--index-path INDEX_PATH]
+                                  [--project-dir PROJECT_DIR] [--to DIR]
+                                  name [PATH ...]
+
+Unified diff from your files to the source's (changes nothing). Files that are yours (seeds and
+--local) are compared only when a PATH names them.
+
+positional arguments:
+  name                  template name
+  PATH                  only this file or folder, from the project root
+
+options:
+  -h, --help            show this help message and exit
+  --config CONFIG       path to skill-tools.yaml
+  --source {local,github}
+                        override the configured skill catalog source
+  --repo REPO           local repository clone (with --source local)
+  --github-owner GITHUB_OWNER
+                        GitHub owner override
+  --github-repo GITHUB_REPOSITORY
+                        GitHub repository override
+  --github-ref GITHUB_REF
+                        GitHub ref override
+  --index-path INDEX_PATH
+                        override the CLI index path
+  --project-dir PROJECT_DIR
+                        project root to install into and manage (default: the current directory);
+                        an existing directory, relative to the current directory; its
+                        skill-tools.yaml is used instead of the current directory's
+  --to DIR              which one, when installed at several places
+
+examples:
+  skill-tools templates diff plans
+  skill-tools templates diff plans plans/guides plans/AGENTS.md
+```
+
+### skill-tools templates remove
+
+```text
+usage: skill-tools templates remove [-h] [--project-dir PROJECT_DIR] [--to DIR] [--dry-run] name
+
+Delete the files that are still as the template delivered them, and drop the record, together with
+the templates it includes. AGENTS.md, seeds, files you changed, and everything you wrote stay
+(`release` lines). The source is not read.
+
+positional arguments:
+  name                  template name
+
+options:
+  -h, --help            show this help message and exit
+  --project-dir PROJECT_DIR
+                        project root to install into and manage (default: the current directory);
+                        an existing directory, relative to the current directory; its
+                        skill-tools.yaml is used instead of the current directory's
+  --to DIR              which one, when installed at several places
+  --dry-run             show the changes without writing
+
+examples:
+  skill-tools templates remove plans --dry-run
 ```
 
 ## skill-tools workflows
@@ -1128,11 +1346,11 @@ usage: skill-tools index search [-h] [--config CONFIG] [--source {local,github}]
 
 Rank the skills, distributable hooks, registered tools, and templates in the saved index together;
 --kind narrows the search. The `canonicalId` of a result is what `skills install`, `hooks
-install`, or `tools install` accepts for its kind (`tools install` needs a local source); a
-template's is its name in `templates list`. A GitHub source is not fetched again. A missing index,
-a missing API key, or an index of another source exits non-zero; a fingerprint mismatch or an old
-index only warns. With a local source, results no longer in the source's catalog are warned about
-(`inSourceCatalog: false` in --json); run `index build` to refresh.
+install`, `tools install`, or `templates install` accepts for its kind (`tools install` needs a
+local source). A GitHub source is not fetched again. A missing index, a missing API key, or an
+index of another source exits non-zero; a fingerprint mismatch or an old index only warns. With a
+local source, results no longer in the source's catalog are warned about (`inSourceCatalog: false`
+in --json); run `index build` to refresh.
 
 options:
   -h, --help            show this help message and exit
@@ -1170,13 +1388,18 @@ usage: skill-tools status [-h] [--config CONFIG] [--source {local,github}] [--re
                           [--project-dir PROJECT_DIR | --global | --all-projects] [--json]
                           [--offline] [--exit-code]
 
-List every managed skill and hook with its state, using the checks of `skills update` / `hooks
-update` without applying them. Changes nothing: no journal recovery, no lock, no ledger update.
+List every managed skill, hook, and template with its state, using the checks of `skills update` /
+`hooks update` without applying them. Changes nothing: no journal recovery, no lock, no ledger
+update.
 
 States: up-to-date; outdated (`1.0.0 -> 1.1.0`, or `content changed`); drifted (files differ from
 the manifest, a link points elsewhere, or a hook registration was edited); missing;
 not-in-catalog; source-mismatch (`skills update` skips it); intact (with --offline, which only
 checks files against the manifest). A scope with an interrupted transaction shows `interrupted`.
+
+Templates (from skill-tools.templates.lock; the source they came from does not matter) also have:
+conflict (files changed on both sides are unsettled) and customized (current, with files changed
+here; does not need attention).
 
 Output is TSV (kind, id, path, state, detail) with a `summary:` on stderr; --all-projects adds a
 scope column and refuses --config / --source / --repo / --github-* (each project reads its own
@@ -1273,13 +1496,13 @@ examples:
 ```text
 usage: skill-tools projects [-h] <projects command> ...
 
-The ledger (projects.json) records every scope where skill-tools manages skills or hooks;
---all-projects commands walk it. These commands change only the ledger, never the projects. What
-is recorded and how to turn it off: docs/projects.md.
+The ledger (projects.json) records every scope where skill-tools manages skills, hooks, or
+templates; --all-projects commands walk it. These commands change only the ledger, never the
+projects. What is recorded and how to turn it off: docs/projects.md.
 
 positional arguments:
   <projects command>
-    list              list recorded scopes with their skill/hook counts and status
+    list              list recorded scopes with their skill/hook/template counts and status
     scan              register projects found under DIR (or linked from the store) in the ledger
     prune             drop scopes whose directory or manifest is gone (ledger only)
     forget            drop one scope from the ledger (ledger only)

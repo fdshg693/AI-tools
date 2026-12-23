@@ -16,6 +16,7 @@
 - `remove` は、そのスコープの manifest からスキル（canonical ID）が無くなったときだけ記録します。複数の target に入れたスキルの一部の target だけを外したときは記録しません（追加の target への install が `reinstall` なのと対になります）。配置先が無く manifest から外しただけのとき（`forget ... (directory missing)`）も、同じ規則で `remove` です。
 - `skills adopt`（配置先に手で置いた・旧版で入れた、カタログと同一のスキルを manifest に記録する）は `adopt` で、新しく入れた操作ではないので `install` の回数には数えません。
 - `store update` はストアの操作として 1 件（スコープ `store`）だけ記録し、リンクしている各プロジェクトの `update` にはしません。
+- テンプレートの操作（`templates install|installed|update|remove`）は、台帳に載せて最終確認時刻を更新するだけで、イベントはまだ記録しません。
 - `skills installed` / `hooks installed` も、成功すれば台帳の最終確認時刻を更新します（イベントは記録しません）。最終確認時刻は「成功した操作の時刻」で、途中で失敗したコマンドでは進みません。
 - 記録しないもの: `--dry-run`、失敗したコマンド、ホームやその祖先での操作（0.6.0 より前の skill-tools がホームに残した manifest を `skills installed` / `skills remove` で片付けるとき。台帳にも載せずイベントも記録しません）、スキルが実際に呼ばれたか（呼び出しのトラッキングはしません）。
 - 古い skill-tools がホームを台帳に載せていたときは、その行を `projects report`・`status --all-projects`・`skills installed --unmanaged --all-projects`・変更系の `--all-projects` のどれもが `home` として飛ばします（`projects report` は数えません）。自動では台帳から消さないので、`projects forget <ホーム>` で外します。
@@ -34,12 +35,12 @@
 
 `projects` サブコマンドは source・index・network を使いません（`scan` が `store.path` のために設定を読むだけです）。
 
-- `projects list [--json]` は台帳のスコープごとに `scope<TAB>root<TAB>last_seen<TAB>skills<TAB>hooks<TAB>status` を出します。`root` は `--global` なら `~`、`last_seen` はローカル時刻の ISO 8601 です。`skills` / `hooks` は各 manifest をその場で数えた値で、`status` が `ok` 以外のときは `-` です。
-  - `status`: `ok`、`missing`（ディレクトリが無い）、`no-manifest`（`.skill-tools/manifest.json` が無い）、`unreadable`（manifest が読めない・不正。理由を stderr に出す）。
-  - `--json` は `{scope, root, firstSeenAt, lastSeenAt, status, skills, hooks}` の配列です（`root` は `--global` では省略、時刻は UNIX 時刻の秒、`skills` / `hooks` は `ok` 以外で `null`、`unreadable` には `detail`）。
+- `projects list [--json]` は台帳のスコープごとに `scope<TAB>root<TAB>last_seen<TAB>skills<TAB>hooks<TAB>templates<TAB>status` を出します。`root` は `--global` なら `~`、`last_seen` はローカル時刻の ISO 8601 です。`skills` / `hooks` は各 manifest を、`templates` は `skill-tools.templates.lock` をその場で数えた値で、`status` が `ok` 以外のときは `-` です。その lock だけが読めないときは `templates` だけが `-` になり、理由を stderr に出します。
+  - `status`: `ok`、`missing`（ディレクトリが無い）、`no-manifest`（`.skill-tools/manifest.json` も `skill-tools.templates.lock` も無い）、`unreadable`（manifest が読めない・不正。理由を stderr に出す）。
+  - `--json` は `{scope, root, firstSeenAt, lastSeenAt, status, skills, hooks, templates}` の配列です（`root` は `--global` では省略、時刻は UNIX 時刻の秒、`skills` / `hooks` / `templates` は `ok` 以外で `null`、読めないものがあるときは `detail`）。
   - manifest は読むだけで、中断した journal の復旧（`recover_transaction`）はしません。他のプロジェクトのファイルを書き換えないためです。復旧はそのプロジェクトで次に管理操作をしたときに行われます。
 - `projects scan <dir>... [--depth N] [--from-store] [--dry-run] [--config <path>]` は、skill-tools の台帳が無かった頃から使っているプロジェクトを取り込みます。
-  - `<dir>` の下（`<dir>` 自身を 0 段目として `--depth` 段まで、既定 `3`）から `.skill-tools/manifest.json` を持つディレクトリを探し、台帳に登録します（登録済みなら最終確認時刻を更新）。既定の走査先は持たないので、ディレクトリを明示します。
+  - `<dir>` の下（`<dir>` 自身を 0 段目として `--depth` 段まで、既定 `3`）から `.skill-tools/manifest.json` か `skill-tools.templates.lock` を持つディレクトリを探し、台帳に登録します（登録済みなら最終確認時刻を更新）。既定の走査先は持たないので、ディレクトリを明示します。
   - 走査は Junction・シンボリックリンクを辿らず、`.git`・`node_modules`・`.venv` などの依存・キャッシュのディレクトリ（[configuration.md](configuration.md) のフォールバック走査と同じ除外）とストアの中を枝刈りします。見つかったプロジェクトの下も続けて探します（入れ子のプロジェクトも登録します）。
   - `--from-store` はストアの `referrers.json` に記録されたプロジェクト（`--mode link` で入れたプロジェクト）を登録します。`<dir>` と併用できます。どちらも無いと終了コード `2` です。
   - ホームやその祖先（0.6.0 から project のスコープとして扱わない）、ストアの中、ディレクトリや manifest が無いものは `skip<TAB><root><TAB>(<理由>)` と出して登録しません。`--global` のスコープは scan では登録しません（次に `--global` で管理操作をすれば記録されます）。

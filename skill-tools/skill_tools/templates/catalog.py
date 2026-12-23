@@ -54,6 +54,13 @@ def _require(condition: bool, message: str) -> None:
         raise CatalogError(message)
 
 
+def parse_version(value: str) -> tuple[int, int, int] | None:
+    """``X.Y.Z`` as numbers, or None for anything else."""
+
+    match = _VERSION.fullmatch(value)
+    return None if match is None else (int(match[1]), int(match[2]), int(match[3]))
+
+
 def _relative_path(value: object, label: str, *, allow_root: bool = False) -> PurePosixPath:
     _require(isinstance(value, str), f"{label} must be a relative path")
     if allow_root and value == ".":
@@ -98,7 +105,7 @@ def _check_declaration(data: Mapping[str, Any], label: str) -> None:
             f"{label}: {key} must be a non-empty string",
         )
     _require(
-        _VERSION.fullmatch(data["version"]) is not None,
+        parse_version(data["version"]) is not None,
         f"{label}: version must be X.Y.Z, not {data['version']!r}",
     )
     for key in _GLOB_KEYS:

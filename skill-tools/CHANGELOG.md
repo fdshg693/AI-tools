@@ -8,6 +8,20 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.25.0 - 2026-12-23
+
+### Added
+
+- **`skill-tools templates install|installed|update|diff|remove`**: テンプレートをプロジェクトに導入し、更新する。更新は、手元で変えていないファイルと、`AGENTS.md` の「導入先固有の運用」より前を新しい版にする。自分で書いたファイルと書き足しは残る。手元と上流の両方で変わったファイルだけを衝突として差分で示し、`--theirs` / `--ours` / `--local` で片付ける。メジャーの更新は `--major` を付けるまで見送る。詳しくは [docs/templates.md](docs/templates.md)。
+- 導入の記録は、プロジェクトのルートの `skill-tools.templates.lock` に置く。導入したファイルと一緒にコミットする。
+- 手でコピーしたテンプレートも、同じ場所に `templates install` を実行すれば管理に入る。
+- `status` がテンプレートの状態も出す（`--json` では `templates`）。手元だけの変更は `customized` で、`--exit-code` の対象にしない。
+
+### Changed
+
+- `projects list` に `templates` の列が `status` の前に入った（`--json` では `templates`）。`projects scan`・`status --all-projects` などは、`skill-tools.templates.lock` だけがあるプロジェクトも扱う。
+- `index search` で見つけたテンプレートの `canonicalId` を、`templates install` へそのまま渡せる。
+
 ## 0.24.0 - 2026-12-23
 
 ### Added

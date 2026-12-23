@@ -14,7 +14,7 @@ source の SSOT yaml（`ai-tools.yaml`・`repo-tools.yaml`・`repo-workflows.yam
 
 同じ source の `repo-hooks.yaml` が指すフックカタログ（agent-tooling が生成する `catalog.json`）から、Claude Code / Codex / Cursor / Antigravity / GitHub Copilot / Kilo 向けのエージェントフックを `hooks list` で一覧し、`hooks install` でプロジェクト（既定は CWD、`--project-dir` で変更）またはユーザー全体（`--global`）へファイル配置と登録ファイル（`.claude/settings.json` / `.codex/hooks.json` 等）へのエントリ追加まで行えます。`hooks installed` / `hooks update` / `hooks remove` はスキルと同じ manifest で管理します。
 
-同じ source の `repo-templates.yaml` が指すフォルダのテンプレート（リポジトリにコピーして使う、プランや設計判断の記録などの一式）は、`templates list` で名前・版・既定の導入先・説明を一覧できます。
+同じ source の `repo-templates.yaml` が指すフォルダのテンプレート（リポジトリにコピーして使う、プランや設計判断の記録などの一式）は、`templates list` で一覧し、`templates install` で導入し、`templates update` で手元の変更を残したまま更新できます（[docs/templates.md](docs/templates.md)）。
 
 ## Install / update
 
@@ -70,10 +70,10 @@ index:
 | `lock`        | （単独）                                                      | `skill-tools.lock` の書き出し                                             |
 | `store`       | `list` `update` `gc`                                          | `--mode link` の共有ストア                                                |
 | `tools`       | `list` `install`                                              | `repo-tools.yaml` のツール                                                |
-| `templates`   | `list`                                                        | `repo-templates.yaml` が指すテンプレート                                  |
+| `templates`   | `list` `install` `installed` `update` `diff` `remove`         | `repo-templates.yaml` が指すテンプレート                                  |
 | `workflows`   | `list` `show`                                                 | `repo-workflows.yaml` のワークフロー                                      |
 | `index`       | `build` `search`                                              | スキル・フック・ツール・テンプレートを横断する CLI 専用の検索インデックス |
-| `status`      | （単独）                                                      | 管理下のスキル・フックが最新か                                            |
+| `status`      | （単独）                                                      | 管理下のスキル・フック・テンプレートが最新か                              |
 | `doctor`      | （単独）                                                      | この端末に足りない設定                                                    |
 | `projects`    | `list` `scan` `prune` `forget` `report`                       | 管理しているプロジェクトの台帳とインストール数の集計                      |
 | `config`      | `show` `explain` `init`                                       | 解決済みの設定                                                            |
@@ -100,6 +100,7 @@ skill-tools skills sync --help
 - [docs/index-and-search.md](docs/index-and-search.md) — 検索の対象（スキル・フック・ツール・テンプレート）・インデックスの鮮度ゲート・埋め込みの再利用・検索結果の形
 - [docs/safety.md](docs/safety.md) — transaction・journal・manifest schema・終了コード・Run logs
 - [docs/lockfile.md](docs/lockfile.md) — コミットできる lockfile `skill-tools.lock`・`skills sync --locked`・`skills installed --check-lock`
+- [docs/templates.md](docs/templates.md) — テンプレートの導入・更新・衝突の解決と、その記録 `skill-tools.templates.lock`
 - [docs/projects.md](docs/projects.md) — プロジェクト台帳（どのプロジェクトに入れたか）・操作の記録・`projects` サブコマンド・インストール数の集計（`projects report`）
 - [docs/doctor.md](docs/doctor.md) — この端末に足りない設定のチェック（`doctor`）と、導入時の警告
 - [docs/telemetry.md](docs/telemetry.md) — 利用記録の送信（送るもの・送らないもの・止め方・手元の記録）

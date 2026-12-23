@@ -324,7 +324,7 @@ def execute_file_transaction(
     """Apply file writes/deletes and a manifest update as one recoverable transaction.
 
     ``changes`` maps project-relative POSIX paths to new content, or ``None`` to
-    delete. Unlike skill directories, hooks share their directories (and the
+    delete. Unlike skill directories, hooks and templates share their directories (and the
     agents' registration files) with unmanaged files, so every operation backs
     up and restores a single file. The caller must hold the project lock and
     have run ``recover_transaction`` already.
@@ -341,9 +341,9 @@ def execute_file_transaction(
         for part in PurePosixPath(relative).parts:
             current = current / part
             if is_link_like(current):
-                raise InstallError(f"managed hook path contains a symlink: {current}")
+                raise InstallError(f"managed path contains a symlink: {current}")
         if target.exists() and not target.is_file():
-            raise InstallError(f"managed hook path is not a regular file: {target}")
+            raise InstallError(f"managed path is not a regular file: {target}")
         had_target = target.is_file()
         operations.append(
             {
@@ -359,7 +359,7 @@ def execute_file_transaction(
         root,
         operations,
         schema_version=FILE_TRANSACTION_SCHEMA_VERSION,
-        os_error_message="could not update managed hook files",
+        os_error_message="could not update managed files",
         state_dir=state_dir,
     ) as record:
         for (_, content), operation in zip(changes, operations, strict=True):

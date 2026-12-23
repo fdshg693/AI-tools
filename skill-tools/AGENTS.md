@@ -18,6 +18,7 @@ README は入口だけで、詳細は `docs/` にある。transaction・journal�
 - バンドルコピーの除外/包含ポリシー → [docs/bundle-policy.md](docs/bundle-policy.md)
 - インデックスと検索 → [docs/index-and-search.md](docs/index-and-search.md)
 - lockfile（`skill-tools.lock`・`--locked`・`--check-lock`） → [docs/lockfile.md](docs/lockfile.md)
+- テンプレートの導入・更新（取り込みの判定・衝突の解決・`skill-tools.templates.lock`） → [docs/templates.md](docs/templates.md)
 - 端末の設定のチェック（`doctor`）と導入時の警告 → [docs/doctor.md](docs/doctor.md)。`device-setup.yaml` の形式の正本はアンブレラの `maintenance/docs/device-setup.md`
 - 利用記録の送信（送るもの・止め方・outbox） → [docs/telemetry.md](docs/telemetry.md)。レコードの形と上限の正本は受け側の `infra/skill-tools-telemetry/lambda/handler.py`（AI-infra）
 

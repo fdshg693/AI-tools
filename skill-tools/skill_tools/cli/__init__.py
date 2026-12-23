@@ -71,8 +71,8 @@ def maybe_print_version(argv: Sequence[str] | None, command_name: str) -> bool:
 
 
 COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("install & manage", ("skills", "hooks", "lock", "store")),
-    ("browse the source", ("tools", "templates", "workflows", "index")),
+    ("install & manage", ("skills", "hooks", "templates", "lock", "store")),
+    ("browse the source", ("tools", "workflows", "index")),
     ("state & setup", ("status", "doctor", "projects", "config", "self-update")),
     ("feedback", ("feedback",)),
 )
@@ -108,7 +108,7 @@ def build_parser(*, prog: str = "skill-tools") -> argparse.ArgumentParser:
         description=(
             "List, install, update, and remove the Agent Skills registered in ai-tools.yaml "
             "and the agent hooks published by repo-hooks.yaml, list and install the tools in "
-            "repo-tools.yaml, list the templates in repo-templates.yaml, browse "
+            "repo-tools.yaml, install and update the templates in repo-templates.yaml, browse "
             "repo-workflows.yaml, and search all of them but the workflows. "
             "Commands are `skill-tools <group> <verb>`: a group is a plural noun for things "
             "you can count (skills, hooks, tools, templates, workflows, projects) or a singular one "
