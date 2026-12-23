@@ -69,9 +69,10 @@ def run_check(check: Any, device: Device) -> CheckResult:
     if not isinstance(check, dict) or len(check) != 1:
         return _result(UNKNOWN, "a check in a form this skill-tools does not know")
     kind, value = next(iter(check.items()))
-    handler = _HANDLERS.get(kind)
-    if handler is None:
+    entry = _HANDLERS.get(kind)
+    if entry is None:
         return _result(UNKNOWN, f"check kind {kind!r} is not known to this skill-tools; update it")
+    handler, _ = entry
     try:
         return handler(value, device)
     except (_Malformed, KeyError, TypeError, AttributeError):
@@ -512,21 +513,25 @@ def _hidden_by(check: Any, empty: list[str]) -> str | None:
     return None
 
 
+def _path_in(value: Any) -> Any:
+    """The path a file-reading check points at: the value's ``file``, or the value itself."""
+
+    return value.get("file") if isinstance(value, dict) else value
+
+
 def _needs_clone(check: Any, device: Device) -> bool:
     """Whether a check reads a file of the clone and there is none."""
 
     if device.repo_root is not None:
         return False
-    paths = [
-        value.get("file") if isinstance(value, dict) else value for _, value in _leaves([check])
-    ]
-    kinds = [kind for kind, _ in _leaves([check])]
-    return any(
-        kind in ("file", "config_key", "config_match", "recent")
-        and is_registry_path(path)
-        and not path.startswith("~/")
-        for kind, path in zip(kinds, paths, strict=True)
-    )
+    for kind, value in _leaves([check]):
+        _, path_of = _HANDLERS.get(kind, (None, None))
+        if path_of is None:
+            continue
+        path = path_of(value)
+        if is_registry_path(path) and not path.startswith("~/"):
+            return True
+    return False
 
 
 def _check_any_of(value: Any, device: Device) -> CheckResult:
@@ -563,16 +568,17 @@ def _check_all_of(value: Any, device: Device) -> CheckResult:
     return combine_all([run_check(check, device) for check in value])
 
 
-_HANDLERS: dict[Any, Callable[[Any, Device], CheckResult]] = {
-    "env": _check_env,
-    "file": _check_file,
-    "config_key": _check_config_key,
-    "config_match": _check_config_match,
-    "command": _check_command,
-    "recent": _check_recent,
-    "claude_env": _check_claude_env,
-    "codex_trust": _check_codex_trust,
-    "manual": _check_manual,
-    "any_of": _check_any_of,
-    "all_of": _check_all_of,
+# The second item is set only for kinds whose value names a file that can be in the clone.
+_HANDLERS: dict[Any, tuple[Callable[[Any, Device], CheckResult], Callable[[Any], Any] | None]] = {
+    "env": (_check_env, None),
+    "file": (_check_file, _path_in),
+    "config_key": (_check_config_key, _path_in),
+    "config_match": (_check_config_match, _path_in),
+    "command": (_check_command, None),
+    "recent": (_check_recent, _path_in),
+    "claude_env": (_check_claude_env, None),
+    "codex_trust": (_check_codex_trust, None),
+    "manual": (_check_manual, None),
+    "any_of": (_check_any_of, None),
+    "all_of": (_check_all_of, None),
 }
