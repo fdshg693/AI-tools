@@ -54,6 +54,32 @@ describe('run', () => {
     assert.match(stderr, /over-size/);
   });
 
+  it('prints the matches of --symbol, and the index path only on stderr', async (t) => {
+    const box = setUp(t);
+    box.registry.pkg.data = tarball({
+      'index.js': 'exports.f = function (a) {};',
+    });
+    assert.deepEqual(await box.run(['pkg', '--symbol', 'f']), {
+      code: 0,
+      stdout: ['temp/npm-inspect/pkg/1.0.0/tree/index.js:1-1: exports.f = function (a)'],
+      stderr: '',
+    });
+    const index = 'index: temp/npm-inspect/pkg/1.0.0/index.md';
+    assert.deepEqual(await box.run(['pkg@1.0.0', '--symbol', 'g']), {
+      code: 6,
+      stdout: [],
+      stderr: `symbol not found: g\n${index}`,
+    });
+  });
+
+  it('keeps stdout empty for --symbol without files', async (t) => {
+    const box = setUp(t);
+    box.env.NPMINSPECT_MAX_BYTES = '10';
+    const { code, stdout, stderr } = await box.run(['pkg', '--symbol', 'f']);
+    assert.deepEqual([code, stdout], [4, []]);
+    assert.match(stderr, /over-size[^]*index: .*index\.md$/);
+  });
+
   it('keeps stdout empty on failures', async (t) => {
     const box = setUp(t);
     const codes: Record<string, number> = { other: 3, 'pkg@2.0.0': 3, 'pkg@^1': 2 };
@@ -69,7 +95,13 @@ describe('run', () => {
 
   it('rejects wrong arguments', async (t) => {
     const box = setUp(t);
-    for (const args of [[], ['a', 'b'], ['--nope', 'a'], ['--refresh=yes', 'a']]) {
+    for (const args of [
+      [],
+      ['a', 'b'],
+      ['--nope', 'a'],
+      ['--refresh=yes', 'a'],
+      ['a', '--symbol', 'a b'],
+    ]) {
       assert.equal((await box.run(args)).code, 2, args.join(' '));
     }
     assert.deepEqual(box.registry.requests, []);

@@ -5,19 +5,23 @@ import ts from 'typescript';
 import { PackageHost, RESOLUTION_OPTIONS, TS_LIB_DIR, type TreeFile } from './layout';
 import { shortSignature, signatureOf } from './signature';
 
-/** Where a public name leads to. Paths are relative to the tree, with `/`. */
+/** A declaration. The path is relative to the tree, with `/`. */
+export interface Definition {
+  path: string;
+  line: number;
+  endLine: number;
+  signature: string;
+  /** The signature of a function without its types, for when the full one is too long. */
+  short?: string;
+}
+
+/** Where a public name leads to. */
 export type Target =
-  | {
+  | (Definition & {
       kind: 'definition';
-      path: string;
-      line: number;
-      endLine: number;
-      signature: string;
-      /** The signature of a function without its types, for when the full one is too long. */
-      short?: string;
       /** The kind of each definition: overloads, or merged declarations such as an interface. */
       definitions: string[];
-    }
+    })
   /** A whole file. */
   | { kind: 'module'; path: string }
   /** From a dependency, which is not downloaded. */
@@ -39,6 +43,14 @@ export interface ModuleNames {
   extendsOthers: boolean;
   /** Why `names` may be incomplete. */
   partial: string[];
+}
+
+/** The end of a chain of re-exports. */
+export interface Resolved {
+  symbol: ts.Symbol;
+  typeOnly: boolean;
+  /** Set when the chain leaves the package or breaks. */
+  lost?: Target;
 }
 
 /** Parts of the TypeScript API that are not in its type definitions. */
@@ -79,7 +91,7 @@ function createHost(files: PackageHost): ts.CompilerHost {
 }
 
 /** The argument of `require("...")`. */
-function requiredModule(node: ts.Node): ts.StringLiteralLike | undefined {
+export function requiredModule(node: ts.Node): ts.StringLiteralLike | undefined {
   if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression)) return undefined;
   const [argument] = node.arguments;
   return node.expression.text === 'require' && argument && ts.isStringLiteralLike(argument)
@@ -103,7 +115,7 @@ function moduleStatements(declaration: ts.Node): readonly ts.Statement[] {
 }
 
 /** The right side of `exports.a = b`, `{ a: b }`, and so on. */
-function assignedValue(declaration: ts.Node): ts.Expression | undefined {
+export function assignedValue(declaration: ts.Node): ts.Expression | undefined {
   if (ts.isBinaryExpression(declaration)) {
     // `module.exports = exports = value`
     let { right } = declaration;
@@ -166,9 +178,8 @@ export class PackageProgram {
 
   /** The symbol of a file with imports or exports; undefined for a script. */
   moduleOf(entry: string): ts.Symbol | undefined {
-    const file = this.program.getSourceFile(`${this.files.root}/${entry}`);
-    const symbol = (file as unknown as { symbol?: ts.Symbol } | undefined)?.symbol;
-    return symbol && this.checker.getMergedSymbol(symbol);
+    const file = this.sourceFile(entry);
+    return file && this.symbolOf(file);
   }
 
   /** The `declare module "..."` blocks of the package, by name. `fs` comes before `node:fs`. */
@@ -283,7 +294,9 @@ export class PackageProgram {
     if (known) return known;
     const found = new Set(module.declarations?.filter(ts.isSourceFile));
     for (const file of found) {
-      const { imports = [] } = file as unknown as { imports?: ts.StringLiteralLike[] };
+      const { imports = [] } = file as unknown as {
+        imports?: ts.StringLiteralLike[];
+      };
       const targets = imports.flatMap(
         (specifier) => this.checker.getSymbolAtLocation(specifier)?.declarations ?? [],
       );
@@ -348,6 +361,12 @@ export class PackageProgram {
   }
 
   private publicName(name: string, start: ts.Symbol): PublicName {
+    const { symbol, typeOnly, lost } = this.follow(start);
+    return { name, typeOnly, target: lost ?? this.locate(symbol) };
+  }
+
+  /** Follow re-exports, and assignments in JavaScript, to the symbol with the definition. */
+  follow(start: ts.Symbol): Resolved {
     let symbol = start;
     let typeOnly = false;
     const seen = new Set<ts.Symbol>();
@@ -366,16 +385,122 @@ export class PackageProgram {
       const from = this.unresolvedSource(declarations);
       if (from !== undefined) {
         // A relative path that is not there is a mistake in the package, not a dependency.
-        const target: Target = /^\.{0,2}\//.test(from)
+        const lost: Target = /^\.{0,2}\//.test(from)
           ? { kind: 'missing' }
           : { kind: 'external', from };
-        return { name, typeOnly, target };
+        return { symbol, typeOnly, lost };
       }
-      if (isAlias) return { name, typeOnly, target: { kind: 'missing' } };
+      if (isAlias) return { symbol, typeOnly, lost: { kind: 'missing' } };
       break;
     }
     typeOnly ||= !(symbol.flags & ts.SymbolFlags.Value);
-    return { name, typeOnly, target: this.locate(symbol) };
+    return { symbol, typeOnly };
+  }
+
+  /** The export `name` of `module`. The value of `export =` also goes by its own name. */
+  exportOf(module: ts.Symbol, name: string): ts.Symbol | undefined {
+    const found = this.checker
+      .getExportsAndPropertiesOfModule(module)
+      .find((symbol) => symbol.name === name && !this.isFromElsewhere(module, symbol));
+    if (found) return found;
+    const whole = module.exports?.get(EXPORT_EQUALS);
+    if (!whole) return undefined;
+    return name === 'default' || this.follow(whole).symbol.name === name ? whole : undefined;
+  }
+
+  /** The types that hold the members of `symbol`: of its instances, and of the value itself. */
+  private memberTypes(symbol: ts.Symbol): ts.Type[] {
+    const { Class, Interface, TypeAlias, Enum, Value } = ts.SymbolFlags;
+    const types: ts.Type[] = [];
+    if (symbol.flags & (Class | Interface | TypeAlias | Enum)) {
+      types.push(this.checker.getDeclaredTypeOfSymbol(symbol));
+    }
+    if (symbol.flags & Value) {
+      const type = this.checker.getTypeOfSymbol(symbol);
+      types.push(type);
+      // `const A = class {}`, and a constant with a constructor type.
+      const [construct] = symbol.flags & Class ? [] : type.getConstructSignatures();
+      if (construct) types.push(construct.getReturnType());
+    }
+    return types;
+  }
+
+  /** Members called `name`, own or inherited, that are declared in the package. */
+  membersOf(symbol: ts.Symbol, name: string): ts.Symbol[] {
+    const key =
+      name === 'constructor'
+        ? ts.InternalSymbolName.Constructor
+        : ts.escapeLeadingUnderscores(name);
+    const inTree = (member: ts.Symbol | undefined): member is ts.Symbol =>
+      member !== undefined &&
+      !(member.flags & ts.SymbolFlags.TypeParameter) &&
+      (member.declarations ?? []).some((node) => this.treePath(node) !== undefined);
+    if (symbol.flags & ts.SymbolFlags.Module) {
+      const found = this.checker.getExportsOfModule(symbol).filter((item) => item.name === name);
+      if (found.some(inTree)) return found.filter(inTree);
+    }
+    const types = this.memberTypes(symbol);
+    if (name === 'constructor') {
+      const seen = new Set<ts.Symbol>();
+      const visit = (owner: ts.Symbol | undefined): ts.Symbol | undefined => {
+        if (!owner || seen.has(owner)) return undefined;
+        seen.add(owner);
+        const own = owner.members?.get(key as ts.__String);
+        if (inTree(own)) return own;
+        for (const type of this.basesOf(owner)) {
+          const found = visit(type.type.symbol);
+          if (found) return found;
+        }
+        return undefined;
+      };
+      const found = [symbol, ...types.map((type) => type.symbol)].map(visit).find(Boolean);
+      return found ? [found] : [];
+    }
+    // The first one is for the functions that JavaScript uses as classes.
+    const found = [
+      symbol.members?.get(key as ts.__String),
+      ...types.map((type) => this.checker.getPropertyOfType(type, name)),
+    ];
+    return [...new Set(found.filter(inTree))];
+  }
+
+  private basesOf(symbol: ts.Symbol): { text: string; type: ts.Type }[] {
+    return (symbol.declarations ?? []).flatMap((node) => {
+      if (!ts.isClassLike(node) && !ts.isInterfaceDeclaration(node)) return [];
+      return (node.heritageClauses ?? [])
+        .filter((clause) => clause.token === ts.SyntaxKind.ExtendsKeyword)
+        .flatMap((clause) => [...clause.types])
+        .map((base) => ({
+          text: base.expression.getText(),
+          type: this.checker.getTypeAtLocation(base),
+        }));
+    });
+  }
+
+  /** Base classes of `symbol`, at any level, whose definition is not in the package. */
+  unknownBases(symbol: ts.Symbol): string[] {
+    const unknown = new Set<string>();
+    const seen = new Set<ts.Symbol>();
+    const visit = (owner: ts.Symbol | undefined): void => {
+      if (!owner || seen.has(owner)) return;
+      seen.add(owner);
+      for (const { text, type } of this.basesOf(owner)) {
+        if (type.flags & ts.TypeFlags.Any) unknown.add(text);
+        else visit(type.symbol);
+      }
+    };
+    [symbol, ...this.memberTypes(symbol).map((type) => type.symbol)].forEach(visit);
+    return [...unknown];
+  }
+
+  /** The symbol that a declaration in `file` creates. */
+  symbolOf(node: ts.Node): ts.Symbol | undefined {
+    const { symbol } = node as unknown as { symbol?: ts.Symbol };
+    return symbol && this.checker.getMergedSymbol(symbol);
+  }
+
+  sourceFile(file: string): ts.SourceFile | undefined {
+    return this.program.getSourceFile(`${this.files.root}/${file}`);
   }
 
   private aliased(symbol: ts.Symbol): ts.Symbol | undefined {
@@ -458,31 +583,55 @@ export class PackageProgram {
     return undefined;
   }
 
-  private locate(symbol: ts.Symbol): Target {
-    const all = (symbol.declarations ?? []).map(wholeAssignment);
-    const own = all.filter((node) => this.treePath(node) !== undefined);
-    if (!own.length) {
-      return all.length ? { kind: 'external', from: 'global' } : { kind: 'missing' };
-    }
-    // The value first: `interface A` alone would look as if A could not be used as a value.
+  /** The declarations of `symbol` in the package. The value comes first. */
+  nodesOf(symbol: ts.Symbol): ts.Node[] {
+    const all = (symbol.declarations ?? [])
+      .map(wholeAssignment)
+      .filter((node) => this.treePath(node) !== undefined);
+    // In JavaScript, `A.b = 1` also counts as a declaration of `A`: a bare name.
+    const named = all.filter((node) => !ts.isIdentifier(node));
+    const own = named.length ? named : all;
+    // `interface A` alone would look as if A could not be used as a value.
     const value = symbol.valueDeclaration && wholeAssignment(symbol.valueDeclaration);
-    const node = value && own.includes(value) ? value : own[0]!;
-    const file = node.getSourceFile();
-    if (ts.isSourceFile(node)) return { kind: 'module', path: this.treePath(file)! };
-    const whole = wholeStatement(node);
-    const lineOf = (position: number) => file.getLineAndCharacterOfPosition(position).line + 1;
-    const short = shortSignature(node);
-    const ordered = [node, ...own.filter((other) => other !== node)];
+    const first = value && own.includes(value) ? value : own[0];
+    return first ? [first, ...own.filter((other) => other !== first)] : [];
+  }
+
+  private locate(symbol: ts.Symbol): Target {
+    const nodes = this.nodesOf(symbol);
+    const [node] = nodes;
+    if (!node) {
+      return symbol.declarations?.length
+        ? { kind: 'external', from: 'global' }
+        : { kind: 'missing' };
+    }
+    const path = this.treePath(node)!;
+    if (ts.isSourceFile(node)) return { kind: 'module', path };
     return {
       kind: 'definition',
-      path: this.treePath(file)!,
-      line: lineOf(whole.getStart(file)),
-      endLine: lineOf(whole.getEnd()),
-      signature: signatureOf(node),
-      ...(short === undefined ? {} : { short }),
-      definitions: ordered.map(definitionKind),
+      ...describe(node, path),
+      definitions: nodes.map(definitionKind),
     };
   }
+
+  definitionOf(node: ts.Node): Definition {
+    return describe(node, this.treePath(node)!);
+  }
+}
+
+/** Where a declaration is in its file, and its signature. */
+export function describe(node: ts.Node, path: string): Definition {
+  const file = node.getSourceFile();
+  const whole = wholeStatement(node);
+  const lineOf = (position: number) => file.getLineAndCharacterOfPosition(position).line + 1;
+  const short = shortSignature(node);
+  return {
+    path,
+    line: ts.isSourceFile(node) ? 1 : lineOf(whole.getStart(file)),
+    endLine: lineOf(whole.getEnd()),
+    signature: ts.isSourceFile(node) ? 'module' : signatureOf(node),
+    ...(short === undefined ? {} : { short }),
+  };
 }
 
 /** The statement of a variable, when it declares only that one. */

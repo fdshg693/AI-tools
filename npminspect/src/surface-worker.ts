@@ -1,8 +1,9 @@
-/** The worker thread of `readSurface`: package code is parsed here, and never run. */
+/** The worker thread of `readSurface` and `findSymbol`: it parses package code, and never runs it. */
 
 import { parentPort, workerData } from 'node:worker_threads';
 import { PackageProgram, type ModuleNames } from './program';
-import type { ModuleSurface, Surface, SurfaceInput } from './surface';
+import type { ModuleSurface, Surface, SurfaceInput, WorkerInput } from './surface';
+import { searchSymbol } from './symbol';
 
 /** Merge modules with the same names and definitions into the first one. */
 function mergeSame(modules: readonly ModuleSurface[]): ModuleSurface[] {
@@ -67,4 +68,7 @@ export function collectSurface({ name, treeDir, files, entryPoints }: SurfaceInp
   };
 }
 
-parentPort?.postMessage(collectSurface(workerData as SurfaceInput));
+if (parentPort) {
+  const { query, ...input } = workerData as WorkerInput;
+  parentPort.postMessage(query ? searchSymbol(input, query) : collectSurface(input));
+}

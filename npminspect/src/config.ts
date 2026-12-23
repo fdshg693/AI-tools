@@ -21,6 +21,7 @@ export const EXIT = {
   usage: 2,
   notFound: 3,
   metadataOnly: 4,
+  symbolNotFound: 6,
 } as const;
 
 /** A failure that ends the command with one message and a fixed exit code. */
@@ -82,6 +83,12 @@ export const SURFACE_LINE_LIMIT = 160;
 export const SURFACE_LIST_LIMIT = 100;
 export const SURFACE_TIMEOUT_MS = 60_000;
 export const SURFACE_MEMORY_MB = 2048;
+
+/** Output limits of `--symbol`. */
+export const SYMBOL_MATCH_LIMIT = 50;
+export const SYMBOL_SIGNATURE_LIMIT = 1000;
+/** Files searched for a class that is not public, to find what it inherits. */
+export const SYMBOL_OWNER_FILE_LIMIT = 50;
 
 export const PROJECT_CONFIG_NAME = '.npminspect.toml';
 const GLOBAL_CONFIG_NAME = 'config.toml';

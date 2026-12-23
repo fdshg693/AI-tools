@@ -14,6 +14,7 @@ import {
 } from './config';
 import type { EntryPoint, TreeFile } from './layout';
 import type { ModuleNames, PublicName } from './program';
+import type { SymbolQuery, SymbolSearch } from './symbol';
 
 export interface SurfaceInput {
   name: string;
@@ -45,6 +46,11 @@ export interface SurfaceFailure {
 
 export type TypesPackage = { state: 'none' } | { state: 'found' | 'unchecked'; name: string };
 
+/** What the worker gets. With `query`, it looks for a symbol instead of listing the names. */
+export interface WorkerInput extends SurfaceInput {
+  query?: SymbolQuery;
+}
+
 export interface SurfaceLimits {
   timeoutMs: number;
   memoryMb: number;
@@ -52,14 +58,31 @@ export interface SurfaceLimits {
 
 const PREFIX = `${TREE_DIRNAME}/`;
 
+const DEFAULT_LIMITS: SurfaceLimits = {
+  timeoutMs: SURFACE_TIMEOUT_MS,
+  memoryMb: SURFACE_MEMORY_MB,
+};
+
 /** Never rejects: an index without this section is still useful. */
 export function readSurface(
   input: SurfaceInput,
-  { timeoutMs, memoryMb }: SurfaceLimits = {
-    timeoutMs: SURFACE_TIMEOUT_MS,
-    memoryMb: SURFACE_MEMORY_MB,
-  },
+  limits?: SurfaceLimits,
 ): Promise<Surface | SurfaceFailure> {
+  return runWorker<Surface>(input, limits);
+}
+
+/** Never rejects either. */
+export function findSymbol(
+  input: SurfaceInput,
+  query: SymbolQuery,
+): Promise<SymbolSearch | SurfaceFailure> {
+  return runWorker<SymbolSearch>({ ...input, query });
+}
+
+function runWorker<Result>(
+  input: WorkerInput,
+  { timeoutMs, memoryMb }: SurfaceLimits = DEFAULT_LIMITS,
+): Promise<Result | SurfaceFailure> {
   // The tests run the sources; the build puts both files in dist/.
   const file = import.meta.url.endsWith('.ts') ? './surface-worker.ts' : './surface-worker.js';
   return new Promise((resolve) => {
@@ -67,7 +90,7 @@ export function readSurface(
       workerData: input,
       resourceLimits: { maxOldGenerationSizeMb: memoryMb },
     });
-    const finish = (result: Surface | SurfaceFailure) => {
+    const finish = (result: Result | SurfaceFailure) => {
       clearTimeout(timer);
       resolve(result);
       void worker.terminate();
@@ -82,7 +105,7 @@ export function readSurface(
   });
 }
 
-function clip(text: string, limit: number): string {
+export function clip(text: string, limit: number): string {
   return text.length <= limit ? text : `${text.slice(0, Math.max(limit - 1, 0))}…`;
 }
 

@@ -1,8 +1,8 @@
 /**
  * Entry point of `npminspect`: fetch one npm package and write an index.
  *
- * stdout is only the path of `index.md`. The index is an inventory (metadata, status, files,
- * public names, paths to read first), not a summary of the package.
+ * stdout is only the path of `index.md`, or the matches of `--symbol`. The index is an inventory
+ * (metadata, status, files, public names, paths to read first), not a summary of the package.
  */
 
 import { readFileSync } from 'node:fs';
@@ -21,6 +21,12 @@ Arguments:
                    Ranges (^1.2.0), URLs, and aliases are rejected.
 
 Options:
+  --symbol <name>  Print where a definition is, one per line, instead of the path of index.md:
+                     PATH:START-END: SIGNATURE
+                   Then, if it can be found, the line of its implementation:
+                     PATH:START-END: implementation of NAME
+                   Forms: ZodString, ZodString.min, zod/v4#ZodString (only that entry point).
+                   Case-sensitive. Public names first, then any declaration in the files.
   --refresh        Ask the registry again for a version that is already cached, to update its
                    deprecated state. Without this flag such a version is read from the cache
                    with no request. The tarball is downloaded again only if it changed.
@@ -35,6 +41,8 @@ Exit codes:
   2  wrong usage or config
   3  the package or the version is not on the registry
   4  metadata only: too large, or the tarball cannot be unpacked (the path is still printed)
+  6  no definition matches --symbol
+With --symbol, exit codes 4 and 6 leave stdout empty; the path of index.md goes to stderr.
 
 Settings (environment > .npminspect.toml > global config.toml > default):
   NPMINSPECT_OUTPUT_DIR / output_dir   cache root (default: temp/npm-inspect in the git root)
@@ -43,6 +51,7 @@ Settings (environment > .npminspect.toml > global config.toml > default):
 Examples:
   npminspect zod
   npminspect zod@4.1.0
+  npminspect zod@4.1.0 --symbol ZodString.min
   npminspect @types/node@22.0.0 --refresh`;
 
 function toolVersion(): string {
@@ -64,6 +73,7 @@ function parse(argv: string[]) {
     allowPositionals: true,
     options: {
       refresh: { type: 'boolean', default: false },
+      symbol: { type: 'string' },
       'show-config': { type: 'boolean', default: false },
       version: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
@@ -107,9 +117,20 @@ export async function run(argv: string[], io: Io, host = processHost()): Promise
     // TypeScript takes a while to load, so do it only when there is work.
     const { inspect } = await import('./inspect');
     const { outputDir, maxBytes } = settings;
-    const outcome = await inspect(specifier, { outputDir, maxBytes, refresh: values.refresh });
+    const { refresh, symbol } = values;
+    const display = (file: string) => displayPath(file, host.cwd);
+    const outcome = await inspect(specifier, {
+      outputDir,
+      maxBytes,
+      refresh,
+      display,
+      ...(symbol === undefined ? {} : { symbol }),
+    });
     outcome.notes.forEach(io.stderr);
-    io.stdout(displayPath(outcome.indexPath, host.cwd));
+    const indexPath = display(outcome.indexPath);
+    if (symbol === undefined) io.stdout(indexPath);
+    else if (outcome.lines.length) outcome.lines.forEach(io.stdout);
+    else io.stderr(`index: ${indexPath}`);
     return outcome.exitCode;
   } catch (error) {
     io.stderr(error instanceof CliError ? error.message : `unexpected error: ${errorText(error)}`);

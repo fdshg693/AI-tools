@@ -34,13 +34,18 @@ import {
   type Release,
   type Specifier,
 } from './registry';
-import { formatSurface, readSurface, type TypesPackage } from './surface';
+import { findSymbol, formatSurface, readSurface, type TypesPackage } from './surface';
+import { parseSymbol, type SymbolQuery } from './symbol';
 
 export interface InspectOptions {
   outputDir: string;
   maxBytes: number;
   refresh?: boolean;
   fetcher?: Fetch;
+  /** Look for this definition, as given to `--symbol`. */
+  symbol?: string;
+  /** How a path is printed; as it is by default. */
+  display?: (file: string) => string;
 }
 
 export interface InspectOutcome {
@@ -48,6 +53,16 @@ export interface InspectOutcome {
   indexPath: string;
   /** Messages for stderr. */
   notes: string[];
+  /** The matches of `symbol`. */
+  lines: string[];
+}
+
+/** What to do with the files, once they are in the cache. */
+interface Task {
+  /** Undefined when the command promises to send no requests. */
+  fetcher?: Fetch;
+  query?: SymbolQuery;
+  display: (file: string) => string;
 }
 
 async function lookUp(spec: Specifier, root: string, fetcher: Fetch): Promise<Release> {
@@ -158,45 +173,64 @@ async function findTypesPackage(
   return found ? { state: 'found', name } : { state: 'none' };
 }
 
-async function readContents(entry: CacheEntry, fetcher: Fetch | undefined): Promise<Contents> {
+async function readContents(entry: CacheEntry, { fetcher, query, display }: Task) {
   const { name } = entry.release;
   const treeDir = path.join(entry.dir, TREE_DIRNAME);
   const files = listTree(treeDir);
   const layout = findLayout(name, treeDir, files);
   const isTyped = layout.entryPoints.some((point) => point.types !== undefined);
-  const [surface, typesPackage] = await Promise.all([
-    readSurface({ name, treeDir, files, entryPoints: layout.entryPoints }),
+  const input = { name, treeDir, files, entryPoints: layout.entryPoints };
+  const [surface, typesPackage, search] = await Promise.all([
+    readSurface(input),
     isTyped ? undefined : findTypesPackage(entry, fetcher),
+    query && findSymbol(input, { ...query, prefix: `${display(treeDir)}/` }),
   ]);
-  return { files, layout, surface: formatSurface(surface, typesPackage) };
+  const contents: Contents = {
+    files,
+    layout,
+    surface: formatSurface(surface, typesPackage),
+  };
+  return { contents, search };
 }
 
-/** `fetcher` is undefined when the command promises to send no requests. */
-async function finish(entry: CacheEntry, fetcher?: Fetch): Promise<InspectOutcome> {
+async function finish(entry: CacheEntry, task: Task): Promise<InspectOutcome> {
   const { release, state, dir } = entry;
   const notes: string[] = [];
   const message = deprecation(release.manifest);
   if (message) notes.push(`${release.name}@${release.version} is deprecated: ${message}`);
-  if (!isFetched(entry)) notes.push(`${state.status}: ${state.reason}`);
-  const contents = isFetched(entry) ? await readContents(entry, fetcher) : undefined;
-  return {
-    exitCode: isFetched(entry) ? EXIT.success : EXIT.metadataOnly,
-    indexPath: await writeIndex(dir, renderIndex(entry, contents)),
-    notes,
-  };
+  if (!isFetched(entry)) {
+    notes.push(`${state.status}: ${state.reason}`);
+    const indexPath = await writeIndex(dir, renderIndex(entry, undefined));
+    return { exitCode: EXIT.metadataOnly, indexPath, notes, lines: [] };
+  }
+  const { contents, search } = await readContents(entry, task);
+  const indexPath = await writeIndex(dir, renderIndex(entry, contents));
+  if (!search) return { exitCode: EXIT.success, indexPath, notes, lines: [] };
+  if ('error' in search) {
+    notes.push(`the search failed: ${search.error}`);
+    return { exitCode: EXIT.runtime, indexPath, notes, lines: [] };
+  }
+  notes.push(...search.notes);
+  const exitCode = search.lines.length ? EXIT.success : EXIT.symbolNotFound;
+  return { exitCode, indexPath, notes, lines: search.lines };
 }
 
 export async function inspect(raw: string, options: InspectOptions): Promise<InspectOutcome> {
   const spec = parseSpecifier(raw);
+  const query = options.symbol === undefined ? undefined : parseSymbol(options.symbol);
+  const task: Task = {
+    ...(query ? { query } : {}),
+    display: options.display ?? ((file) => file),
+  };
   const root = options.outputDir;
   try {
     if (spec.version !== undefined && !options.refresh) {
       const cached = loadEntry(cacheDir(root, spec.name, spec.version), spec.name);
-      if (cached !== undefined && isFetched(cached)) return await finish(cached);
+      if (cached !== undefined && isFetched(cached)) return await finish(cached, task);
     }
     const fetcher = options.fetcher ?? fetch;
     const release = await lookUp(spec, root, fetcher);
-    return await finish(await store(release, options), fetcher);
+    return await finish(await store(release, options), { ...task, fetcher });
   } catch (error) {
     // A full disk or a missing permission; there is nothing more to say than the message.
     if (error instanceof Error && 'syscall' in error) throw new RuntimeError(errorText(error));
