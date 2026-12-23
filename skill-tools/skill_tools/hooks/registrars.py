@@ -313,15 +313,17 @@ class RegistrationDocument:
 
     # -- locating the event list -------------------------------------------------
 
+    def _container_key(self, hook_id: str) -> str:
+        """The top-level key that holds this hook's event mapping."""
+
+        return hook_id.replace("_", "-") if self.agent == "antigravity" else "hooks"
+
     def _container(self, hook_id: str, create: bool) -> dict[str, Any] | None:
         """The mapping whose keys are event names."""
 
-        if self.agent == "antigravity":
-            key = hook_id.replace("_", "-")
-        else:
-            key = "hooks"
-            if self.agent in _VERSIONED and create:
-                self.data.setdefault("version", 1)
+        key = self._container_key(hook_id)
+        if create and self.agent in _VERSIONED:
+            self.data.setdefault("version", 1)
         container = self.data.get(key)
         if container is None:
             if not create:
@@ -408,8 +410,7 @@ class RegistrationDocument:
         if not container[event]:
             del container[event]
         if not container:
-            key = hook_id.replace("_", "-") if self.agent == "antigravity" else "hooks"
-            del self.data[key]
+            del self.data[self._container_key(hook_id)]
 
     def foreign_commands(self, needle: str, owned: set[str]) -> list[str]:
         """Command lines not owned by skill-tools that mention ``needle``."""
