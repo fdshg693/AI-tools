@@ -12,13 +12,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pyinspect-cli"
-version = "0.1.4"
+version = "0.1.5"
 description = "Fetch a PyPI wheel and write a local file-tree index for agents to Read"
 requires-python = ">=3.11"
 dependencies = [
-    "packaging",
-    "python-dotenv",
-    "requests",
+    "packaging>=26.3,<27",
+    "python-dotenv>=1.2.2,<2",
+    "requests>=2.34.2,<3",
 ]
 
 [project.scripts]
