@@ -51,6 +51,7 @@ from ..install.manifest_verify import (
 from ..install.scope import InstallScope, resolve_scope
 from ..install.store import Store
 from ..install.store_keys import entry_relative_path
+from ..install.store_links import find_store_record, load_store_manifest
 from ..models import (
     InstallError,
     SkillToolsError,
@@ -376,20 +377,13 @@ class _Checker:
         manifest = self.store_manifests.get(str(base).casefold())
         if manifest is None:
             try:
-                manifest = load_project_manifest(base, state_dir=state_dir)
+                manifest = load_store_manifest(base)
             except (InstallError, OSError) as exc:
                 manifest = exc
             self.store_manifests[str(base).casefold()] = manifest
         if isinstance(manifest, Exception):
             return _StoreCheck(DRIFTED, f"the store manifest is unreadable: {manifest}")
-        record = next(
-            (
-                item
-                for item in manifest["entries"]
-                if item["installPath"].casefold() == store_path.casefold()
-            ),
-            None,
-        )
+        record = find_store_record(manifest, store_path)
         if record is None:
             return _StoreCheck(DRIFTED, f"the store manifest has no entry {store_path}")
         try:

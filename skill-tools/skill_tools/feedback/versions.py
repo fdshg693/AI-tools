@@ -20,9 +20,9 @@ from typing import Any
 
 from ..catalog import discover_catalog
 from ..install.state import load_project_manifest
-from ..install.manifest import MANIFEST_RELATIVE_PATH
 from ..install.manifest_verify import link_install_path, link_store_root
 from ..install.scope import InstallScope
+from ..install.store_links import find_store_record, load_store_manifest
 from ..locations import project_root
 from ..models import SkillToolsError
 from ..repo_tools.load import RepoTool, load_repo_tools
@@ -147,12 +147,8 @@ def _store_version(link_root: Path, entry: dict[str, Any]) -> str | None:
     base = link_store_root(link_install_path(link_root, entry), entry)
     if base is None:
         return None
-    manifest = load_project_manifest(base, state_dir=base / MANIFEST_RELATIVE_PATH.parent)
-    store_path = str(entry["store"]).casefold()
-    for item in manifest["entries"]:
-        if str(item.get("installPath", "")).casefold() == store_path:
-            return item.get("version")
-    return None
+    record = find_store_record(load_store_manifest(base), entry["store"])
+    return None if record is None else record.get("version")
 
 
 def _scope_skill_versions(scope: InstallScope, canonical_id: str) -> list[str | None]:
