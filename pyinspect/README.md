@@ -47,12 +47,29 @@ pyinspect beautifulsoup4 --import --module bs4
 - stdout: `index.md` のパス 1 行だけ（Windows でも `/` 区切り）。本文は出さない
 - キャッシュ: `temp/py-inspect/<pep503-name>/<version>/`（相対パスは cwd 基準）
 - 自動削除なし
-- `index.md` の必須節: Metadata / Status / File tree / Large files / Recommended paths。`--import` 時だけ Import
+- `index.md` の必須節: Metadata / Status / File tree / Large files / Recommended paths / Public surface。`--import` 時だけ Import
 - パッケージのルートは、上から辿って最初に `__init__.py` か `__init__.pyi` があるディレクトリ（`google/cloud/storage` のような名前空間パッケージや `*-stubs` も拾う）と、直下の `.py`・`.pyi`。`_` 始まりと `tests`・`test` は、ほかにルートが無いときだけ選ぶ
 - 推奨パスは決定的に最大 8 件: 配布物直下の `README*`、ルートの入口のファイル（`.py` と `.pyi` の両方があれば `.py`）、`*.dist-info/METADATA`（1 枠を確保）
 - Metadata の `Typed`: `py.typed` があれば `yes`、中身が `partial` なら `partial`、無ければ `no`。`*-stubs` は `py.typed` が無くても `yes`。ルートごとに違えば `<名前>: <値>` を並べる。実体が無ければ `(unknown)`
 - File tree では、`tests`・`test` という名前のディレクトリを、件数と合計バイト数の 1 行に畳む（ルートとして選んだものは畳まない。`testing` も畳まない）。畳んだ後の 2,000 件で打ち切る。ファイル自体は `tree/` に残る
 - Large files: 50,000 バイト以上の `.py`・`.pyi` を大きい順に最大 10 件。畳んだテストは除く
+- Public surface: 下の節
+
+### Public surface
+
+ルートごとに、公開名・定義の場所（`パス:開始行-終了行`）・シグネチャを 1 行ずつ書く。`ast` で読むだけで、パッケージのコードは実行しない。
+
+- 公開名は、`__all__` が静的に読めればそれだけ。読めるのは文字列のリスト・タプルとその連結、`+=`、`append`・`extend`
+- `__all__` が無ければ、`_` で始まらない定義と、同じ配布物からの再 export。外部からの import は `from X import Y as Y` の形だけ含める。`.pyi` では、同じ配布物からの import もこの形だけ（PEP 484）
+- `if`・`try` の中（`TYPE_CHECKING` を含む）も読む。`import *` は参照先の公開名で展開する
+- 再 export は同じ配布物の中だけ追う。実装の `.py` を優先し、定義が無ければ `.pyi` を見る
+- 同じ名前の定義が 1 つのファイルに複数あれば（`overload` や条件分岐）、最初の場所と `(N definitions)` を書く
+- `Partial: <パス>: <理由>` は、一覧が確実ではないという印。`__all__` が実行時に決まる、モジュールの `__getattr__` が名前を足しうる、`import *` を展開できない、解析できない、のどれか。名前が欠けていることも、余分なこともある
+- 場所の代わりに `external`（外部からの import）、`module`、`compiled`（ソースの無い拡張モジュール）、`definition not found`（`globals()` への代入など、静的に見つからない）と書くことがある
+- `Not parsed` は解析できなかったファイル。解析には pyinspect を動かしている Python の文法を使うので、新しい構文だけを使うファイルは読めないことがある
+- 表示の上限は、ルート 8 件、ルートごとに 200 件、1 行 160 文字。長い関数は型注釈を省いて `(annotations omitted)` と書き、それでも長ければ切る
+
+実際に import した結果（`--import`）とは差が出る。`__all__` が無いとき、`--import` は `import sys` のような外部の import や、読み込まれたサブモジュールも含めるが、ここには出ない。
 
 完了の印は `index.md` と同階層の `.complete`。書き込みは `<version>.tmp-<pid>/` に行ってから置換する。印が無い／壊れているキャッシュはミスとして消して取り直す。
 
@@ -102,6 +119,7 @@ tools/pyinspect/
 │   ├── pypi.py               ← specifier / JSON / wheel 選択 / GET
 │   ├── cache.py
 │   ├── layout.py             ← パッケージのルート・型の有無・テストの検出
+│   ├── surface.py            ← 公開名・定義の場所・シグネチャの静的解析
 │   ├── index.py
 │   ├── importer.py
 │   └── inspect.py

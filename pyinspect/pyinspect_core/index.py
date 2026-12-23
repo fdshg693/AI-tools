@@ -1,4 +1,4 @@
-"""Build ``index.md``: metadata, status, file tree, large files, recommended paths, import."""
+"""Build ``index.md`` from the release metadata and the unpacked tree."""
 
 from __future__ import annotations
 
@@ -15,6 +15,9 @@ from pyinspect_core.config import (
 )
 from pyinspect_core.layout import Root, collapsible_test_dir, find_roots
 from pyinspect_core.pypi import ProjectRelease
+
+
+IMPORT_HEADING = "\n## Import\n"
 
 
 class TreeEntry(NamedTuple):
@@ -137,6 +140,7 @@ def render_index(
     tree_lines: Iterable[str],
     large_lines: Iterable[str],
     recommended: Iterable[str],
+    surface_lines: Iterable[str],
     import_lines: Iterable[str] | None = None,
 ) -> str:
     requires_dist = release.requires_dist or []
@@ -184,6 +188,10 @@ def render_index(
         "",
         *rec_lines,
         "",
+        "## Public surface",
+        "",
+        *surface_lines,
+        "",
     ]
     if import_lines is not None:
         lines.extend(["## Import", "", *import_lines, ""])
@@ -192,10 +200,8 @@ def render_index(
 
 def upsert_import_section(markdown: str, import_lines: Iterable[str]) -> str:
     body = "\n".join(import_lines)
-    marker = "\n## Import\n"
     block = f"## Import\n\n{body}\n"
-    if marker in "\n" + markdown:
-        prefix, _sep, rest = markdown.partition("## Import")
-        # Drop the old Import section (through EOF — it is last).
-        return prefix.rstrip() + "\n\n" + block
-    return markdown.rstrip() + "\n\n" + block
+    # Match the whole heading line: `### Importer` can appear in the public surface.
+    # The old Import section is last, so drop everything after the heading.
+    prefix, _sep, _old = markdown.partition(IMPORT_HEADING)
+    return prefix.rstrip() + "\n\n" + block

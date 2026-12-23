@@ -39,6 +39,7 @@ from pyinspect_core.importer import (
     run_isolated_import,
 )
 from pyinspect_core.index import (
+    IMPORT_HEADING,
     collapse_tests,
     extract_wheel,
     format_file_tree,
@@ -61,6 +62,7 @@ from pyinspect_core.pypi import (
     select_import_wheel,
     select_read_wheel,
 )
+from pyinspect_core.surface import format_surface
 
 ImportRunner = Callable[[Path, str], ImportResult]
 
@@ -150,11 +152,9 @@ def _import_lines_from_index(index_path: Path) -> list[str] | None:
     if not index_path.is_file():
         return None
     text = index_path.read_text(encoding="utf-8")
-    marker = "## Import"
-    idx = text.find(marker)
-    if idx < 0:
+    _before, heading, body = text.partition(IMPORT_HEADING)
+    if not heading:
         return None
-    body = text[idx + len(marker) :].lstrip("\n")
     lines = [line for line in body.splitlines() if line.strip()]
     return lines or None
 
@@ -181,6 +181,7 @@ def _write_index_file(
         tree_lines=format_file_tree(entries),
         large_lines=format_large_files(entries),
         recommended=recommended_paths(tree_root, directory),
+        surface_lines=format_surface(tree_root, roots, prefix=f"{TREE_DIRNAME}/"),
         import_lines=import_lines,
     )
     (directory / INDEX_NAME).write_text(text, encoding="utf-8")

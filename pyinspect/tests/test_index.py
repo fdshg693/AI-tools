@@ -160,12 +160,14 @@ def test_render_index_has_required_sections() -> None:
         tree_lines=["- tree/demo/__init__.py (10 bytes)"],
         large_lines=["- (none)"],
         recommended=["tree/demo/__init__.py"],
+        surface_lines=["- (none)"],
     )
     assert "## Metadata" in text
     assert "## Status" in text
     assert "## File tree" in text
     assert "## Large files" in text
     assert "## Recommended paths" in text
+    assert "## Public surface" in text
     assert "- Typed: partial" in text
     assert "## Import" not in text
     assert "Requires-Dist:" in text
@@ -181,9 +183,11 @@ def test_upsert_import_replaces_old_section() -> None:
         tree_lines=["- (none)"],
         large_lines=["- (none)"],
         recommended=[],
+        surface_lines=["### Importer", "", "- run: tree/x.py:1-2 def run()"],
         import_lines=["- Failed: pass --module"],
     )
     updated = upsert_import_section(base, ["- Module: demo", "- Public names: VALUE"])
-    assert updated.count("## Import") == 1
+    assert updated.count("\n## Import\n") == 1
+    assert "### Importer" in updated
     assert "Failed:" not in updated
     assert "Public names: VALUE" in updated

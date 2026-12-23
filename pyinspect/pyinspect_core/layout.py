@@ -8,7 +8,7 @@ from pathlib import Path
 
 STUBS_SUFFIX = "-stubs"
 TEST_DIR_NAMES = frozenset({"tests", "test"})
-_METADATA_SUFFIXES = (".dist-info", ".data")
+METADATA_SUFFIXES = (".dist-info", ".data")
 
 
 @dataclass(frozen=True)
@@ -51,7 +51,7 @@ def _entry_file(directory: Path, stem: str) -> Path | None:
 
 def _iter_packages(directory: Path, parts: tuple[str, ...]) -> Iterator[Root]:
     for child in sorted(p for p in directory.iterdir() if p.is_dir()):
-        if not parts and child.name.endswith(_METADATA_SUFFIXES):
+        if not parts and child.name.endswith(METADATA_SUFFIXES):
             continue
         child_parts = (*parts, child.name)
         entry = _entry_file(child, "__init__")

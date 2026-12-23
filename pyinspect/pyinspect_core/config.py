@@ -30,4 +30,11 @@ RECOMMENDED_PATH_LIMIT = 8
 LARGE_FILE_BYTES = 50_000
 LARGE_FILE_LIMIT = 10
 
+# Display limits of the static public surface; the analysis itself keeps every name.
+SURFACE_ROOT_LIMIT = 8
+SURFACE_NAME_LIMIT = 200
+SURFACE_LINE_LIMIT = 160
+# Longest chain of re-exports to follow.
+SURFACE_RESOLVE_DEPTH = 20
+
 PYPI_JSON_BASE = "https://pypi.org/pypi"
