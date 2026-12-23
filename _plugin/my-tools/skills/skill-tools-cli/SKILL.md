@@ -1,6 +1,6 @@
 ---
 name: skill-tools-cli
-description: ai-tools.yamlに登録済みのAgent Skillを一覧・他プロジェクトへ配置し、スキル・フック・CLIツールを横断検索し、目的別workflowを確認し、repo-hooks.yamlのエージェントフックを配置・登録する`skill-tools` CLIの使い方を説明する。手元のプロジェクトへスキルやフックを導入したい、配布対象やworkflowを確認したい、自然文や本文語彙でスキル・フック・ツールを検索したい、source（local clone / GitHub）やindexの解決結果を確認したい、入れたスキルやフックが黙って動かない・端末に足りない設定を`skill-tools doctor`で調べたい、スキル・ツール・workflow・フックの使い方フィードバックを`skill-tools feedback add`で残したい場合に使う。スキルの新規作成・SKILL.mdの編集自体は対象外。
+description: ai-tools.yamlに登録済みのAgent Skillを一覧・他プロジェクトへ配置し、スキル・フック・CLIツール・テンプレートを横断検索し、目的別workflowを確認し、repo-hooks.yamlのエージェントフックを配置・登録する`skill-tools` CLIの使い方を説明する。手元のプロジェクトへスキルやフックを導入したい、配布対象やworkflowを確認したい、自然文や本文語彙でスキル・フック・ツールを検索したい、source（local clone / GitHub）やindexの解決結果を確認したい、入れたスキルやフックが黙って動かない・端末に足りない設定を`skill-tools doctor`で調べたい、スキル・ツール・workflow・フックの使い方フィードバックを`skill-tools feedback add`で残したい場合に使う。スキルの新規作成・SKILL.mdの編集自体は対象外。
 # 前提条件: `skill-tools`コマンドがPATH上にインストール済み（`uv tool install --editable tools/skill-tools`）であり、
 # index search / index build を使う場合は OPENROUTER_API_KEY が設定済みであること。このスキルはインストール・セットアップは一切行わない
 # このスキルの設計意図・前提条件の背景は同階層のREADME.md参照（人間のメンテナ向け）
@@ -14,14 +14,14 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・使い方FBの判断基準
-  version: 1.5.0
+  version: 1.6.0
 ---
 
 # skill-tools の使い方
 
-`skill-tools`は`ai-tools.yaml`に登録された plugin / workspace root 配下の`SKILL.md`バンドルを、一覧（`skills list`）・他プロジェクトへの配置（`skills install`）で扱うCLI。スキル・配布するフック・CLIツールは、語彙と意味検索を組み合わせた横断検索（`index search` / `index build`）で探せる。加えて、同じsourceの`repo-tools.yaml`に登録された`tools/`配下のCLIツールを`tools list`/`tools install`で列挙・インストールし、`repo-workflows.yaml`の目的別workflowを表示し、`repo-hooks.yaml`が指すフックカタログのエージェントフックを`hooks`サブコマンドで配置・登録できる。スキル本文の作成・編集や、各SSOTへの登録自体は扱わない。
+`skill-tools`は`ai-tools.yaml`に登録された plugin / workspace root 配下の`SKILL.md`バンドルを、一覧（`skills list`）・他プロジェクトへの配置（`skills install`）で扱うCLI。スキル・配布するフック・CLIツール・テンプレートは、語彙と意味検索を組み合わせた横断検索（`index search` / `index build`）で探せる。加えて、同じsourceの`repo-tools.yaml`に登録された`tools/`配下のCLIツールを`tools list`/`tools install`で列挙・インストールし、`repo-workflows.yaml`の目的別workflowを表示し、`repo-hooks.yaml`が指すフックカタログのエージェントフックを`hooks`サブコマンドで配置・登録できる。スキル本文の作成・編集や、各SSOTへの登録自体は扱わない。
 
-このスキルは skill-tools 0.23.0 以降（`index search`がフック・ツールも検索し、`--kind`が加わった版）が前提。0.18.0 でコマンドが`skills install`のような「グループ + 動詞」になり、旧名（`install-skills`・`--fb`等）は未知のコマンドとしてエラーになる。各コマンドのフラグ・出力・例の正本は`skill-tools <group> <command> --help`（まとめたものは`tools/skill-tools/docs/cli-reference.md`）で、このスキルはその上での判断基準だけを書く。
+このスキルは skill-tools 0.24.0 以降（`templates list`と`--kind template`が加わった版）が前提。0.18.0 でコマンドが`skills install`のような「グループ + 動詞」になり、旧名（`install-skills`・`--fb`等）は未知のコマンドとしてエラーになる。各コマンドのフラグ・出力・例の正本は`skill-tools <group> <command> --help`（まとめたものは`tools/skill-tools/docs/cli-reference.md`）で、このスキルはその上での判断基準だけを書く。
 
 ## 前提条件
 
@@ -293,18 +293,18 @@ skill-tools index search --query "ローカルでベクトル検索したい" --
 skill-tools index search --query "応答が終わったら通知したい" --kind hook --kind tool
 ```
 
-- **既定ではスキル・配布するフック・`repo-tools.yaml`のツールをまとめて順位付けする。** 何で解決できるか分からないときは`--kind`を付けない。読み込むスキルを探すなど、欲しい種類が決まっているときは`--kind skill|hook|tool`（繰り返し可）で絞る。全種類の検索で目当てが埋もれたときも、種類を絞ると上がることがある
-- 結果の`kind`で次のコマンドを選び、`canonicalId`をそのまま渡す: `skill`→`skills install`、`hook`→`hooks install --agent <agent>`（対応エージェントは`--json`の`agents`）、`tool`→`tools install`。**GitHub sourceではツールを検索できても`tools install`はできない**ので、cloneしてlocal sourceにする必要があるとユーザーに伝える
-- `--kind`が未知の引数としてエラー（終了コード`2`）になるのはCLIが0.23.0より古いため。`index build`では直らないので、skill-toolsの更新を案内する
-- `index build`が`warning: hooks（tools） are left out of the index ...`を出したら、その種類は検索に出ない。多くはサブモジュールの未初期化。スキルの検索はそのまま使える
+- **既定ではスキル・配布するフック・`repo-tools.yaml`のツール・テンプレートをまとめて順位付けする。** 何で解決できるか分からないときは`--kind`を付けない。読み込むスキルを探すなど、欲しい種類が決まっているときは`--kind skill|hook|tool|template`（繰り返し可）で絞る。全種類の検索で目当てが埋もれたときも、種類を絞ると上がることがある
+- 結果の`kind`で次のコマンドを選び、`canonicalId`をそのまま渡す: `skill`→`skills install`、`hook`→`hooks install --agent <agent>`（対応エージェントは`--json`の`agents`）、`tool`→`tools install`。`template`（プランや設計判断の記録など、リポジトリにコピーして使うフォルダ）には導入コマンドがまだ無いので、`path`のフォルダの`README.md`の手順で導入する。一覧は`templates list`。**GitHub sourceではツールを検索できても`tools install`はできない**ので、cloneしてlocal sourceにする必要があるとユーザーに伝える
+- `--kind`が未知の引数、または`template`が選べない値としてエラー（終了コード`2`）になるのはCLIが古いため（順に0.23.0・0.24.0より前）。`index build`では直らないので、skill-toolsの更新を案内する
+- `index build`が`warning: hooks（tools・templates） are left out of the index ...`を出したら、その種類は検索に出ない。多くはサブモジュールの未初期化。スキルの検索はそのまま使える
 
-- `index search`は**保存済みsnapshotだけ**を見る。GitHub sourceでもbranchを取り直さないので、スキル・フック・ツールを足した・変えた直後の結果が欲しいなら先に`index build`を走らせる
+- `index search`は**保存済みsnapshotだけ**を見る。GitHub sourceでもbranchを取り直さないので、項目を足した・変えた直後の結果が欲しいなら先に`index build`を走らせる
 - `index build`が書くのはCLI専用のグローバルindexだけ。`skills-site`側のindexは読み書きしない（そちらを更新する目的でこのコマンドを使わない）
 - **indexは既定で7日間キャッシュされる。** ただし各`index build`実行時に登録項目の本文hash・埋め込みmetadata hash・表示用の情報を確認するため、変更は期間内でも反映される。変更が無く7日以内なら`Index is up to date: ...`を出し終了コード`0`で終わる。項目の追加・本文変更・metadata変更を反映するために`--force`は不要（日数を変えるなら`--max-age-days N`、`0`は常に再生成）
-- 再生成が走っても全件を埋め込み直すわけではない。埋め込み対象は各項目の`name`と`description`だけで、本文（`SKILL.md`・ツールの`README.md`）は埋め込みAPIへ送られず、name/descriptionが変わっていない行は前回のベクトルを再利用する。本文は指定index pathのローカルcacheにだけ保持される。本文サイズが1 MiBを超える項目は語彙検索対象外になりstderrに警告する。本文をcacheから破棄するにはindexファイルを削除する
+- 再生成が走っても全件を埋め込み直すわけではない。埋め込み対象は各項目の`name`と`description`だけで、本文（`SKILL.md`・ツールとテンプレートの`README.md`）は埋め込みAPIへ送られず、name/descriptionが変わっていない行は前回のベクトルを再利用する。本文は指定index pathのローカルcacheにだけ保持される。本文サイズが1 MiBを超える項目は語彙検索対象外になりstderrに警告する。本文をcacheから破棄するにはindexファイルを削除する
 - `index search`はpure-Python BM25のUnicode語彙検索と既存の意味検索をRRFで統合する。`score`はRRFの値で最大でも約0.033なので、値の大きさで足切りせず順位と内容で選ぶ。JSONは`canonicalId`と一致語周辺の最大240文字の`snippet`を含み、tableにも`canonical_id`と`snippet`を表示する。本文全文やsnippetをrun logに記録しない。旧index schemaは`index build`で再構築する
 - **index未作成・APIキー未設定・別sourceのindexは非ゼロ終了**であり、空結果として扱わない。一方、fingerprint不一致とindexの古さはstderrの警告にとどまり検索は成功するので、警告だけを理由に`index build`をやり直さない。ただし`warning: N of M result(s) are not in the source's current catalog`（local sourceだけ）が出たら、警告の末尾に列挙されたID（`--json`なら`inSourceCatalog: false`の結果）は各`install`で見つからないので、`index build`してから検索し直す
-- `--json`は`kind` / `score` / `canonicalId` / `path` / `name` / `description` / `tool` / `plugin` / `status` / `snippet` / `inSourceCatalog`を返す（`tool`・`plugin`・`status`はスキル以外では`null`。`tool`は対応AIツールで、CLIツール名ではない）。フックには`agents`、ツールには`install`も付く。`path`はlocalなら絶対パス、GitHubならblob URL、`canonicalId`はスキルがsource repo相対の`SKILL.md` path、フックがフックID、ツールが登録名。table表示は`score` / `kind` / `canonical_id` / `path` / `name` / `snippet`の順。snippetは語彙一致がある場合だけ出る
+- `--json`は`kind` / `score` / `canonicalId` / `path` / `name` / `description` / `tool` / `plugin` / `status` / `snippet` / `inSourceCatalog`を返す（`tool`・`plugin`・`status`はスキル以外では`null`。`tool`は対応AIツールで、CLIツール名ではない）。フックには`agents`、ツールには`install`、テンプレートには`version`と`installTo`も付く。`path`はlocalなら絶対パス、GitHubならblob URL、`canonicalId`はスキルがsource repo相対の`SKILL.md` path、フックがフックID、ツールが登録名、テンプレートが名前。table表示は`score` / `kind` / `canonical_id` / `path` / `name` / `snippet`の順。snippetは語彙一致がある場合だけ出る
 - local sourceのファイル列挙は`git ls-files`（チェックアウト済みのサブモジュールの中も列挙する）。git管理下でないディレクトリではディレクトリ走査へフォールバックし、gitignoreを解釈しないぶん`config show`のfingerprint計算が遅くなる。install時のコピー対象はこの列挙に加えてバンドルコピーの除外/包含ポリシー（`tools/skill-tools/.gitignore`と`.skill-tools`）で絞られる
 
 このリポジトリ内での作業開始時に「関連スキルを探してTODOへ組み込む」流れ自体は`discovering-skills`（`maintenance/plugin/skills/discovering-skills/`）が持つ。検索を手順の一部として回すならそちらに従い、このスキルはCLI単体の使い方として参照する。

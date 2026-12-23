@@ -8,6 +8,18 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.24.0 - 2026-12-23
+
+### Added
+
+- **`skill-tools templates list`**: source の `repo-templates.yaml` が指すフォルダのテンプレート（プランや設計判断の記録など、リポジトリにコピーして使うフォルダ）を、名前・版・既定の導入先・説明で一覧にする。`--json` では、場所・一緒に導入するテンプレート・導入後に行うことも出す。導入のコマンドはまだ無い。
+- `index build` / `index search` の対象にテンプレートを足した。`--kind template` で絞れる。`--json` のテンプレートの結果には `version` と `installTo` が付く。
+- GitHub API の上限に達したときのエラーで、`GITHUB_TOKEN` が未設定なら設定を案内する。
+
+### Changed
+
+- `--kind` を付けない `index search` の結果にテンプレートも混ざる。0.23.x 以前は、この版が作ったインデックスを `unknown kind` で読めない。古い版を併用する端末では、すべて更新する。
+
 ## 0.23.0 - 2026-12-20
 
 ### Added

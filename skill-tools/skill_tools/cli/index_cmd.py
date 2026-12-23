@@ -45,7 +45,7 @@ from .arguments import (
 def _add_index_command(commands) -> None:
     index = commands.add_parser(
         "index",
-        help="build and search the CLI-only index of skills, hooks, and tools (lexical + embeddings)",
+        help="build and search the CLI-only index of skills, hooks, tools, and templates (lexical + embeddings)",
         description=(
             "The CLI's own index (index.path), separate from the skills site's index. "
             "Building needs OPENROUTER_API_KEY in the environment (or in tools/skill-tools/.env "
@@ -63,10 +63,10 @@ def _add_search_command(sub) -> None:
         "search",
         help="search the CLI-only global index snapshot",
         description=(
-            "Rank the skills, distributable hooks, and registered tools in the saved index "
-            "together; --kind narrows the search. The `canonicalId` of a result is what "
+            "Rank the skills, distributable hooks, registered tools, and templates in the "
+            "saved index together; --kind narrows the search. The `canonicalId` of a result is what "
             "`skills install`, `hooks install`, or `tools install` accepts for its kind "
-            "(`tools install` needs a local source). "
+            "(`tools install` needs a local source); a template's is its name in `templates list`. "
             "A GitHub source is not fetched again. A missing index, a missing API key, or an "
             "index of another source exits non-zero; a fingerprint mismatch or an old index only warns. With a local source, results no "
             "longer in the source's catalog are warned about (`inSourceCatalog: false` in "
@@ -76,6 +76,7 @@ def _add_search_command(sub) -> None:
             'skill-tools index search --query "search skills locally with vectors"',
             'skill-tools index search -q "..." --kind skill --top 5 --json',
             'skill-tools index search -q "..." --kind hook --kind tool',
+            'skill-tools index search -q "..." --kind template',
         ),
     )
     _add_runtime_arguments(search)
@@ -96,9 +97,9 @@ def _add_build_index_command(sub) -> None:
         help="rebuild the CLI-only global index from the configured source",
         description=(
             "Write the CLI index for the configured source: its skills, distributable hooks, "
-            "and registered tools. The rebuild is skipped while the index is younger than "
+            "registered tools, and templates. The rebuild is skipped while the index is younger than "
             "--max-age-days and the entries and the embedding settings are unchanged. When the "
-            "hook or tool catalog cannot be read, that kind is left out with a warning."
+            "hook, tool, or template catalog cannot be read, that kind is left out with a warning."
         ),
         epilog=_examples("skill-tools index build", "skill-tools index build --force"),
     )
@@ -232,6 +233,10 @@ def _result_payload(result: SearchResult, in_source_catalog: bool | None) -> dic
         payload["agents"] = list(result.agents)
     if result.install is not None:
         payload["install"] = result.install
+    if result.version is not None:
+        payload["version"] = result.version
+    if result.install_to is not None:
+        payload["installTo"] = result.install_to
     return payload
 
 

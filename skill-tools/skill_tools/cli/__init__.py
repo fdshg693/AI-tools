@@ -51,6 +51,7 @@ from .skills_cmd import SKILLS_LIST_COMMANDS, SKILLS_SCOPED_COMMANDS, _add_skill
 from .skills_manage import check_installed_options, command_unmanaged_all_projects
 from .status_cmd import _add_status_command, _command_status
 from .store_cmd import STORE_COMMANDS, _add_store_command
+from .templates_cmd import TEMPLATES_COMMANDS, _add_templates_command
 from .tools_cmd import TOOLS_COMMANDS, _add_tools_command
 from .workflows_cmd import _add_workflow_command, _command_workflow
 
@@ -71,7 +72,7 @@ def maybe_print_version(argv: Sequence[str] | None, command_name: str) -> bool:
 
 COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("install & manage", ("skills", "hooks", "lock", "store")),
-    ("browse the source", ("tools", "workflows", "index")),
+    ("browse the source", ("tools", "templates", "workflows", "index")),
     ("state & setup", ("status", "doctor", "projects", "config", "self-update")),
     ("feedback", ("feedback",)),
 )
@@ -107,9 +108,10 @@ def build_parser(*, prog: str = "skill-tools") -> argparse.ArgumentParser:
         description=(
             "List, install, update, and remove the Agent Skills registered in ai-tools.yaml "
             "and the agent hooks published by repo-hooks.yaml, list and install the tools in "
-            "repo-tools.yaml, browse repo-workflows.yaml, and search the skills. "
+            "repo-tools.yaml, list the templates in repo-templates.yaml, browse "
+            "repo-workflows.yaml, and search all of them but the workflows. "
             "Commands are `skill-tools <group> <verb>`: a group is a plural noun for things "
-            "you can count (skills, hooks, tools, workflows, projects) or a singular one "
+            "you can count (skills, hooks, tools, templates, workflows, projects) or a singular one "
             "(config, store, index, feedback), and the same verb means the same thing in "
             "every group (list: the catalog; installed: what is managed here; install / "
             "update / sync / remove). Only commands that span groups stand alone: status, "
@@ -122,6 +124,7 @@ def build_parser(*, prog: str = "skill-tools") -> argparse.ArgumentParser:
     _add_lock_command(commands)
     _add_store_command(commands)
     _add_tools_command(commands)
+    _add_templates_command(commands)
     _add_workflow_command(commands)
     _add_index_command(commands)
     _add_status_command(commands)
@@ -151,6 +154,7 @@ _PLAIN_COMMANDS = {
     **{("skills", name): handler for name, handler in SKILLS_LIST_COMMANDS.items()},
     ("hooks", "list"): _command_hooks_list,
     **{("tools", name): handler for name, handler in TOOLS_COMMANDS.items()},
+    **{("templates", name): handler for name, handler in TEMPLATES_COMMANDS.items()},
     ("workflows", "list"): _command_workflow,
     ("workflows", "show"): _command_workflow,
     **{("store", name): handler for name, handler in STORE_COMMANDS.items()},

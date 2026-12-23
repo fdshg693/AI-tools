@@ -132,11 +132,45 @@ class HookRecord:
 
 
 @dataclass(frozen=True)
+class TemplateFile:
+    """One file a template distributes; ``install_path`` is relative to its destination.
+
+    ``kind`` is how an update treats it: ``managed``, ``sectioned``, or ``seed``.
+    """
+
+    source_path: PurePosixPath
+    install_path: PurePosixPath
+    kind: str
+
+
+@dataclass(frozen=True)
+class TemplateInclude:
+    """Another template installed along, below the including template's destination."""
+
+    template: str
+    install_to: PurePosixPath
+
+
+@dataclass(frozen=True)
+class TemplateRecord:
+    """One template from its template.toml, with every file it distributes."""
+
+    name: str
+    version: str
+    description: str
+    directory: PurePosixPath
+    install_to: PurePosixPath
+    files: tuple[TemplateFile, ...]
+    includes: tuple[TemplateInclude, ...]
+    after_install: str | None
+
+
+@dataclass(frozen=True)
 class IndexEntry:
     """One searchable item of any kind, as the index build sees it.
 
-    ``(kind, canonical_id)`` is unique; ``canonical_id`` is what the matching
-    ``install`` command accepts. ``path`` is source-relative and for display.
+    ``(kind, canonical_id)`` is unique; ``canonical_id`` is what the kind's own
+    commands accept. ``path`` is source-relative and for display.
     ``attributes`` holds the JSON-ready row fields only this kind has.
     """
 
@@ -166,7 +200,8 @@ class SearchResult:
     """A ranked search result from a CLI index snapshot.
 
     ``tool`` (the AI tool a skill is for), ``plugin``, and ``status`` are set for
-    skills only, ``agents`` for hooks only, and ``install`` for tools only.
+    skills only, ``agents`` for hooks only, ``install`` for tools only, and
+    ``version`` and ``install_to`` for templates only.
     """
 
     kind: str
@@ -181,3 +216,5 @@ class SearchResult:
     status: str | None = None
     agents: tuple[str, ...] | None = None
     install: str | None = None
+    version: str | None = None
+    install_to: str | None = None

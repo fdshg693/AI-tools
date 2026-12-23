@@ -174,6 +174,8 @@ def search_index(
                 status=None if status is None else status["key"],
                 agents=None if agents is None else tuple(agents),
                 install=row.get("install"),
+                version=row.get("version"),
+                install_to=row.get("installTo"),
             )
         )
     return results

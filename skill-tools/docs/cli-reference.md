@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.23.7。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.24.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -8,12 +8,13 @@
 usage: skill-tools [-h] <command> ...
 
 List, install, update, and remove the Agent Skills registered in ai-tools.yaml and the agent hooks
-published by repo-hooks.yaml, list and install the tools in repo-tools.yaml, browse
-repo-workflows.yaml, and search the skills. Commands are `skill-tools <group> <verb>`: a group is
-a plural noun for things you can count (skills, hooks, tools, workflows, projects) or a singular
-one (config, store, index, feedback), and the same verb means the same thing in every group (list:
-the catalog; installed: what is managed here; install / update / sync / remove). Only commands
-that span groups stand alone: status, doctor, lock, self-update.
+published by repo-hooks.yaml, list and install the tools in repo-tools.yaml, list the templates in
+repo-templates.yaml, browse repo-workflows.yaml, and search all of them but the workflows.
+Commands are `skill-tools <group> <verb>`: a group is a plural noun for things you can count
+(skills, hooks, tools, templates, workflows, projects) or a singular one (config, store, index,
+feedback), and the same verb means the same thing in every group (list: the catalog; installed:
+what is managed here; install / update / sync / remove). Only commands that span groups stand
+alone: status, doctor, lock, self-update.
 
 positional arguments:
   <command>
@@ -26,9 +27,10 @@ positional arguments:
       store             inspect and maintain the shared skill store used by --mode link
     browse the source:
       tools             list and install the tools registered in repo-tools.yaml
+      templates         list the templates in repo-templates.yaml
       workflows         browse purpose-oriented skill workflows
-      index             build and search the CLI-only index of skills, hooks, and tools (lexical +
-                        embeddings)
+      index             build and search the CLI-only index of skills, hooks, tools, and templates
+                        (lexical + embeddings)
     state & setup:
       status            show whether managed skills and hooks are up to date, drifted, or gone
                         (changes nothing)
@@ -935,6 +937,57 @@ examples:
   skill-tools tools install aim tav
 ```
 
+## skill-tools templates
+
+```text
+usage: skill-tools templates [-h] <templates command> ...
+
+Folders to copy into a repository and keep there (plans, decision records, ...), from the folder
+that the source's repo-templates.yaml points to. Each template has its own version, declared in
+its template.toml. Nothing is written.
+
+positional arguments:
+  <templates command>
+    list               list templates as name, version, default destination, and summary
+
+options:
+  -h, --help           show this help message and exit
+```
+
+### skill-tools templates list
+
+```text
+usage: skill-tools templates list [-h] [--config CONFIG] [--source {local,github}] [--repo REPO]
+                                  [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
+                                  [--github-ref GITHUB_REF] [--index-path INDEX_PATH] [--json]
+
+Print `name<TAB>version<TAB>default destination<TAB>summary`; the resolved source goes to stderr.
+The destination is relative to the adopting repository's root (`.` is the root itself). --json
+adds the template's location, the templates installed with it, and what to do after copying. A
+GitHub source is read with one API request per template; set GITHUB_TOKEN when the rate limit is
+hit.
+
+options:
+  -h, --help            show this help message and exit
+  --config CONFIG       path to skill-tools.yaml
+  --source {local,github}
+                        override the configured skill catalog source
+  --repo REPO           local repository clone (with --source local)
+  --github-owner GITHUB_OWNER
+                        GitHub owner override
+  --github-repo GITHUB_REPOSITORY
+                        GitHub repository override
+  --github-ref GITHUB_REF
+                        GitHub ref override
+  --index-path INDEX_PATH
+                        override the CLI index path
+  --json                write the templates as JSON
+
+examples:
+  skill-tools templates list
+  skill-tools templates list --json
+```
+
 ## skill-tools workflows
 
 ```text
@@ -1036,10 +1089,10 @@ usage: skill-tools index build [-h] [--config CONFIG] [--source {local,github}] 
                                [--github-ref GITHUB_REF] [--index-path INDEX_PATH] [--force]
                                [--max-age-days MAX_AGE_DAYS]
 
-Write the CLI index for the configured source: its skills, distributable hooks, and registered
-tools. The rebuild is skipped while the index is younger than --max-age-days and the entries and
-the embedding settings are unchanged. When the hook or tool catalog cannot be read, that kind is
-left out with a warning.
+Write the CLI index for the configured source: its skills, distributable hooks, registered tools,
+and templates. The rebuild is skipped while the index is younger than --max-age-days and the
+entries and the embedding settings are unchanged. When the hook, tool, or template catalog cannot
+be read, that kind is left out with a warning.
 
 options:
   -h, --help            show this help message and exit
@@ -1071,15 +1124,15 @@ examples:
 usage: skill-tools index search [-h] [--config CONFIG] [--source {local,github}] [--repo REPO]
                                 [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
                                 [--github-ref GITHUB_REF] [--index-path INDEX_PATH] --query QUERY
-                                [--kind {skill,hook,tool}] [--top TOP] [--json]
+                                [--kind {skill,hook,tool,template}] [--top TOP] [--json]
 
-Rank the skills, distributable hooks, and registered tools in the saved index together; --kind
-narrows the search. The `canonicalId` of a result is what `skills install`, `hooks install`, or
-`tools install` accepts for its kind (`tools install` needs a local source). A GitHub source is
-not fetched again. A missing index, a missing API key, or an index of another source exits
-non-zero; a fingerprint mismatch or an old index only warns. With a local source, results no
-longer in the source's catalog are warned about (`inSourceCatalog: false` in --json); run `index
-build` to refresh.
+Rank the skills, distributable hooks, registered tools, and templates in the saved index together;
+--kind narrows the search. The `canonicalId` of a result is what `skills install`, `hooks
+install`, or `tools install` accepts for its kind (`tools install` needs a local source); a
+template's is its name in `templates list`. A GitHub source is not fetched again. A missing index,
+a missing API key, or an index of another source exits non-zero; a fingerprint mismatch or an old
+index only warns. With a local source, results no longer in the source's catalog are warned about
+(`inSourceCatalog: false` in --json); run `index build` to refresh.
 
 options:
   -h, --help            show this help message and exit
@@ -1096,7 +1149,7 @@ options:
   --index-path INDEX_PATH
                         override the CLI index path
   --query, -q QUERY     search query
-  --kind {skill,hook,tool}
+  --kind {skill,hook,tool,template}
                         search only this kind; repeatable (default: every kind)
   --top, -k TOP         number of results to show
   --json                write results as JSON
@@ -1105,6 +1158,7 @@ examples:
   skill-tools index search --query "search skills locally with vectors"
   skill-tools index search -q "..." --kind skill --top 5 --json
   skill-tools index search -q "..." --kind hook --kind tool
+  skill-tools index search -q "..." --kind template
 ```
 
 ## skill-tools status
