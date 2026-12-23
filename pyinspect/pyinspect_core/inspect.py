@@ -68,6 +68,20 @@ class InspectOutcome:
     index_path: Path | None
 
 
+@dataclass(frozen=True)
+class _InspectPlan:
+    fetch: bool
+    state_name: str
+    reason: str
+    read_wheel: WheelFile | None
+    import_wheel: WheelFile | None
+    do_import: bool
+    module: str | None
+    max_bytes: int
+    session: requests.Session | None
+    runner: ImportRunner
+
+
 def _default_import_runner(wheel_path: Path, module: str) -> ImportResult:
     return run_isolated_import(wheel_path, module)
 
@@ -236,6 +250,120 @@ def _apply_import(
     write_state(directory, state)
 
 
+def _import_from_entry(directory: Path, plan: _InspectPlan) -> ImportResult:
+    wheel_path = None
+    if plan.import_wheel is not None:
+        wheel_path = _ensure_wheel(
+            plan.import_wheel, directory / WHEELS_DIRNAME, session=plan.session
+        )
+    return _run_import(
+        tree_root=directory / TREE_DIRNAME,
+        wheel_path=wheel_path,
+        module=plan.module,
+        runner=plan.runner,
+    )
+
+
+def _can_reuse_fetched(existing: CacheState, plan: _InspectPlan) -> bool:
+    if existing.status != "fetched":
+        return False
+    selected_name = plan.read_wheel.filename if plan.fetch and plan.read_wheel is not None else None
+    return selected_name is None or existing.read_wheel == selected_name
+
+
+def _reuse_fetched(
+    final: Path,
+    release: ProjectRelease,
+    existing: CacheState,
+    plan: _InspectPlan,
+) -> InspectOutcome:
+    index_path = final / INDEX_NAME
+    snap_release = _release_from_snapshot(final / SNAPSHOT_NAME, release)
+    _write_index_file(
+        final,
+        snap_release,
+        state=existing.status,
+        reason=plan.reason,
+        import_lines=_import_lines_from_index(index_path),
+    )
+    if not plan.do_import:
+        return InspectOutcome(EXIT_SUCCESS, index_path)
+    if not (existing.import_done and existing.import_ok):
+        result = _import_from_entry(final, plan)
+        _apply_import(final, snap_release, existing, result)
+        code = EXIT_SUCCESS if result.ok else EXIT_IMPORT_FAILED
+        return InspectOutcome(code, index_path)
+    return InspectOutcome(
+        EXIT_SUCCESS if existing.import_ok else EXIT_IMPORT_FAILED,
+        index_path,
+    )
+
+
+def _populate_entry(
+    directory: Path,
+    release: ProjectRelease,
+    plan: _InspectPlan,
+) -> ImportResult | None:
+    (directory / SNAPSHOT_NAME).write_text(dump_release_snapshot(release), encoding="utf-8")
+    import_result: ImportResult | None = None
+
+    if plan.fetch and plan.read_wheel is not None:
+        wheels_dir = directory / WHEELS_DIRNAME
+        wheels_dir.mkdir()
+        read_path = _ensure_wheel(plan.read_wheel, wheels_dir, session=plan.session)
+        extract_wheel(read_path, directory / TREE_DIRNAME)
+        if plan.do_import:
+            import_result = _import_from_entry(directory, plan)
+    elif plan.do_import:
+        import_result = ImportResult(
+            False,
+            plan.module,
+            [],
+            "metadata-only; not importing",
+        )
+
+    import_lines = format_import_lines(import_result) if import_result is not None else None
+    _write_index_file(
+        directory,
+        release,
+        state=plan.state_name,
+        reason=plan.reason,
+        import_lines=import_lines,
+    )
+    write_state(
+        directory,
+        CacheState(
+            status="fetched" if plan.fetch else "metadata-only",
+            reason=plan.state_name,
+            max_bytes=plan.max_bytes,
+            read_wheel=plan.read_wheel.filename if plan.read_wheel and plan.fetch else None,
+            import_wheel=plan.import_wheel.filename if plan.import_wheel and plan.fetch else None,
+            import_done=bool(plan.do_import),
+            import_ok=bool(import_result is not None and import_result.ok),
+        ),
+    )
+    return import_result
+
+
+def _replace_entry(
+    final: Path,
+    release: ProjectRelease,
+    plan: _InspectPlan,
+) -> ImportResult | None:
+    staging = staging_dir(final)
+    if staging.exists():
+        shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True)
+
+    try:
+        import_result = _populate_entry(staging, release, plan)
+        atomic_replace(staging, final)
+    except Exception:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    return import_result
+
+
 def run_inspect(
     specifier: str,
     *,
@@ -261,6 +389,19 @@ def run_inspect(
         release, pinned=spec.pinned, do_import=do_import, max_bytes=limit
     )
 
+    plan = _InspectPlan(
+        fetch=fetch,
+        state_name=state_name,
+        reason=reason,
+        read_wheel=read_wheel,
+        import_wheel=import_wheel,
+        do_import=do_import,
+        module=module,
+        max_bytes=limit,
+        session=session,
+        runner=runner,
+    )
+
     final = cache_dir(root, release.name, release.version)
     lock_path = final.parent / LOCK_NAME
 
@@ -268,105 +409,13 @@ def run_inspect(
         remove_incomplete(final)
         existing = load_state(final) if is_complete(final) else None
 
-        if existing is not None and existing.status == "fetched":
-            selected_name = read_wheel.filename if fetch and read_wheel is not None else None
-            if selected_name is None or existing.read_wheel == selected_name:
-                index_path = final / INDEX_NAME
-                snap_release = _release_from_snapshot(final / SNAPSHOT_NAME, release)
-                _write_index_file(
-                    final,
-                    snap_release,
-                    state=existing.status,
-                    reason=reason,
-                    import_lines=_import_lines_from_index(index_path),
-                )
-                retry_import = do_import and not (existing.import_done and existing.import_ok)
-                if retry_import:
-                    wheel_path = None
-                    if import_wheel is not None:
-                        wheel_path = _ensure_wheel(
-                            import_wheel, final / WHEELS_DIRNAME, session=session
-                        )
-                    result = _run_import(
-                        tree_root=final / TREE_DIRNAME,
-                        wheel_path=wheel_path,
-                        module=module,
-                        runner=runner,
-                    )
-                    _apply_import(final, snap_release, existing, result)
-                    code = EXIT_SUCCESS if result.ok else EXIT_IMPORT_FAILED
-                    return InspectOutcome(code, index_path)
-                if do_import:
-                    return InspectOutcome(
-                        EXIT_SUCCESS if existing.import_ok else EXIT_IMPORT_FAILED,
-                        index_path,
-                    )
-                return InspectOutcome(EXIT_SUCCESS, index_path)
+        if existing is not None and _can_reuse_fetched(existing, plan):
+            return _reuse_fetched(final, release, existing, plan)
 
         if existing is not None and existing.status == "metadata-only" and not fetch:
             return InspectOutcome(EXIT_METADATA_ONLY, final / INDEX_NAME)
 
-        staging = staging_dir(final)
-        if staging.exists():
-            shutil.rmtree(staging, ignore_errors=True)
-        staging.mkdir(parents=True)
-
-        try:
-            (staging / SNAPSHOT_NAME).write_text(dump_release_snapshot(release), encoding="utf-8")
-            import_lines: list[str] | None = None
-            import_result: ImportResult | None = None
-            stored_read = read_wheel.filename if read_wheel and fetch else None
-            stored_import = import_wheel.filename if import_wheel and fetch else None
-
-            if fetch and read_wheel is not None:
-                wheels_dir = staging / WHEELS_DIRNAME
-                wheels_dir.mkdir()
-                read_path = _ensure_wheel(read_wheel, wheels_dir, session=session)
-                extract_wheel(read_path, staging / TREE_DIRNAME)
-                if do_import:
-                    import_path = read_path
-                    if import_wheel is not None:
-                        import_path = _ensure_wheel(import_wheel, wheels_dir, session=session)
-                    import_result = _run_import(
-                        tree_root=staging / TREE_DIRNAME,
-                        wheel_path=import_path if import_wheel is not None else None,
-                        module=module,
-                        runner=runner,
-                    )
-                    import_lines = format_import_lines(import_result)
-            elif do_import:
-                import_result = ImportResult(
-                    False,
-                    module,
-                    [],
-                    "metadata-only; not importing",
-                )
-                import_lines = format_import_lines(import_result)
-
-            index_state = state_name
-            _write_index_file(
-                staging,
-                release,
-                state=index_state,
-                reason=reason,
-                import_lines=import_lines,
-            )
-            write_state(
-                staging,
-                CacheState(
-                    status="fetched" if fetch else "metadata-only",
-                    reason=state_name,
-                    max_bytes=limit,
-                    read_wheel=stored_read,
-                    import_wheel=stored_import,
-                    import_done=bool(do_import),
-                    import_ok=bool(import_result is not None and import_result.ok),
-                ),
-            )
-            atomic_replace(staging, final)
-        except Exception:
-            shutil.rmtree(staging, ignore_errors=True)
-            raise
+        import_result = _replace_entry(final, release, plan)
 
         index_path = final / INDEX_NAME
         if not fetch:
