@@ -7,11 +7,11 @@ import json
 import re
 import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
-import requests
 from packaging.specifiers import SpecifierSet
 from packaging.tags import sys_tags
 from packaging.utils import InvalidWheelFilename, parse_wheel_filename
@@ -19,6 +19,11 @@ from packaging.version import InvalidVersion, Version
 
 from pyinspect_core.config import DEFAULT_HTTP_TIMEOUT, PYPI_JSON_BASE
 from pyinspect_core.environment import user_agent
+
+if TYPE_CHECKING:
+    import requests
+
+# ``requests`` is most of the startup time, so only the functions that send a request import it.
 
 _PEP503_SEP = re.compile(r"[-_.]+")
 _SPEC_SPLIT = re.compile(r"^(.+?)==(.+)$")
@@ -71,6 +76,7 @@ class ProjectRelease:
     yanked_reason: str | None
     wheels: list[WheelFile]
     raw_info: dict[str, Any]
+    checked_at: str | None = None  # when PyPI returned this; None in older caches
 
 
 def normalize_name(name: str) -> str:
@@ -122,6 +128,8 @@ def fetch_project_json(
     timeout: float = DEFAULT_HTTP_TIMEOUT,
 ) -> dict[str, Any]:
     """GET ``/pypi/<name>/json`` or ``/pypi/<name>/<version>/json``."""
+    import requests
+
     name = quote(spec.name, safe="-_.")
     if spec.pinned:
         url = f"{PYPI_JSON_BASE}/{name}/{quote(spec.version or '', safe='+.')}/json"
@@ -221,6 +229,7 @@ def parse_release(payload: dict[str, Any]) -> ProjectRelease:
         yanked_reason=yanked_reason,
         wheels=wheels,
         raw_info=info,
+        checked_at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     )
 
 
@@ -268,14 +277,17 @@ def select_read_wheel(wheels: list[WheelFile], *, allow_yanked: bool) -> WheelFi
     return ranked[0]
 
 
+def runs_here(filename: str, requires_python: str | None) -> bool:
+    """Whether the current interpreter can install this wheel."""
+    return _python_compatible(requires_python) and _matches_sys_tags(filename)
+
+
 def select_import_wheel(wheels: list[WheelFile], *, allow_yanked: bool) -> WheelFile | None:
     """Current interpreter tags only. Tie-break: size, filename."""
     candidates = [
         w
         for w in wheels
-        if (allow_yanked or not w.yanked)
-        and _python_compatible(w.requires_python)
-        and _matches_sys_tags(w.filename)
+        if (allow_yanked or not w.yanked) and runs_here(w.filename, w.requires_python)
     ]
     if not candidates:
         return None
@@ -290,6 +302,8 @@ def download_wheel(
     timeout: float = DEFAULT_HTTP_TIMEOUT,
 ) -> None:
     """GET ``wheel.url`` and verify size + sha256 against the JSON record."""
+    import requests
+
     dest.parent.mkdir(parents=True, exist_ok=True)
     getter = session.get if session is not None else requests.get
     try:
@@ -333,7 +347,7 @@ def download_wheel(
 
 
 def dump_release_snapshot(release: ProjectRelease) -> str:
-    """JSON snapshot stored next to index.md so a later --import can rebuild."""
+    """JSON snapshot stored next to index.md so a later run can rebuild it offline."""
     payload = {
         "name": release.name,
         "version": release.version,
@@ -343,5 +357,29 @@ def dump_release_snapshot(release: ProjectRelease) -> str:
         "home_page": release.home_page,
         "yanked": release.yanked,
         "yanked_reason": release.yanked_reason,
+        "checked_at": release.checked_at,
     }
     return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+
+
+def load_release_snapshot(path: Path) -> ProjectRelease | None:
+    """Read back ``dump_release_snapshot``. The wheel list is not stored, so it is empty."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or not data.get("name") or not data.get("version"):
+        return None
+    return ProjectRelease(
+        name=str(data["name"]),
+        version=str(data["version"]),
+        summary=str(data.get("summary") or ""),
+        requires_python=data.get("requires_python") or None,
+        requires_dist=list(data.get("requires_dist") or []),
+        home_page=str(data.get("home_page") or ""),
+        yanked=bool(data.get("yanked")),
+        yanked_reason=data.get("yanked_reason"),
+        wheels=[],
+        raw_info={},
+        checked_at=data.get("checked_at") or None,
+    )

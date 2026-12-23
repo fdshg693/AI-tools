@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from packaging.version import InvalidVersion, Version
+
 from pyinspect_core.pypi import normalize_name
 
 COMPLETE_NAME = ".complete"
@@ -70,6 +72,28 @@ class CacheState:
 
 def cache_dir(root: Path, name: str, version: str) -> Path:
     return root / normalize_name(name) / version
+
+
+def fetched_versions(root: Path, name: str) -> dict[Version, Path]:
+    """Cached versions of ``name`` whose files were downloaded, oldest first."""
+    project = root / normalize_name(name)
+    found: dict[Version, Path] = {}
+    if not project.is_dir():
+        return found
+    for directory in project.iterdir():
+        try:
+            version = Version(directory.name)
+        except InvalidVersion:  # the lock file and the working directories
+            continue
+        state = load_state(directory)
+        if state is not None and state.status == "fetched":
+            found[version] = directory
+    return dict(sorted(found.items()))
+
+
+def find_fetched(root: Path, name: str, version: str) -> Path | None:
+    """Directories use PyPI's spelling, so compare versions: ``1.0`` finds ``1.0.0``."""
+    return fetched_versions(root, name).get(Version(version))
 
 
 def staging_dir(final: Path) -> Path:

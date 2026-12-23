@@ -9,6 +9,7 @@ Example (after ``uv tool install --editable tools/pyinspect``):
 
     pyinspect requests
     pyinspect requests==2.32.3
+    pyinspect requests==2.32.3 --refresh
     pyinspect beautifulsoup4 --import --module bs4
     pyinspect requests --symbol Session.get
 """
@@ -74,6 +75,16 @@ def build_parser() -> argparse.ArgumentParser:
             "package code. Cannot be combined with --import."
         ),
     )
+    parser.add_argument(
+        "--refresh",
+        action="store_true",
+        help=(
+            "Ask PyPI again for a pinned version that is already cached, to update its "
+            "yanked state or to pick up a wheel added later. Without this flag such a "
+            "version is read from the cache with no request. The wheel is downloaded "
+            "again only if the choice changes. A name without a version always asks PyPI."
+        ),
+    )
     return parser
 
 
@@ -107,6 +118,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             do_import=args.do_import,
             module=args.module,
             symbol=args.symbol,
+            refresh=args.refresh,
             output_dir=get_output_dir(),
             max_bytes=max_bytes,
         )

@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-
-import requests
+from typing import TYPE_CHECKING
 
 from pyinspect_core.cache import (
     INDEX_NAME,
@@ -20,7 +18,8 @@ from pyinspect_core.cache import (
     atomic_replace,
     cache_dir,
     exclusive_lock,
-    is_complete,
+    fetched_versions,
+    find_fetched,
     load_state,
     remove_incomplete,
     staging_dir,
@@ -53,17 +52,24 @@ from pyinspect_core.index import (
 from pyinspect_core.layout import find_roots, typed_summary
 from pyinspect_core.pypi import (
     ProjectRelease,
+    RuntimeRequestError,
+    Specifier,
     UsageError,
     WheelFile,
     download_wheel,
     dump_release_snapshot,
     fetch_project_json,
+    load_release_snapshot,
     parse_release,
     parse_specifier,
+    runs_here,
     select_import_wheel,
     select_read_wheel,
 )
 from pyinspect_core.surface import SymbolSearch, format_surface, parse_symbol, search_symbol
+
+if TYPE_CHECKING:
+    import requests
 
 ImportRunner = Callable[[Path, str], ImportResult]
 
@@ -123,31 +129,7 @@ def _decide(
             read,
             import_w,
         )
-    reason = f"downloaded {read.filename} ({read.size} bytes)"
-    return True, "fetched", reason, read, import_w
-
-
-def _release_from_snapshot(snapshot: Path, release: ProjectRelease) -> ProjectRelease:
-    if not snapshot.is_file():
-        return release
-    try:
-        data = json.loads(snapshot.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return release
-    if not isinstance(data, dict):
-        return release
-    return ProjectRelease(
-        name=str(data.get("name") or release.name),
-        version=str(data.get("version") or release.version),
-        summary=str(data.get("summary") or release.summary),
-        requires_python=data.get("requires_python") or release.requires_python,
-        requires_dist=list(data.get("requires_dist") or release.requires_dist),
-        home_page=str(data.get("home_page") or release.home_page),
-        yanked=bool(data.get("yanked")) if "yanked" in data else release.yanked,
-        yanked_reason=data.get("yanked_reason", release.yanked_reason),
-        wheels=release.wheels,
-        raw_info=release.raw_info,
-    )
+    return True, "fetched", f"{read.filename} ({read.size} bytes)", read, import_w
 
 
 def _import_lines_from_index(index_path: Path) -> list[str] | None:
@@ -224,29 +206,93 @@ def _run_import(
     return runner(wheel_path, chosen)
 
 
-def _apply_import(
+def _import_is_cached(directory: Path, state: CacheState, module: str | None) -> bool:
+    requested, _error = resolve_module(directory / TREE_DIRNAME, module)
+    return state.import_ok and state.import_module == requested
+
+
+def _local_import_wheel(directory: Path, state: CacheState, release: ProjectRelease) -> Path | None:
+    """A downloaded wheel that this interpreter can install.
+
+    Only the recorded names: an interrupted download can leave a partial file.
+    """
+    for name in (state.import_wheel, state.read_wheel):
+        if name and runs_here(name, release.requires_python):
+            path = directory / WHEELS_DIRNAME / name
+            if path.is_file():
+                return path
+    return None
+
+
+def _reuse_tree(
     directory: Path,
     release: ProjectRelease,
     state: CacheState,
-    result: ImportResult,
-) -> None:
-    import_lines = format_import_lines(result)
+    *,
+    do_import: bool,
+    module: str | None,
+    wheel_path: Path | None,
+    runner: ImportRunner,
+) -> InspectOutcome:
+    """Rewrite the index of a downloaded tree, and import again if that is needed."""
     index_path = directory / INDEX_NAME
-    if index_path.is_file():
-        updated = upsert_import_section(index_path.read_text(encoding="utf-8"), import_lines)
-        index_path.write_text(updated, encoding="utf-8")
-    else:
-        _write_index_file(
-            directory,
-            release,
-            state=state.status if state.status == "fetched" else state.reason,
-            reason=state.reason,
-            import_lines=import_lines,
-        )
+    reason = state.read_wheel or "(unknown)"
+    read_path = directory / WHEELS_DIRNAME / reason
+    if read_path.is_file():
+        reason += f" ({read_path.stat().st_size} bytes)"
+    _write_index_file(
+        directory,
+        release,
+        state=state.status,
+        reason=reason,
+        import_lines=_import_lines_from_index(index_path),
+    )
+    if not do_import or _import_is_cached(directory, state, module):
+        return InspectOutcome(EXIT_SUCCESS, index_path)
+
+    result = _run_import(
+        tree_root=directory / TREE_DIRNAME,
+        wheel_path=wheel_path,
+        module=module,
+        runner=runner,
+    )
+    updated = upsert_import_section(
+        index_path.read_text(encoding="utf-8"), format_import_lines(result)
+    )
+    index_path.write_text(updated, encoding="utf-8")
     state.import_done = True
     state.import_ok = result.ok
     state.import_module = result.module
     write_state(directory, state)
+    return InspectOutcome(EXIT_SUCCESS if result.ok else EXIT_IMPORT_FAILED, index_path)
+
+
+def _inspect_offline(
+    final: Path,
+    *,
+    do_import: bool,
+    module: str | None,
+    runner: ImportRunner,
+) -> InspectOutcome | None:
+    """Answer from the cache alone, or return None. The caller holds the lock."""
+    state = load_state(final)
+    release = load_release_snapshot(final / SNAPSHOT_NAME)
+    if state is None or state.status != "fetched" or release is None:
+        return None
+    wheel_path = None
+    if do_import and not _import_is_cached(final, state, module):
+        wheel_path = _local_import_wheel(final, state, release)
+        if wheel_path is None:
+            return None
+    return _reuse_tree(
+        final,
+        release,
+        state,
+        do_import=do_import,
+        module=module,
+        wheel_path=wheel_path,
+        runner=runner,
+    )
 
 
 def _inspect_locked(
@@ -260,47 +306,34 @@ def _inspect_locked(
     session: requests.Session | None,
     runner: ImportRunner,
 ) -> InspectOutcome:
-    """Reuse or fill the cache directory. The caller holds the lock."""
+    """Reuse or fill the cache directory with a fresh ``release``. The caller holds the lock."""
     fetch, state_name, reason, read_wheel, import_wheel = _decide(
         release, pinned=pinned, do_import=do_import, max_bytes=limit
     )
 
     remove_incomplete(final)
-    existing = load_state(final) if is_complete(final) else None
+    existing = load_state(final)
 
     if existing is not None and existing.status == "fetched":
-        selected_name = read_wheel.filename if fetch and read_wheel is not None else None
-        if selected_name is None or existing.read_wheel == selected_name:
-            index_path = final / INDEX_NAME
-            snap_release = _release_from_snapshot(final / SNAPSHOT_NAME, release)
-            _write_index_file(
+        if not fetch or read_wheel is None or existing.read_wheel == read_wheel.filename:
+            (final / SNAPSHOT_NAME).write_text(dump_release_snapshot(release), encoding="utf-8")
+            wheel_path = None
+            if (
+                do_import
+                and import_wheel is not None
+                and not _import_is_cached(final, existing, module)
+            ):
+                wheel_path = _ensure_wheel(import_wheel, final / WHEELS_DIRNAME, session=session)
+                existing.import_wheel = import_wheel.filename
+            return _reuse_tree(
                 final,
-                snap_release,
-                state=existing.status,
-                reason=reason,
-                import_lines=_import_lines_from_index(index_path),
+                release,
+                existing,
+                do_import=do_import,
+                module=module,
+                wheel_path=wheel_path,
+                runner=runner,
             )
-            requested, _error = resolve_module(final / TREE_DIRNAME, module)
-            reusable = existing.import_ok and existing.import_module == requested
-            if do_import and not reusable:
-                wheel_path = None
-                if import_wheel is not None:
-                    wheel_path = _ensure_wheel(
-                        import_wheel, final / WHEELS_DIRNAME, session=session
-                    )
-                result = _run_import(
-                    tree_root=final / TREE_DIRNAME,
-                    wheel_path=wheel_path,
-                    module=module,
-                    runner=runner,
-                )
-                _apply_import(final, snap_release, existing, result)
-                code = EXIT_SUCCESS if result.ok else EXIT_IMPORT_FAILED
-                return InspectOutcome(code, index_path)
-            return InspectOutcome(EXIT_SUCCESS, index_path)
-
-    if existing is not None and existing.status == "metadata-only" and not fetch:
-        return InspectOutcome(EXIT_METADATA_ONLY, final / INDEX_NAME)
 
     staging = staging_dir(final)
     if staging.exists():
@@ -373,12 +406,39 @@ def _inspect_locked(
     return InspectOutcome(EXIT_SUCCESS, index_path)
 
 
+def _fetch_release(
+    spec: Specifier, root: Path, *, session: requests.Session | None
+) -> ProjectRelease:
+    try:
+        return parse_release(fetch_project_json(spec, session=session))
+    except RuntimeRequestError as exc:
+        # Never fall back to these: an old version must not pass for the latest one.
+        cached = [path.name for path in fetched_versions(root, spec.name).values()]
+        if not cached:
+            raise
+        raise RuntimeRequestError(
+            f"{exc}\ncached versions: {', '.join(cached)} "
+            f"(readable without network access as {spec.name}==VERSION)"
+        ) from exc
+
+
+def _with_search(outcome: InspectOutcome, parts: tuple[str, ...] | None) -> InspectOutcome:
+    """Add the ``--symbol`` matches. The caller holds the lock: the tree can be replaced."""
+    if parts is None or outcome.index_path is None or outcome.exit_code != EXIT_SUCCESS:
+        return outcome
+    tree_root = outcome.index_path.parent / TREE_DIRNAME
+    search = search_symbol(tree_root, parts, prefix=f"{tree_root.as_posix()}/")
+    code = EXIT_SUCCESS if search.lines else EXIT_SYMBOL_NOT_FOUND
+    return InspectOutcome(code, outcome.index_path, search)
+
+
 def run_inspect(
     specifier: str,
     *,
     do_import: bool = False,
     module: str | None = None,
     symbol: str | None = None,
+    refresh: bool = False,
     output_dir: Path | None = None,
     max_bytes: int | None = None,
     session: requests.Session | None = None,
@@ -393,18 +453,23 @@ def run_inspect(
         raise UsageError(f"--symbol must be a dotted Python name: {symbol!r}")
 
     spec = parse_specifier(specifier)
-    payload = fetch_project_json(spec, session=session)
-    release = parse_release(payload)
-
     root = output_dir if output_dir is not None else get_output_dir()
     limit = max_bytes if max_bytes is not None else get_max_bytes()
     runner = import_runner or _default_import_runner
 
-    final = cache_dir(root, release.name, release.version)
-    lock_path = final.parent / LOCK_NAME
+    if spec.version is not None and not refresh:
+        cached = find_fetched(root, spec.name, spec.version)
+        if cached is not None:
+            with exclusive_lock(cached.parent / LOCK_NAME):
+                outcome = _inspect_offline(
+                    cached, do_import=do_import, module=module, runner=runner
+                )
+                if outcome is not None:
+                    return _with_search(outcome, parts)
 
-    # Search under the lock: another process may replace the tree.
-    with exclusive_lock(lock_path):
+    release = _fetch_release(spec, root, session=session)
+    final = cache_dir(root, release.name, release.version)
+    with exclusive_lock(final.parent / LOCK_NAME):
         outcome = _inspect_locked(
             final,
             release,
@@ -415,9 +480,4 @@ def run_inspect(
             session=session,
             runner=runner,
         )
-        if parts is None or outcome.index_path is None or outcome.exit_code != EXIT_SUCCESS:
-            return outcome
-        tree_root = outcome.index_path.parent / TREE_DIRNAME
-        search = search_symbol(tree_root, parts, prefix=f"{tree_root.as_posix()}/")
-        code = EXIT_SUCCESS if search.lines else EXIT_SYMBOL_NOT_FOUND
-        return InspectOutcome(code, outcome.index_path, search)
+        return _with_search(outcome, parts)

@@ -155,7 +155,7 @@ def test_render_index_has_required_sections() -> None:
     text = render_index(
         _release(),
         state="fetched",
-        reason="downloaded demo-1.0.0-py3-none-any.whl (12 bytes)",
+        reason="demo-1.0.0-py3-none-any.whl (12 bytes)",
         typed="partial",
         tree_lines=["- tree/demo/__init__.py (10 bytes)"],
         large_lines=["- (none)"],

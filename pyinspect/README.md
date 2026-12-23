@@ -36,6 +36,9 @@ pyinspect requests
 # 版ピン
 pyinspect requests==2.32.3
 
+# キャッシュ済みの版でも PyPI の情報を取り直す（yanked の状態の更新など）
+pyinspect requests==2.32.3 --refresh
+
 # 定義の場所とシグネチャを引く（索引を読まずに、必要な行だけ読める）
 pyinspect requests --symbol Session.get
 
@@ -54,6 +57,7 @@ pyinspect beautifulsoup4 --import --module bs4
 - stdout: `index.md` のパス 1 行だけ（Windows でも `/` 区切り）。本文は出さない。例外は `--symbol`（下の節）
 - キャッシュ: `temp/py-inspect/<pep503-name>/<version>/`（相対パスは cwd 基準）
 - 自動削除なし
+- Status の `Reason` は、使ったファイル名とサイズ（実体が無いときはその理由）。`PyPI checked` は、PyPI の情報を取得した日時（UTC）。日時の無い古いキャッシュでは `(unknown)`
 - `index.md` の必須節: Metadata / Status / File tree / Large files / Recommended paths / Public surface。`--import` 時だけ Import
 - パッケージのルートは、上から辿って最初に `__init__.py` か `__init__.pyi` があるディレクトリ（`google/cloud/storage` のような名前空間パッケージや `*-stubs` も拾う）と、直下の `.py`・`.pyi`。`_` 始まりと `tests`・`test` は、ほかにルートが無いときだけ選ぶ
 - 推奨パスは決定的に最大 8 件: 配布物直下の `README*`、ルートの入口のファイル（`.py` と `.pyi` の両方があれば `.py`）、`*.dist-info/METADATA`（1 枠を確保）
@@ -124,7 +128,17 @@ temp/py-inspect/requests/2.32.3/tree/requests/sessions.py:593-602: def Session.g
    - uv の設定ファイルは読まない（`--no-config`）
    - 制限時間は、venv の作成と導入がそれぞれ 300 秒、import が 60 秒
 
-版省略で latest が yanked なら実体を取らない。版ピンの yanked は取り、索引に記録する。
+### 通信を省く条件
+
+`<name>==<version>` の実体がキャッシュにあれば、PyPI に一切通信しない。オフラインでも使える。版の表記は揺れてよい（`1.0` で `1.0.0` のキャッシュに当たる）。
+
+- **`--refresh` を付けるまで、あとから yanked になったことや、追加された wheel には気づかない。** いつの情報かは索引の `PyPI checked` で分かる
+- `--refresh` は PyPI の情報を取り直す。選ぶ wheel が同じならダウンロードはしない
+- 版を省略したときは、latest を確かめるために毎回通信する。失敗したらキャッシュで代用せずに終了コード 1 で終わり、手元にある版を stderr に出す
+- 実体の無いキャッシュ（metadata-only）は、上限の変更や wheel の追加で結果が変わるので、毎回通信する
+- `--import` は、この Python で使える wheel が手元に無いときだけ通信する。依存の導入では、これとは別に uv が通信する
+
+版省略で latest が yanked なら実体を取らない（取得済みならそれを使い、索引の `Yanked` を更新する）。版ピンの yanked は取り、索引に記録する。
 
 ## 終了コード
 

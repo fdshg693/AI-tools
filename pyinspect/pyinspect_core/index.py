@@ -175,6 +175,7 @@ def render_index(
         "",
         f"- State: {state}",
         f"- Reason: {reason}",
+        f"- PyPI checked: {release.checked_at or '(unknown)'}",
         "",
         "## File tree",
         "",
