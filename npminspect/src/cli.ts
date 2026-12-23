@@ -14,8 +14,8 @@ import { CliError, EXIT, describeSettings, errorText, loadSettings, processHost 
 const HELP = `Usage: npminspect <name>[@<version or dist-tag>] [options]
 
 Download one npm package tarball and write a local index of its metadata, entry points,
-public names with signatures, and files. Prints only the path of index.md. Runs no package
-code and no install scripts.
+public names with signatures, and files. Prints only the path of index.md. Runs no install
+scripts, and no package code without --import.
 
 Arguments:
   <name>           npm package name. Without a version, the dist-tag "latest".
@@ -31,6 +31,12 @@ Options:
   --diff <version> Compare with another version, and print the path of the comparison instead:
                      metadata, entry points, files, public names, and members of classes.
                    Always from the older version to the newer one. Cannot go with --symbol.
+  --import         Also install the package with its dependencies in a temporary directory,
+                   import it, and add the names that exist at run time to index.md.
+                   RUNS CODE of the package and its dependencies with your permissions:
+                   only node_modules is separate. Needs pnpm 12 or later. A result is kept
+                   for each version. Cannot go with --symbol or --diff.
+  --module <path>  The entry point for --import: ".", "./v4", or zod/v4 (default: ".").
   --refresh        Ask the registry again for a version that is already cached, to update its
                    deprecated state. Without this flag such a version is read from the cache
                    with no request. The tarball is downloaded again only if it changed.
@@ -45,6 +51,7 @@ Exit codes:
   2  wrong usage or config
   3  the package or the version is not on the registry
   4  metadata only: too large, or the tarball cannot be unpacked (the path is still printed)
+  5  the files are in the cache, but --import failed (the path is still printed)
   6  no definition matches --symbol
 With --diff, 4 means that at least one version has no files; the metadata is compared.
 With --symbol, exit codes 4 and 6 leave stdout empty; the path of index.md goes to stderr.
@@ -58,6 +65,7 @@ Examples:
   npminspect zod@4.1.0
   npminspect zod@4.1.0 --symbol ZodString.min
   npminspect zod@3.25.76 --diff 4.1.0
+  npminspect lodash --import
   npminspect @types/node@22.0.0 --refresh`;
 
 function toolVersion(): string {
@@ -81,6 +89,8 @@ function parse(argv: string[]) {
       refresh: { type: 'boolean', default: false },
       symbol: { type: 'string' },
       diff: { type: 'string' },
+      import: { type: 'boolean', default: false },
+      module: { type: 'string' },
       'show-config': { type: 'boolean', default: false },
       version: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
@@ -124,13 +134,16 @@ export async function run(argv: string[], io: Io, host = processHost()): Promise
     // TypeScript takes a while to load, so do it only when there is work.
     const { inspect } = await import('./inspect');
     const { outputDir, maxBytes } = settings;
-    const { refresh, symbol, diff } = values;
+    const { refresh, symbol, diff, module } = values;
     const display = (file: string) => displayPath(file, host.cwd);
     const outcome = await inspect(specifier, {
       outputDir,
       maxBytes,
       refresh,
       display,
+      runImport: values.import,
+      env: host.env,
+      ...(module === undefined ? {} : { module }),
       ...(symbol === undefined ? {} : { symbol }),
       ...(diff === undefined ? {} : { diff }),
     });

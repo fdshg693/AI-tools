@@ -258,12 +258,14 @@ export interface Contents {
   layout: Layout;
   /** Lines of the public surface section. */
   surface: string[];
+  /** Lines of the import section, which is left out when there are none. */
+  imports?: string[];
 }
 
 /** `contents` is undefined when there are no files. */
 export function renderIndex(entry: CacheEntry, contents: Contents | undefined): string {
   const treeDir = path.join(entry.dir, TREE_DIRNAME);
-  const { files = [], layout, surface = [`- ${NONE}`] } = contents ?? {};
+  const { files = [], layout, surface = [`- ${NONE}`], imports = [] } = contents ?? {};
   // Fold before the tree limit applies, so that tests cannot use up the entries.
   const entries = layout ? foldTree(files, layout) : [];
   const recommended = layout ? recommendedPaths(files, layout) : [];
@@ -284,6 +286,7 @@ export function renderIndex(entry: CacheEntry, contents: Contents | undefined): 
     ['Public surface', surface],
     ['Large files', formatLargeFiles(entries, treeDir)],
     ['File tree', formatTree(entries)],
+    ...(imports.length ? [['Import', imports] as [string, string[]]] : []),
   ];
   const body = sections.map(([title, lines]) => `## ${title}\n\n${lines.join('\n')}\n`);
   return `# ${entry.release.name} ${entry.release.version}\n\n${body.join('\n')}`;

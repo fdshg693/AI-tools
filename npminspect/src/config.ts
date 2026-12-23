@@ -21,6 +21,7 @@ export const EXIT = {
   usage: 2,
   notFound: 3,
   metadataOnly: 4,
+  importFailed: 5,
   symbolNotFound: 6,
 } as const;
 
@@ -100,6 +101,16 @@ export const DIFF_SIGNATURE_LIMIT = 300;
 export const DIFF_CONTEXT_CHARS = 60;
 /** UTF-8 size of the whole file. Details go first, then the lists get shorter. */
 export const DIFF_BYTE_LIMIT = 48_000;
+
+/** Limits of `--import`. */
+export const INSTALL_TIMEOUT_MS = 300_000;
+export const IMPORT_TIMEOUT_MS = 60_000;
+/** Dependencies must have been public for this long. */
+export const DEPENDENCY_COOLDOWN_DAYS = 7;
+/** The oldest pnpm that is known to follow all settings of the temporary directory. */
+export const MIN_PNPM_MAJOR = 12;
+export const IMPORT_REASON_LIMIT = 500;
+export const IMPORT_NAME_LIMIT = 1000;
 
 export const PROJECT_CONFIG_NAME = '.npminspect.toml';
 const GLOBAL_CONFIG_NAME = 'config.toml';

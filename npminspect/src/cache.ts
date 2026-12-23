@@ -5,6 +5,7 @@ import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import semver from 'semver';
+import { isImportResult, type ImportResult } from './importer';
 import { exactVersion, isObject, type Release } from './registry';
 
 export const INDEX_NAME = 'index.md';
@@ -13,6 +14,7 @@ const DIFF_DIRNAME = 'diff';
 export const TARBALL_NAME = 'package.tgz';
 const RELEASE_NAME = 'registry.json';
 const TYPES_PACKAGE_NAME = 'types-package.json';
+const IMPORTS_NAME = 'imports.json';
 /** Written last, so it also marks the directory as complete. */
 const STATE_NAME = '.complete';
 
@@ -141,6 +143,20 @@ export function readTypesPackage(dir: string): boolean | undefined {
 
 export async function writeTypesPackage(dir: string, found: boolean): Promise<void> {
   await writeAtomic(path.join(dir, TYPES_PACKAGE_NAME), `${JSON.stringify({ found })}\n`);
+}
+
+/** The successful results of `--import`, by entry point (`.` or `./sub`). */
+export function readImports(dir: string): Map<string, ImportResult> {
+  const found = Object.entries(readJson(path.join(dir, IMPORTS_NAME)) ?? {});
+  return new Map(found.filter((item): item is [string, ImportResult] => isImportResult(item[1])));
+}
+
+export async function writeImports(
+  dir: string,
+  results: ReadonlyMap<string, ImportResult>,
+): Promise<void> {
+  const content = JSON.stringify(Object.fromEntries(results), null, 2);
+  await writeAtomic(path.join(dir, IMPORTS_NAME), `${content}\n`);
 }
 
 export async function writeState(dir: string, state: CacheState): Promise<void> {

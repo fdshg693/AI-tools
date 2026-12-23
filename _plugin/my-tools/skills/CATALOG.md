@@ -219,7 +219,7 @@ meta:
   requires_skills: none
   status: experimental
   description: npm パッケージの配布物を取得し、公開名・シグネチャ・実装・版の違いを一次ソースとして読む
-  version: 1.0.1
+  version: 1.0.2
 ---
 
 - inspecting-python-libraries

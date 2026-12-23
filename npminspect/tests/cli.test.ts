@@ -114,6 +114,10 @@ describe('run', () => {
       ['a', '--symbol', 'a b'],
       ['a', '--diff', '1'],
       ['a', '--diff', '1.0.0', '--symbol', 'b'],
+      ['a', '--module', '.'],
+      ['a', '--import', '--module', 'b'],
+      ['a', '--import', '--symbol', 'b'],
+      ['a', '--import', '--diff', '1.0.0'],
     ]) {
       assert.equal((await box.run(args)).code, 2, args.join(' '));
     }

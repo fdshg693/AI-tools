@@ -2,12 +2,13 @@
 
 npm で公開されているパッケージの **tarball を取得・展開**し、メタデータ・入口・公開名とシグネチャ・ファイルツリー・先に読むパスを `index.md` に残す CLI。ドキュメントでは足りないときに、配布物の中身を一次ソースとして読むために使う。PyPI 版は [pyinspect](../pyinspect/README.md)。
 
-解釈・要約はしない。パッケージのコードもライフサイクルスクリプトも実行しない。stdout には `index.md` のパスだけを出し（`--symbol` は一致した定義の行を、`--diff` は比較結果のパスを出す）、中身はエージェントが Read する。
+解釈・要約はしない。ライフサイクルスクリプトは実行せず、パッケージのコードも `--import` を付けたときしか実行しない。stdout には `index.md` のパスだけを出し（`--symbol` は一致した定義の行を、`--diff` は比較結果のパスを出す）、中身はエージェントが Read する。
 
 ## 前提条件
 
 - Node.js 22 以上、pnpm
 - API キー不要
+- `--import` を使うときだけ、PATH 上の pnpm 12 以上と、依存を取るための npm レジストリへの接続
 
 ## インストール
 
@@ -42,6 +43,10 @@ npminspect zod@4.1.0 --symbol ZodString.min
 # 2 つの版の違い（依存・入口・ファイル・公開名・クラスのメンバー）を書き出す
 npminspect zod@3.25.76 --diff 4.1.0
 
+# 実際に import して、実行時の公開名を索引に足す（パッケージと依存のコードが動く）
+npminspect lodash@4.18.1 --import
+npminspect zod@4.1.0 --import --module ./v4
+
 # 有効な設定と、その出どころを表示する
 npminspect --show-config
 ```
@@ -61,11 +66,12 @@ npminspect --show-config
 | `package.tgz`        | 検証済みの tarball                                               |
 | `registry.json`      | レジストリの応答と取得日時                                       |
 | `types-package.json` | `@types/<name>` があるか。型定義の無いパッケージだけ             |
+| `imports.json`       | `--import` が成功した結果。入口ごと                              |
 | `.complete`          | 状態。完了の印を兼ねる。無いか壊れていれば、キャッシュを取り直す |
 
 ### 索引
 
-節は Metadata / Status / Recommended paths / Public surface / Large files / File tree の順。
+節は Metadata / Status / Recommended paths / Public surface / Large files / File tree の順。`--import` の結果があるときだけ、最後に Import が付く。
 
 - Metadata の `Type definitions`: `bundled`（同梱）、`none`（無し）、一部の入口だけにあれば `bundled for 1 of 3 entry points`。`@types/<name>` は Public surface に書く
 - Metadata の `Entry points`: `exports` のキー（最大 30 件）。無ければ `.` だけ。`null` で塞がれたものは出ない
@@ -159,6 +165,26 @@ temp/npm-inspect/hono/5.0.5/tree/dist/context.js:157-163: implementation of Cont
 - 解析に失敗した版があれば、公開名は `Not available` と理由だけを書く（stderr にも出す）。終了コードは変わらない
 - 同じ版どうしと、`--symbol` との併用は終了コード 2
 
+### `--import`
+
+一時ディレクトリに依存ごと入れて実際に import し、実行時の公開名を索引の最後の Import 節に書く。型定義の無い CommonJS（`lodash` など）のように、Public surface が `Partial` で、静的に取れない名前を知りたいときだけ使う。
+
+**対象と依存のコードが、実行したユーザーと同じ権限で動く。** 隔離されるのは `node_modules` と pnpm の store だけで、ファイル・環境変数・ネットワークには触れる。信用できないパッケージには使わない。
+
+- `--module` で入口を選ぶ。`.`（既定）、`./v4`、`zod/v4` の形。`--module` だけなら終了コード 2
+- `Names` は名前空間のキー。CommonJS では、`module.exports` のキーのうち `Names` に無いものを `Names only in default` に書く。これは名前付きの import では取れない。Node が足す `module.exports` という名前は除く。どちらも 1,000 件まで
+- import で解決できない入口は、require で探す（`exports` の無いパッケージの `./fp` など）
+- 失敗すると終了コード 5。理由を stderr と、その回の索引の Import 節に 1 行で書き、索引のパスも出す
+- 成功した結果だけを保存する。同じ版の同じ入口なら再利用し、コードは動かさない（`--refresh` でも同じ）。取り直すには `imports.json` を消す。保存した結果は、`--import` を付けない実行の索引にも出る
+- 導入は 300 秒、import は 60 秒まで。超えたら、起動した子プロセスごと止める
+- `--symbol`・`--diff` とは同時に使えない（終了コード 2）
+- `NPMINSPECT_MAX_BYTES` は依存には効かない
+
+導入は、キャッシュの `package.tgz` を `pnpm add --ignore-scripts` に渡して行う。設定は一時ディレクトリの `pnpm-workspace.yaml` で固定する。利用者の `.npmrc`・グローバル設定・`pnpm_config_*`・`npm_config_*` は使わない。
+
+- ライフサイクルスクリプトは動かない。スクリプトで作るネイティブのモジュールが要るパッケージは失敗する
+- 依存は、公開から 7 日以上たったものだけを使う。公開直後の依存を固定しているパッケージは失敗するので、古い版を試す。対象そのものには、この待機はかからない
+
 ## 設定
 
 どれも任意。上ほど優先し、キーごとに決まる。記入例は [config.example.toml](config.example.toml)。
@@ -203,6 +229,7 @@ temp/npm-inspect/hono/5.0.5/tree/dist/context.js:157-163: implementation of Cont
 | 2    | 使い方か設定の誤り                                                                                                                              |
 | 3    | パッケージか版がレジストリに無い。どちらかを stderr に書く                                                                                      |
 | 4    | metadata-only（サイズ超過、展開できない）。`index.md` は書き、パスも stdout に出す（`--symbol` では stderr）。`--diff` では片方でも該当すれば 4 |
+| 5    | 実体はあるが `--import` が失敗（依存の導入・import・制限時間・pnpm が無いか古い）。`index.md` は書き、パスも stdout に出す                      |
 | 6    | `--symbol` に一致する定義が無い。stdout は空                                                                                                    |
 
 番号の意味は pyinspect と同じ。
@@ -235,6 +262,7 @@ tools/npminspect/
 │   ├── symbol.ts       # `--symbol` の検索と、実装の場所
 │   ├── api.ts          # `--diff` が比べる公開名とメンバーを集める
 │   ├── diff.ts         # `--diff` の比較と書式
+│   ├── importer.ts     # `--import` の隔離した導入と import、Import 節の書式
 │   ├── surface-worker.ts # 解析の Worker のエントリ
 │   ├── surface.ts      # Worker の起動と、Public surface の書式
 │   └── index-file.ts   # index.md の組み立て

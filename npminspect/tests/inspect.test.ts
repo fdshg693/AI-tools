@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'no
 import path from 'node:path';
 import { describe, it, type TestContext } from 'node:test';
 import { NotFoundError, RuntimeError } from '../src/config';
+import type { ImportFailure, ImportRequest, ImportResult } from '../src/importer';
 import { inspect } from '../src/inspect';
 import { FakeRegistry, sha1, tarball, tempDir, type FakePackage } from './helpers';
 
@@ -158,6 +159,64 @@ describe('inspect', PARALLEL, () => {
     assert.equal((await box.run('pkg')).exitCode, 0);
     assert.equal(existsSync(path.join(box.dir, 'tree', 'marker')), true);
     assert.deepEqual(readdirSync(path.join(box.outputDir, 'pkg')), ['1.0.0']);
+  });
+});
+
+describe('import', PARALLEL, () => {
+  function setUpImport(t: TestContext) {
+    const box = setUp(t);
+    const calls: ImportRequest[] = [];
+    const fake: { reply: ImportResult | ImportFailure } = {
+      reply: { node: 'v1.0.0', names: ['a'] },
+    };
+    const importer = async (request: ImportRequest) => {
+      calls.push(request);
+      return fake.reply;
+    };
+    const run = (spec: string, module?: string, maxBytes = 100_000) =>
+      inspect(spec, {
+        outputDir: box.outputDir,
+        maxBytes,
+        fetcher: box.registry.fetch,
+        runImport: true,
+        importer,
+        ...(module === undefined ? {} : { module }),
+      });
+    return { ...box, calls, fake, runImport: run };
+  }
+
+  it('adds the last section, and keeps it for each entry point', async (t) => {
+    const box = setUpImport(t);
+    assert.equal((await box.runImport('pkg')).exitCode, 0);
+    assert.match(box.index(), /## File tree\n[^#]*\n## Import\n\n### pkg\n[^#]*`a`\n$/);
+    await box.runImport('pkg@1.0.0');
+    assert.equal(box.calls.length, 1);
+    await box.runImport('pkg@1.0.0', './sub');
+    assert.deepEqual(
+      box.calls.map((call) => call.subpath),
+      ['.', './sub'],
+    );
+    assert.equal(box.calls[0]!.tarball, path.join(box.dir, 'package.tgz'));
+    await box.run('pkg@1.0.0');
+    assert.match(box.index(), /### pkg\n[^]*### pkg\/sub\n/);
+  });
+
+  it('writes a failure to the index of this run only, and tries again', async (t) => {
+    const box = setUpImport(t);
+    box.fake.reply = { error: 'broken' };
+    const outcome = await box.runImport('pkg');
+    assert.deepEqual([outcome.exitCode, outcome.notes], [5, ['broken']]);
+    assert.match(box.index(), /## Import\n\n### pkg\n\n- Failed: broken\n$/);
+    await box.run('pkg@1.0.0');
+    assert.doesNotMatch(box.index(), /## Import/);
+    await box.runImport('pkg@1.0.0');
+    assert.equal(box.calls.length, 2);
+  });
+
+  it('imports nothing for metadata-only', async (t) => {
+    const box = setUpImport(t);
+    assert.equal((await box.runImport('pkg', undefined, 10)).exitCode, 4);
+    assert.equal(box.calls.length, 0);
   });
 });
 

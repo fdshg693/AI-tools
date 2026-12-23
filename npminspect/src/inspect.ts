@@ -12,9 +12,11 @@ import {
   isFetched,
   loadEntry,
   placeEntry,
+  readImports,
   readTypesPackage,
   stagingDir,
   writeDiff,
+  writeImports,
   writeIndex,
   writeRelease,
   writeState,
@@ -24,6 +26,15 @@ import {
 } from './cache';
 import { EXIT, NotFoundError, RuntimeError, UNPACK_RATIO, UsageError, errorText } from './config';
 import { renderDiff, type Side } from './diff';
+import {
+  formatImports,
+  importIsolated,
+  parseModule,
+  type Env,
+  type ImportFailure,
+  type ImportResult,
+  type Importer,
+} from './importer';
 import { deprecation, renderIndex, type Contents } from './index-file';
 import { findLayout, listTree } from './layout';
 import {
@@ -50,6 +61,13 @@ export interface InspectOptions {
   symbol?: string;
   /** Compare with this version, as given to `--diff`. */
   diff?: string;
+  /** Install the package and import it, which runs its code. */
+  runImport?: boolean;
+  /** The entry point to import, as given to `--module`. */
+  module?: string;
+  /** The environment of the processes that `runImport` starts. */
+  env?: Env;
+  importer?: Importer;
   /** How a path is printed; as it is by default. */
   display?: (file: string) => string;
 }
@@ -72,6 +90,8 @@ interface Task {
   query?: SymbolQuery;
   /** Read what `--diff` compares. */
   compare?: boolean;
+  /** Import this entry point, `.` or `./sub`. */
+  runImport?: { subpath: string; env: Env; importer: Importer };
   display: (file: string) => string;
 }
 
@@ -204,6 +224,22 @@ async function readContents(entry: CacheEntry, { fetcher, query, compare, displa
   return { contents, search, api };
 }
 
+/** The import section, with the stored results, and why the import of this run failed. */
+async function readImportSection({ dir, release }: CacheEntry, { runImport }: Task) {
+  const stored = readImports(dir);
+  const shown = new Map<string, ImportResult | ImportFailure>(stored);
+  let error: string | undefined;
+  if (runImport && !stored.has(runImport.subpath)) {
+    const { subpath, env, importer } = runImport;
+    const tarball = path.join(dir, TARBALL_NAME);
+    const result = await importer({ tarball, name: release.name, subpath, env });
+    shown.set(subpath, result);
+    if ('error' in result) error = result.error;
+    else await writeImports(dir, stored.set(subpath, result));
+  }
+  return { lines: formatImports(release.name, shown), error };
+}
+
 type Finished = InspectOutcome & { side: Side };
 
 async function finish(entry: CacheEntry, task: Task): Promise<Finished> {
@@ -214,6 +250,7 @@ async function finish(entry: CacheEntry, task: Task): Promise<Finished> {
   if (message) notes.push(`${release.name}@${release.version} is deprecated: ${message}`);
   if (!isFetched(entry)) {
     notes.push(`${state.status}: ${state.reason}`);
+    if (task.runImport) notes.push('nothing was imported: there are no files');
     const indexPath = await writeIndex(dir, renderIndex(entry, undefined));
     return { exitCode: EXIT.metadataOnly, indexPath, notes, lines: [], side };
   }
@@ -222,15 +259,19 @@ async function finish(entry: CacheEntry, task: Task): Promise<Finished> {
     side.contents = { files: contents.files, layout: contents.layout, api };
     if ('error' in api) notes.push(`the names of ${release.version} are missing: ${api.error}`);
   }
+  const imports = await readImportSection(entry, task);
+  contents.imports = imports.lines;
+  if (imports.error !== undefined) notes.push(imports.error);
   const indexPath = await writeIndex(dir, renderIndex(entry, contents));
-  if (!search) return { exitCode: EXIT.success, indexPath, notes, lines: [], side };
+  const exitCode = imports.error === undefined ? EXIT.success : EXIT.importFailed;
+  if (!search) return { exitCode, indexPath, notes, lines: [], side };
   if ('error' in search) {
     notes.push(`the search failed: ${search.error}`);
     return { exitCode: EXIT.runtime, indexPath, notes, lines: [], side };
   }
   notes.push(...search.notes);
-  const exitCode = search.lines.length ? EXIT.success : EXIT.symbolNotFound;
-  return { exitCode, indexPath, notes, lines: search.lines, side };
+  const found = search.lines.length ? EXIT.success : EXIT.symbolNotFound;
+  return { exitCode: found, indexPath, notes, lines: search.lines, side };
 }
 
 /** The version in the cache, or what the registry says about it. Writes nothing. */
@@ -298,12 +339,24 @@ async function compare(
 export async function inspect(raw: string, options: InspectOptions): Promise<InspectOutcome> {
   const spec = parseSpecifier(raw);
   const query = options.symbol === undefined ? undefined : parseSymbol(options.symbol);
+  if (options.module !== undefined && !options.runImport) {
+    throw new UsageError('--module needs --import');
+  }
+  const runImport = options.runImport && {
+    subpath: parseModule(options.module ?? '.', spec.name),
+    env: options.env ?? {},
+    importer: options.importer ?? importIsolated,
+  };
   const task: Task = {
     ...(query ? { query } : {}),
+    ...(runImport ? { runImport } : {}),
     display: options.display ?? ((file) => file),
   };
   if (query && options.diff !== undefined) {
     throw new UsageError('--symbol and --diff cannot be used together');
+  }
+  if (runImport && (query || options.diff !== undefined)) {
+    throw new UsageError('--import cannot be used with --symbol or --diff');
   }
   try {
     if (options.diff !== undefined) return await compare(spec, options.diff, options, task);
