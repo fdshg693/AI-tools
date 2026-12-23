@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import ast
+import gc
 import os
+import unicodedata
 import warnings
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -14,8 +17,16 @@ from pyinspect_core.config import (
     SURFACE_NAME_LIMIT,
     SURFACE_RESOLVE_DEPTH,
     SURFACE_ROOT_LIMIT,
+    SYMBOL_MATCH_LIMIT,
+    SYMBOL_SIGNATURE_LIMIT,
 )
-from pyinspect_core.layout import METADATA_SUFFIXES, STUBS_SUFFIX, Root
+from pyinspect_core.layout import (
+    METADATA_SUFFIXES,
+    STUBS_SUFFIX,
+    Root,
+    collapsible_test_dir,
+    find_roots,
+)
 
 _COMPILED_SUFFIXES = (".pyd", ".so")
 _ALL_MUTATORS = frozenset({"append", "extend", "insert", "remove", "pop", "clear"})
@@ -25,7 +36,7 @@ _TYPE_ALIAS: type[ast.AST] | None = getattr(ast, "TypeAlias", None)
 
 @dataclass(frozen=True)
 class Definition:
-    """A function, class, or assignment at module level."""
+    """A function, class, or assignment in a module or class body."""
 
     name: str
     kind: str  # "function" / "class" / "variable"
@@ -33,25 +44,29 @@ class Definition:
     end_line: int
     node: ast.stmt
 
-    def signature(self, *, annotations: bool = True) -> str:
-        """One line of source text, never cut. Falls back to the name if it cannot be unparsed."""
+    def signature(self, *, annotations: bool = True, scope: str = "") -> str:
+        """One line of source text, never cut. Falls back to the name if it cannot be unparsed.
+
+        ``scope`` (``"Session."``) is put before the name.
+        """
         try:
-            text = self._render(annotations)
+            text = self._render(annotations, scope)
         except (RecursionError, ValueError):
-            text = self.name
+            text = f"{scope}{self.name}"
         return " ".join(text.split())
 
-    def _render(self, annotations: bool) -> str:
+    def _render(self, annotations: bool, scope: str) -> str:
         node = self.node
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             prefix = "async def" if isinstance(node, ast.AsyncFunctionDef) else "def"
             args = node.args if annotations else _without_annotations(node.args)
             returns = f" -> {ast.unparse(node.returns)}" if annotations and node.returns else ""
-            return f"{prefix} {node.name}({ast.unparse(args)}){returns}"
+            return f"{prefix} {scope}{node.name}({ast.unparse(args)}){returns}"
         if isinstance(node, ast.ClassDef):
             bases = ", ".join(ast.unparse(item) for item in [*node.bases, *node.keywords])
-            return f"class {node.name}({bases})" if bases else f"class {node.name}"
-        return f"variable {ast.unparse(node)}"
+            name = f"class {scope}{node.name}"
+            return f"{name}({bases})" if bases else name
+        return f"variable {scope}{ast.unparse(node)}"
 
 
 @dataclass(frozen=True)
@@ -113,6 +128,16 @@ class Surface:
     names: list[PublicName]
     # ``(path, reason)`` for each cause of a list that may be wrong; empty when it is complete.
     partial: list[tuple[str, str]]
+
+
+@dataclass(frozen=True)
+class Match:
+    """One definition found by ``--symbol``."""
+
+    path: str  # relative to the tree
+    module: str
+    qualname: tuple[str, ...]  # inside the module, e.g. ``("Session", "get")``
+    definition: Definition
 
 
 def _without_annotations(args: ast.arguments) -> ast.arguments:
@@ -309,6 +334,28 @@ class _Scanner:
         return ".".join([*parts[: len(parts) - drop], *([module] if module else [])])
 
 
+def _iter_matches(source: Source) -> Iterator[Match]:
+    """Module-level definitions and class members. Function bodies are not searched."""
+
+    def walk(scope: Source, outer: tuple[str, ...]) -> Iterator[Match]:
+        for bindings in scope.bindings.values():
+            for binding in bindings:
+                if not isinstance(binding, Definition):
+                    continue
+                qualname = (*outer, binding.name)
+                yield Match(source.path, source.module, qualname, binding)
+                if isinstance(binding.node, ast.ClassDef):
+                    body = Source(source.path, source.module, source.is_package)
+                    _Scanner(body).scan(binding.node.body)
+                    yield from walk(body, qualname)
+
+    yield from walk(source, ())
+
+
+def _module_name(root: Root) -> str:
+    return ".".join((root.parts[0].removesuffix(STUBS_SUFFIX), *root.parts[1:]))
+
+
 class SourceTree:
     """The modules of an unpacked distribution, parsed on demand and only once."""
 
@@ -321,6 +368,9 @@ class SourceTree:
         self._parsed: dict[str, Source | None] = {}
         self._found: dict[tuple[str, str], Target] = {}
         self._list_modules()
+        self._module_names = {
+            path: module for module, paths in self._files.items() for path in paths
+        }
 
     def _list_modules(self) -> None:
         # List names once: a lookup on a case-insensitive disk would confuse
@@ -488,8 +538,62 @@ class SourceTree:
         # In a stub, a plain import is private to the stub (PEP 484).
         return not source.is_stub and self._is_local(binding)
 
+    def _lookup(self, module: str, parts: tuple[str, ...]) -> list[Match]:
+        """Definitions of the public path ``module.parts``, following re-exports."""
+        name, *rest = parts
+        # Ask each file, so that both the implementation and the stub are reported.
+        targets = [
+            self._resolve_in(source, name, frozenset({(module, name)}))
+            for source in self._sources(module)
+        ]
+        if not any(target.is_found for target in targets):
+            targets = [self.resolve(module, name)]
+        found: list[Match] = []
+        for target in targets:
+            if target.kind == "module" and rest:
+                owner = self._module_names.get(target.path)
+                if owner is not None:
+                    found.extend(self._lookup(owner, tuple(rest)))
+            elif target.definition is not None:
+                qualname = (target.definition.name, *rest)
+                for source in self._sources(self._module_names[target.path]):
+                    found.extend(m for m in _iter_matches(source) if m.qualname == qualname)
+        return list(dict.fromkeys(found))
+
+    def _may_contain(self, path: str, name: str) -> bool:
+        # The bytes of other names depend on the file's encoding.
+        if not name.isascii():
+            return True
+        try:
+            return name.encode("ascii") in (self.tree_root / path).read_bytes()
+        except OSError:
+            return True  # let parse() record the failure
+
+    def find(self, parts: tuple[str, ...]) -> list[Match]:
+        """Find definitions by public path, then by the end of their full name."""
+        for end in range(len(parts) - 1, 0, -1):
+            module = ".".join(parts[:end])
+            if self._has_module(module):
+                found = self._lookup(module, parts[end:])
+                if found:
+                    return found
+        found = []
+        for path, module in self._module_names.items():
+            source = self.parse(path, module) if self._may_contain(path, parts[-1]) else None
+            if source is None:
+                continue
+            for match in _iter_matches(source):
+                if (*module.split("."), *match.qualname)[-len(parts) :] == parts:
+                    found.append(match)
+        if found:
+            return found
+        # A name that exists only as a re-export under another name.
+        for root in find_roots(self.tree_root):
+            found.extend(self._lookup(_module_name(root), parts))
+        return found
+
     def surface(self, root: Root) -> Surface:
-        module = ".".join((root.parts[0].removesuffix(STUBS_SUFFIX), *root.parts[1:]))
+        module = _module_name(root)
         entry = root.entry.relative_to(self.tree_root).as_posix()
         # Start from the root's own file: ``demo`` and ``demo-stubs`` share a module name.
         source = self.parse(entry, module) or next(self._sources(module), None)
@@ -511,6 +615,16 @@ def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else f"{text[: max(limit - 3, 0)]}..."
 
 
+def _fit_signature(definition: Definition, room: int, *, scope: str = "", tail: str = "") -> str:
+    """The signature and ``tail`` in ``room`` characters; only the signature is cut."""
+    signature = definition.signature(scope=scope)
+    if len(signature) > room - len(tail) and definition.kind == "function":
+        # Long annotations would push out the parameter names.
+        tail = f" (annotations omitted){tail}"
+        signature = definition.signature(annotations=False, scope=scope)
+    return f"{_clip(signature, room - len(tail))}{tail}"
+
+
 def format_name(item: PublicName, *, prefix: str = "") -> str:
     """One line per name. The location is never cut; the signature is."""
     target = item.target
@@ -526,14 +640,7 @@ def format_name(item: PublicName, *, prefix: str = "") -> str:
         return f"{head}definition not found"
     head += f"{prefix}{target.path}:{definition.line}-{definition.end_line} "
     tail = f" ({target.count} definitions)" if target.count > 1 else ""
-    room = SURFACE_LINE_LIMIT - len(head) - len(tail)
-    signature = definition.signature()
-    if len(signature) > room and definition.kind == "function":
-        # Long annotations would push out the parameter names.
-        tail = f" (annotations omitted){tail}"
-        room = SURFACE_LINE_LIMIT - len(head) - len(tail)
-        signature = definition.signature(annotations=False)
-    return f"{head}{_clip(signature, room)}{tail}"
+    return f"{head}{_fit_signature(definition, SURFACE_LINE_LIMIT - len(head), tail=tail)}"
 
 
 def format_surface(tree_root: Path, roots: list[Root], *, prefix: str = "") -> list[str]:
@@ -571,3 +678,80 @@ def format_surface(tree_root: Path, roots: list[Root], *, prefix: str = "") -> l
             for path, error in sorted(tree.failures.items())
         )
     return lines
+
+
+@dataclass(frozen=True)
+class SymbolSearch:
+    """Lines for stdout, and notes about them for stderr."""
+
+    lines: list[str]
+    notes: list[str]
+
+
+def parse_symbol(symbol: str) -> tuple[str, ...] | None:
+    """Split a dotted name; None if it is not one."""
+    # Python compares identifiers in this form.
+    parts = tuple(unicodedata.normalize("NFKC", symbol).split("."))
+    return parts if all(part.isidentifier() for part in parts) else None
+
+
+def _is_private(name: str) -> bool:
+    return name.startswith("_") and not (name.startswith("__") and name.endswith("__"))
+
+
+def _match_order(match: Match, roots: list[Root]) -> tuple[int, str, int]:
+    """Public names, then private ones, then tests."""
+    if collapsible_test_dir(tuple(match.path.split("/")), roots) is not None:
+        rank = 2
+    else:
+        rank = int(any(_is_private(n) for n in (*match.module.split("."), *match.qualname)))
+    return rank, match.path, match.definition.line
+
+
+def _location(match: Match, prefix: str) -> str:
+    return f"{prefix}{match.path}:{match.definition.line}-{match.definition.end_line}"
+
+
+def _owner_notes(tree: SourceTree, parts: tuple[str, ...], prefix: str) -> list[str]:
+    """Where the class of a missing member is; the member may be inherited."""
+    notes: list[str] = []
+    for match in tree.find(parts[:-1]) if len(parts) > 1 else []:
+        node = match.definition.node
+        if isinstance(node, ast.ClassDef):
+            bases = ", ".join(" ".join(ast.unparse(base).split()) for base in node.bases)
+            name = ".".join(match.qualname)
+            notes.append(f"class {name}: {_location(match, prefix)} (bases: {bases or 'none'})")
+    return notes[:SYMBOL_MATCH_LIMIT]
+
+
+@contextmanager
+def _gc_paused() -> Iterator[None]:
+    """Parsing many files creates millions of live objects; rescanning them takes 40% of the time."""
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if was_enabled:
+            gc.enable()
+
+
+@_gc_paused()
+def search_symbol(tree_root: Path, parts: tuple[str, ...], *, prefix: str = "") -> SymbolSearch:
+    tree = SourceTree(tree_root)
+    roots = find_roots(tree_root)
+    matches = sorted(tree.find(parts), key=lambda match: _match_order(match, roots))
+    lines = []
+    for match in matches[:SYMBOL_MATCH_LIMIT]:
+        scope = "".join(f"{name}." for name in match.qualname[:-1])
+        signature = _fit_signature(match.definition, SYMBOL_SIGNATURE_LIMIT, scope=scope)
+        lines.append(f"{_location(match, prefix)}: {signature}")
+    notes: list[str] = []
+    if not matches:
+        notes.append(f"symbol not found: {'.'.join(parts)}")
+        notes.extend(_owner_notes(tree, parts, prefix))
+    if len(matches) > SYMBOL_MATCH_LIMIT:
+        notes.append(f"{len(matches) - SYMBOL_MATCH_LIMIT} more matches not shown")
+    if tree.failures:
+        notes.append(f"{len(tree.failures)} files could not be parsed and were skipped")
+    return SymbolSearch(lines, notes)

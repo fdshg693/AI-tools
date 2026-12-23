@@ -2,7 +2,7 @@
 
 PyPI 上のライブラリを **wheel として取得**し、メタデータ・ファイルツリー・先に読むパスを `index.md` に残す CLI。ドキュメント索引（`ctx7` / web-lookup）では足りない、実装・公開面・配布物の中身を一次ソースとして読む用途。
 
-解釈・要約はしない。stdout には `index.md` のパスだけを出す（`mslearn` と同じ契約）。中身はエージェントが Read する。
+解釈・要約はしない。stdout には `index.md` のパスだけを出す（`mslearn` と同じ契約。`--symbol` だけは一致した定義の行を出す）。中身はエージェントが Read する。
 
 フラグの正本は `--help`。
 
@@ -36,6 +36,9 @@ pyinspect requests
 # 版ピン
 pyinspect requests==2.32.3
 
+# 定義の場所とシグネチャを引く（索引を読まずに、必要な行だけ読める）
+pyinspect requests --symbol Session.get
+
 # 隔離 venv に依存ごと入れて import し、公開名を列挙（既定では走らない）
 pyinspect beautifulsoup4 --import --module bs4
 ```
@@ -48,7 +51,7 @@ pyinspect beautifulsoup4 --import --module bs4
 
 ## 出力契約
 
-- stdout: `index.md` のパス 1 行だけ（Windows でも `/` 区切り）。本文は出さない
+- stdout: `index.md` のパス 1 行だけ（Windows でも `/` 区切り）。本文は出さない。例外は `--symbol`（下の節）
 - キャッシュ: `temp/py-inspect/<pep503-name>/<version>/`（相対パスは cwd 基準）
 - 自動削除なし
 - `index.md` の必須節: Metadata / Status / File tree / Large files / Recommended paths / Public surface。`--import` 時だけ Import
@@ -74,6 +77,27 @@ pyinspect beautifulsoup4 --import --module bs4
 - 表示の上限は、ルート 8 件、ルートごとに 200 件、1 行 160 文字。長い関数は型注釈を省いて `(annotations omitted)` と書き、それでも長ければ切る
 
 実際に import した結果（`--import`）とは差が出る。`__all__` が無いとき、`--import` は `import sys` のような外部の import や、読み込まれたサブモジュールも含めるが、ここには出ない。
+
+### `--symbol`
+
+索引のパスの代わりに、一致した定義を 1 件 1 行で stdout に出す（UTF-8）。索引も作る。パッケージのコードは実行しない。
+
+```text
+temp/py-inspect/requests/2.32.3/tree/requests/sessions.py:593-602: def Session.get(self, url, **kwargs)
+```
+
+- 形は `<パス>:<開始行>-<終了行>: <シグネチャ>`。パスの起点は索引のパスと同じ。シグネチャは `def`・`async def`・`class`・`variable` のどれかで始まり、クラスの中の定義にはクラス名を付ける
+- `Session`・`Session.get`・`requests.sessions.Session`・`requests.Session` のどれでも引ける。公開パスは再 export を定義元まで追い、当たらなければ完全な名前の末尾との一致で探す。大文字と小文字は区別する。あいまい検索はしない
+- 対象は、モジュール直下の関数・クラス・代入と、クラスの中のメソッド・属性。関数の中の定義は対象外なので、`__init__` の中で `self.x = ...` とだけ書かれた属性は見つからない
+- 同じ名前の定義（`overload`、`.py` と `.pyi`）はすべて出す
+- 並びは、公開名、`_` で始まる名前を含むもの、テストの順。最大 50 件で、超えた件数は stderr に出す
+- シグネチャは 1,000 文字まで。長い関数は型注釈を省いて `(annotations omitted)` と書き、それでも長ければ切る
+- 継承したメソッドは、定義したクラスでしか見つからない。`Child.method` が無く `Child` があれば、`Child` の場所と基底クラスを stderr に出す
+- 構文エラーで飛ばしたファイルがあれば、件数を stderr に出す
+- 一致が無い（終了コード 6）・実体が無い（終了コード 4）ときは、stdout は空で、索引のパスを stderr に出す
+- `--import` とは同時に使えない（終了コード 2）
+
+### 完了の印
 
 完了の印は `index.md` と同階層の `.complete`。書き込みは `<version>.tmp-<pid>/` に行ってから置換する。印が無い／壊れているキャッシュはミスとして消して取り直す。
 
@@ -108,12 +132,13 @@ pyinspect beautifulsoup4 --import --module bs4
 | ---- | ------------------------------------------------------------------------------------------------------------------------- |
 | 0    | 実体取得まで成功（`--import` なし、または import も成功）                                                                 |
 | 1    | 実行時（ネットワーク・JSON 破損など）                                                                                     |
-| 2    | 使い方（`--module` のみ、範囲指定など）                                                                                   |
+| 2    | 使い方（`--module` のみ、`--symbol` と `--import` の併用、範囲指定など）                                                  |
 | 3    | パッケージまたは版が PyPI で 404。パスは出さない                                                                          |
 | 4    | metadata-only（wheel 無し・サイズ超過・yanked-latest）。`index.md` は書く                                                 |
 | 5    | 実体はあるが `--import` が失敗（依存の導入・import・モジュール名の推定）。理由は索引の Import 節に 1 行で書く。パスは出す |
+| 6    | `--symbol` に一致する定義が無い。stdout は空                                                                              |
 
-4 と 5 は非 0 でも stdout にパスを出す。呼び出し側はパスを Read してよい。
+4 と 5 は非 0 でも stdout にパスを出す（`--symbol` のときの 4 は stderr に出す）。呼び出し側はパスを Read してよい。
 
 ## ファイル構成
 
@@ -128,7 +153,7 @@ tools/pyinspect/
 │   ├── pypi.py               ← specifier / JSON / wheel 選択 / GET
 │   ├── cache.py
 │   ├── layout.py             ← パッケージのルート・型の有無・テストの検出
-│   ├── surface.py            ← 公開名・定義の場所・シグネチャの静的解析
+│   ├── surface.py            ← 公開名・定義の場所・シグネチャの静的解析、`--symbol` の検索
 │   ├── index.py
 │   ├── importer.py
 │   └── inspect.py

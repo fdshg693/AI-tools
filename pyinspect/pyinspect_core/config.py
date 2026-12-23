@@ -8,6 +8,7 @@ EXIT_USAGE = 2
 EXIT_NOT_FOUND = 3
 EXIT_METADATA_ONLY = 4
 EXIT_IMPORT_FAILED = 5
+EXIT_SYMBOL_NOT_FOUND = 6
 
 PACKAGE_NAME = "pyinspect-cli"
 USER_AGENT_PREFIX = "pyinspect"
@@ -40,5 +41,9 @@ SURFACE_NAME_LIMIT = 200
 SURFACE_LINE_LIMIT = 160
 # Longest chain of re-exports to follow.
 SURFACE_RESOLVE_DEPTH = 20
+
+# Output limits of `--symbol`. Some signatures carry whole documentation strings.
+SYMBOL_MATCH_LIMIT = 50
+SYMBOL_SIGNATURE_LIMIT = 1000
 
 PYPI_JSON_BASE = "https://pypi.org/pypi"

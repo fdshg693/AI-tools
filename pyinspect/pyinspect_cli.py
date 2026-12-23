@@ -1,7 +1,8 @@
 r"""CLI entry point for ``pyinspect``: fetch one PyPI wheel and write an index.
 
 One command, no subcommands. stdout is the ``index.md`` path only (same
-contract as ``mslearn`` / web-lookup). The index is an inventory — name,
+contract as ``mslearn`` / web-lookup), except that ``--symbol`` prints one
+line per matching definition. The index is an inventory — name,
 status, file tree, recommended paths — not a summary of the library.
 
 Example (after ``uv tool install --editable tools/pyinspect``):
@@ -9,23 +10,25 @@ Example (after ``uv tool install --editable tools/pyinspect``):
     pyinspect requests
     pyinspect requests==2.32.3
     pyinspect beautifulsoup4 --import --module bs4
+    pyinspect requests --symbol Session.get
 """
 
 from __future__ import annotations
 
 import argparse
+import io
 import sys
 import tomllib
 from collections.abc import Sequence
 
-from pyinspect_core.config import EXIT_RUNTIME_ERROR, EXIT_USAGE
+from pyinspect_core.config import EXIT_RUNTIME_ERROR, EXIT_SUCCESS, EXIT_USAGE
 from pyinspect_core.environment import (
     PYINSPECT_ROOT,
     get_max_bytes,
     get_output_dir,
     load_environment,
 )
-from pyinspect_core.inspect import run_inspect
+from pyinspect_core.inspect import InspectOutcome, run_inspect
 from pyinspect_core.pypi import NotFoundError, PyInspectError, UsageError
 
 
@@ -39,7 +42,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="pyinspect",
         description=(
             "Download one PyPI wheel (JSON size check first) and write a local "
-            "file-tree index. Prints only the index.md path."
+            "file-tree index. Prints only the index.md path, or the matches of --symbol."
         ),
     )
     parser.add_argument("--version", action="version", version=f"pyinspect {tool_version()}")
@@ -62,7 +65,29 @@ def build_parser() -> argparse.ArgumentParser:
         "--module",
         help="Import name when inference from top_level.txt is empty or ambiguous. Requires --import.",
     )
+    parser.add_argument(
+        "--symbol",
+        help=(
+            "Print where a function, class, method, or variable is defined, as "
+            "PATH:START-END: SIGNATURE lines, instead of the index path. Takes a name or "
+            "a dotted path (Session.get, requests.Session). Case-sensitive. Runs no "
+            "package code. Cannot be combined with --import."
+        ),
+    )
     return parser
+
+
+def _print_symbol(outcome: InspectOutcome) -> None:
+    if outcome.search is not None:
+        # A Windows pipe defaults to the ANSI code page, which cannot hold every signature.
+        if isinstance(sys.stdout, io.TextIOWrapper):
+            sys.stdout.reconfigure(encoding="utf-8")
+        for line in outcome.search.lines:
+            print(line)
+        for note in outcome.search.notes:
+            print(note, file=sys.stderr)
+    if outcome.index_path is not None and outcome.exit_code != EXIT_SUCCESS:
+        print(f"index: {outcome.index_path.as_posix()}", file=sys.stderr)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -81,6 +106,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.specifier,
             do_import=args.do_import,
             module=args.module,
+            symbol=args.symbol,
             output_dir=get_output_dir(),
             max_bytes=max_bytes,
         )
@@ -97,7 +123,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
         return EXIT_RUNTIME_ERROR
 
-    if outcome.index_path is not None:
+    if args.symbol is not None:
+        _print_symbol(outcome)
+    elif outcome.index_path is not None:
         print(outcome.index_path.as_posix())
     return outcome.exit_code
 
