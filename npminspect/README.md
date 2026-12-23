@@ -1,0 +1,148 @@
+# npminspect — npm パッケージの取得と索引
+
+npm で公開されているパッケージの **tarball を取得・展開**し、メタデータ・入口・ファイルツリー・先に読むパスを `index.md` に残す CLI。ドキュメントでは足りないときに、配布物の中身を一次ソースとして読むために使う。PyPI 版は [pyinspect](../pyinspect/README.md)。
+
+解釈・要約はしない。パッケージのコードもライフサイクルスクリプトも実行しない。stdout には `index.md` のパスだけを出し、中身はエージェントが Read する。
+
+公開名とシグネチャの一覧（Public surface）は未対応で、索引にはその旨だけを書く。
+
+## 前提条件
+
+- Node.js 22 以上、pnpm
+- API キー不要
+
+## インストール
+
+このリポジトリ（アンブレラ）の中でビルドし、グローバルに入れる。
+
+```bash
+cd tools/npminspect
+pnpm install
+pnpm build
+pnpm add -g .
+```
+
+## 使い方
+
+```bash
+# 版省略: dist-tag の latest。毎回レジストリで解決し、確定した版でキャッシュする
+npminspect zod
+
+# 版の指定。キャッシュにあれば通信しない
+npminspect zod@4.1.0
+npminspect @types/node@22.0.0
+
+# ほかの dist-tag
+npminspect next@canary
+
+# キャッシュ済みの版でも、レジストリの情報（deprecated など）を取り直す
+npminspect zod@4.1.0 --refresh
+
+# 有効な設定と、その出どころを表示する
+npminspect --show-config
+```
+
+フラグの正本は `npminspect --help`。版の範囲（`^1.2.0`・`1.x`・`v1.2.3`）、URL、`npm:` の別名、公式以外のレジストリには対応しない。
+
+## 出力契約
+
+- stdout: `index.md` のパス 1 行だけ（Windows でも `/` 区切り）。cwd の下なら相対パス、それ以外は絶対パス。そのまま開ける
+- stderr: 失敗の理由、`deprecated` のメッセージ、metadata-only になった理由
+- キャッシュ: `temp/npm-inspect/<name>/<version>/`（既定では git ルートの下。スコープ付きは `@scope/name` の 2 段）。自動では削除しない
+
+| ファイル        | 内容                                                             |
+| --------------- | ---------------------------------------------------------------- |
+| `index.md`      | 索引。実行のたびに、下のファイルから作り直す                     |
+| `tree/`         | 展開したファイル                                                 |
+| `package.tgz`   | 検証済みの tarball                                               |
+| `registry.json` | レジストリの応答と取得日時                                       |
+| `.complete`     | 状態。完了の印を兼ねる。無いか壊れていれば、キャッシュを取り直す |
+
+### 索引
+
+節は Metadata / Status / Recommended paths / Public surface / Large files / File tree の順。
+
+- Metadata の `Type definitions`: `bundled`（同梱）、`none`（無し）、一部の入口だけにあれば `bundled for 1 of 3 entry points`。`@types/<name>` があるかは調べない
+- Metadata の `Entry points`: `exports` のキー（最大 30 件）。無ければ `.` だけ。`null` で塞がれたものは出ない
+- Metadata の `Install scripts`: `preinstall`・`install`・`postinstall` のうち、あるもの。実行はしない
+- Status の `State`: `fetched`、`metadata-only:over-size`、`metadata-only:unextractable`。`Reason` は使ったファイルとサイズか、実体が無い理由。`Registry checked` はレジストリの情報を取得した日時（UTC）
+- 推奨パスは最大 8 件: `package.json`、README（翻訳版は除く）、`.` の型定義と実装、ほかの入口の型定義（無ければ実装）
+  - 型定義の入口は、TypeScript の解決（`NodeNext`）に従う。ESM の import で見つからなければ CommonJS の require で探す
+  - 実装の入口は、`exports` を `node`・`import`・`default`（次に `node`・`require`・`default`）の条件で辿る。`exports` が無ければ `main`、次に `index.js`
+  - `*` を含むパターン、`/` で終わるもの、`.json` は解決しない
+- Large files: 50,000 バイト以上の `.js`・`.cjs`・`.mjs`・`.ts`・`.cts`・`.mts` を大きい順に最大 10 件。1 行が平均 300 バイトを超えるものには `minified` と付く。行の範囲では読めない
+- File tree では、`test`・`tests`・`__tests__`（入口を含むものを除く）と、同梱の `node_modules` を、件数と合計バイト数の 1 行に畳む。25,000 バイトを超えるときは深いディレクトリから畳み、それでも収まらなければ打ち切って、その旨を書く。一覧に無いファイルも `tree/` にはある
+
+## 設定
+
+どれも任意。上ほど優先し、キーごとに決まる。記入例は [config.example.toml](config.example.toml)。
+
+1. 環境変数（空文字も「設定済み」とみなし、既定値になる）
+2. `.npminspect.toml` — cwd から git ルートまで遡り、近いものが勝つ
+3. `$NPMINSPECT_CONFIG_HOME/config.toml` → `$XDG_CONFIG_HOME/npminspect/config.toml` → `~/.config/npminspect/config.toml`
+4. 既定値
+
+| キー         | 環境変数                | 既定               | 意味                                                       |
+| ------------ | ----------------------- | ------------------ | ---------------------------------------------------------- |
+| `output_dir` | `NPMINSPECT_OUTPUT_DIR` | `temp/npm-inspect` | キャッシュのルート                                         |
+| `max_bytes`  | `NPMINSPECT_MAX_BYTES`  | `50000000`         | ダウンロードの上限。展開後の合計は、この 10 倍までを受ける |
+
+`.npminspect.toml` に書いた相対パスは、そのファイルのディレクトリ基準。それ以外の相対パスは git ルート基準（git 管理外では cwd）。cwd 基準の pyinspect とは違う。未知のキーや型の間違いは終了コード 2 で止める。
+
+## 取得の方針
+
+1. `GET https://registry.npmjs.org/<name>/<版または dist-tag>` で 1 版分だけを取る
+2. 展開後のサイズ（`dist.unpackedSize`。無い版もある）が上限を超えていれば、ダウンロードしない。圧縮サイズは `Content-Length` と受信量で判定し、超えた時点で止める
+3. `integrity`（無い古い版は `shasum`）を検証する。合わなければ何も残さず、終了コード 1
+4. 先頭の 1 階層を外して `tree/` に展開する。リンクと特殊ファイルは作らず、件数を `Reason` に書く
+5. 展開先の外を指すパス、壊れた書庫、大文字と小文字だけが違う名前（区別しないディスクのとき）、Windows で使えない名前があれば、展開したものを残さず metadata-only にする
+
+`deprecated` の版も普通に取得し、索引と stderr に書くだけ。30 秒間データが来なければ、通信の失敗とする。
+
+### 通信を省く条件
+
+- 完全な版を指定し、その実体がキャッシュにあれば、通信しない。あとから `deprecated` になったことには、`--refresh` を付けるまで気づかない
+- `--refresh` でも、tarball が同じならダウンロードはしない
+- 版の省略と dist-tag の指定では、毎回レジストリに聞く。失敗したらキャッシュで代用せずに終了コード 1 で終わり、手元にある版を stderr に出す
+- metadata-only は、上限の変更で結果が変わるので、毎回取り直す
+
+同じ版を同時に取得しても壊れない。ロックは使わず、作業用の `<version>.tmp-<pid>/` を完成させてから改名する。強制終了すると、これが残ることがある。消してよい。
+
+## 終了コード
+
+| code | 意味                                                                               |
+| ---- | ---------------------------------------------------------------------------------- |
+| 0    | 実体がキャッシュにある                                                             |
+| 1    | 実行時の失敗（ネットワーク、検証、ディスク）                                       |
+| 2    | 使い方か設定の誤り                                                                 |
+| 3    | パッケージか版がレジストリに無い。どちらかを stderr に書く                         |
+| 4    | metadata-only（サイズ超過、展開できない）。`index.md` は書き、パスも stdout に出す |
+
+番号の意味は pyinspect と同じ。
+
+## 開発
+
+```bash
+pnpm test        # node --import tsx --test。通信しない
+pnpm typecheck
+pnpm build       # dist/
+```
+
+- `typescript` は実行時にも使うので `dependencies` に置き、6.0 系に留める。7 系の解析 API は、OS ごとの実行ファイルを別プロセスで動かす別物のため
+- 実際のレジストリでの確認は、ビルド後に手で行う
+
+```text
+tools/npminspect/
+├── config.example.toml
+├── src/
+│   ├── bin.ts          # bin のエントリ（process との接続だけ）
+│   ├── cli.ts          # 引数・出力・終了コード
+│   ├── config.ts       # 定数・エラーの型・レイヤー設定
+│   ├── inspect.ts      # 全体の流れ
+│   ├── registry.ts     # 指定の解釈・レジストリへの通信・検証
+│   ├── archive.ts      # tarball の安全な展開
+│   ├── cache.ts        # キャッシュの配置・完了の印・置換
+│   ├── layout.ts       # 入口の解決・畳むディレクトリの判定
+│   └── index-file.ts   # index.md の組み立て
+└── tests/
+```
