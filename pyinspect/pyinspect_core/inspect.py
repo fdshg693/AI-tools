@@ -230,6 +230,7 @@ def _run_import(
     module: str | None,
     is_sdist: bool,
     runner: ImportRunner,
+    no_wheel_reason: str | None = None,
 ) -> ImportResult:
     if is_sdist:
         return ImportResult(False, module, [], SDIST_IMPORT_REASON)
@@ -243,7 +244,7 @@ def _run_import(
             False,
             chosen,
             [],
-            "no wheel compatible with this interpreter for --import",
+            no_wheel_reason or "no wheel compatible with this interpreter for --import",
         )
     return runner(wheel_path, chosen)
 
@@ -275,6 +276,7 @@ def _reuse_tree(
     module: str | None,
     wheel_path: Path | None,
     runner: ImportRunner,
+    no_wheel_reason: str | None = None,
 ) -> InspectOutcome:
     """Rewrite the index of a downloaded tree, and import again if that is needed."""
     index_path = directory / INDEX_NAME
@@ -297,6 +299,7 @@ def _reuse_tree(
         module=module,
         is_sdist=state.status == FETCHED_SDIST,
         runner=runner,
+        no_wheel_reason=no_wheel_reason,
     )
     updated = upsert_import_section(
         index_path.read_text(encoding="utf-8"), format_import_lines(result)
@@ -362,13 +365,16 @@ def _inspect_locked(
         if not fetch or read_file is None or downgrade or existing.read_wheel == read_file.filename:
             (final / SNAPSHOT_NAME).write_text(dump_release_snapshot(release), encoding="utf-8")
             wheel_path = None
-            if (
-                do_import
-                and import_wheel is not None
-                and not _import_is_cached(final, existing, module)
-            ):
-                wheel_path = _ensure_file(import_wheel, final / WHEELS_DIRNAME, session=session)
-                existing.import_wheel = import_wheel.filename
+            no_wheel_reason = None
+            if do_import and not _import_is_cached(final, existing, module):
+                if import_wheel is not None and import_wheel.size <= limit:
+                    wheel_path = _ensure_file(import_wheel, final / WHEELS_DIRNAME, session=session)
+                    existing.import_wheel = import_wheel.filename
+                else:
+                    wheel_path = _local_import_wheel(final, existing, release)
+                    # ``reason`` is about the import wheel only in these two cases.
+                    if import_wheel is not None or (release.yanked and not pinned):
+                        no_wheel_reason = reason
             return _reuse_tree(
                 final,
                 release,
@@ -377,6 +383,7 @@ def _inspect_locked(
                 module=module,
                 wheel_path=wheel_path,
                 runner=runner,
+                no_wheel_reason=no_wheel_reason,
             )
 
     staging = staging_dir(final)

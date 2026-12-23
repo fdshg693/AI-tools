@@ -1,8 +1,19 @@
 from __future__ import annotations
 
+from pathlib import Path
+
+import pytest
+import requests
 from packaging.tags import Tag
 
-from pyinspect_core.pypi import DistFile, select_import_wheel, select_read_wheel
+from pyinspect_core.pypi import (
+    DistFile,
+    RuntimeRequestError,
+    download_file,
+    select_import_wheel,
+    select_read_wheel,
+)
+from wheel_fixtures import FakeResponse, FakeSession
 
 
 def _w(filename: str, size: int, *, yanked: bool = False) -> DistFile:
@@ -63,3 +74,33 @@ def test_import_requires_compatible_tag(monkeypatch) -> None:
     chosen = select_import_wheel([foreign, pure], allow_yanked=False)
     assert chosen is not None
     assert chosen.filename.endswith("py3-none-any.whl")
+
+
+class _BrokenResponse(FakeResponse):
+    def __init__(self, error: Exception) -> None:
+        super().__init__()
+        self.error = error
+
+    def iter_content(self, chunk_size: int = 65536):
+        yield b"PK"
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (requests.ConnectionError("connection lost"), "download of .* failed: connection lost"),
+        (requests.exceptions.ChunkedEncodingError("cut off"), "download of .* failed: cut off"),
+        (OSError("disk full"), "failed to write .*: disk full"),
+    ],
+)
+def test_interrupted_download_names_the_cause_and_leaves_no_file(
+    tmp_path: Path, error: Exception, reason: str
+) -> None:
+    file = _w("demo-1.0.0-py3-none-any.whl", 10)
+    session = FakeSession()
+    session.routes[file.url] = _BrokenResponse(error)
+    dest = tmp_path / file.filename
+    with pytest.raises(RuntimeRequestError, match=reason):
+        download_file(file, dest, session=session)
+    assert not dest.exists()

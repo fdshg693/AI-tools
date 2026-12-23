@@ -344,7 +344,11 @@ def download_file(
                 fh.write(chunk)
                 digest.update(chunk)
                 written += len(chunk)
+    except requests.RequestException as exc:  # an OSError too, so it has to come first
+        dest.unlink(missing_ok=True)
+        raise RuntimeRequestError(f"download of {file.filename} failed: {exc}") from exc
     except OSError as exc:
+        dest.unlink(missing_ok=True)
         raise RuntimeRequestError(f"failed to write {file.filename}: {exc}") from exc
 
     if file.size and written != file.size:

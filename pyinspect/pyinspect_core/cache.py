@@ -26,6 +26,7 @@ FETCHED_WHEEL = "fetched"
 FETCHED_SDIST = "fetched:sdist"
 _LOCK_WAIT_SECONDS = 30.0
 _LOCK_POLL_SECONDS = 0.05
+_RENAME_WAITS = (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0)  # seconds before each retry
 
 
 @dataclass
@@ -197,13 +198,37 @@ def exclusive_lock(lock_path: Path) -> Iterator[None]:
         fh.close()
 
 
+def _rename(source: Path, target: Path) -> None:
+    """Rename a directory, waiting out short locks.
+
+    Windows refuses while any file below it is open, and file watchers open new files briefly.
+    """
+    for wait in _RENAME_WAITS:
+        try:
+            source.rename(target)
+            return
+        except PermissionError:
+            time.sleep(wait)
+    source.rename(target)
+
+
 def atomic_replace(tmp: Path, dest: Path) -> None:
-    """Replace ``dest`` with ``tmp``. Windows cannot rename over an existing dir."""
+    """Replace ``dest`` with ``tmp``. Windows cannot rename over an existing dir.
+
+    When it fails, ``dest`` is put back.
+    """
     dest.parent.mkdir(parents=True, exist_ok=True)
+    backup: Path | None = None
     if dest.exists():
         backup = dest.with_name(f"{dest.name}.old-{os.getpid()}")
         if backup.exists():
             shutil.rmtree(backup, ignore_errors=True)
-        dest.rename(backup)
+        _rename(dest, backup)
+    try:
+        _rename(tmp, dest)
+    except OSError:
+        if backup is not None:
+            _rename(backup, dest)
+        raise
+    if backup is not None:
         shutil.rmtree(backup, ignore_errors=True)
-    tmp.rename(dest)

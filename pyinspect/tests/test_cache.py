@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
 from pyinspect_cli import main
+from pyinspect_core.cache import atomic_replace
 from pyinspect_core.config import (
     EXIT_IMPORT_FAILED,
     EXIT_METADATA_ONLY,
@@ -264,3 +267,132 @@ def test_startup_does_not_load_requests() -> None:
         check=True,
     )
     assert done.stdout.strip() == "False"
+
+
+def _import(root: Path, session: FakeSession, specifier: str = "demo", **kwargs) -> InspectOutcome:
+    return run_inspect(
+        specifier,
+        do_import=True,
+        output_dir=root,
+        session=session,
+        import_runner=_importer,
+        **kwargs,
+    )
+
+
+def _publish_with_foreign_wheel(session: FakeSession, **payload) -> None:
+    """Serve a wheel for this interpreter next to the foreign one."""
+    _publish(session, tag=OTHER_TAG)
+    foreign = session.routes[json_url("demo")].json()["urls"]
+    _publish(session, extra_urls=foreign, **payload)
+
+
+@pytest.mark.parametrize("specifier", ["demo", "demo==1.0.0"])
+def test_import_wheel_over_the_limit_is_not_downloaded(tmp_path: Path, specifier: str) -> None:
+    session = FakeSession()
+    _publish(session, tag=OTHER_TAG)
+    run_inspect("demo", output_dir=tmp_path, session=session)
+    _publish_with_foreign_wheel(session)
+    downloads = _downloads(session)
+
+    outcome = _import(tmp_path, session, specifier, max_bytes=1)
+    assert outcome.exit_code == EXIT_IMPORT_FAILED
+    assert _downloads(session) == downloads
+    text = _text(outcome)
+    assert f"Reason: demo-1.0.0-{OTHER_TAG}.whl" in text
+    assert "import wheel demo-1.0.0-py3-none-any.whl is" in text.partition("## Import\n")[2]
+    assert "(max 1)" in text
+    assert (outcome.index_path.parent / "tree" / "demo" / "__init__.py").is_file()
+
+    # The failure is not final: a higher limit imports it.
+    assert _import(tmp_path, session, specifier).exit_code == EXIT_SUCCESS
+
+
+def test_import_over_the_limit_uses_the_wheel_that_is_here(
+    tmp_path: Path, session: FakeSession
+) -> None:
+    run_inspect("demo", output_dir=tmp_path, session=session)
+    downloads = _downloads(session)
+    assert _import(tmp_path, session, max_bytes=1).exit_code == EXIT_SUCCESS
+    assert _downloads(session) == downloads
+
+
+def test_import_of_a_yanked_latest_uses_the_wheel_that_is_here(
+    tmp_path: Path, session: FakeSession
+) -> None:
+    run_inspect("demo", output_dir=tmp_path, session=session)
+    downloads = _downloads(session)
+    _publish(session, yanked=True)
+    outcome = _import(tmp_path, session)
+    assert outcome.exit_code == EXIT_SUCCESS
+    assert "Yanked: true" in _text(outcome)
+    assert "Public names: VALUE" in _text(outcome)
+    assert _downloads(session) == downloads
+
+
+def test_import_of_a_yanked_latest_downloads_nothing(tmp_path: Path) -> None:
+    session = FakeSession()
+    _publish(session, tag=OTHER_TAG)
+    run_inspect("demo", output_dir=tmp_path, session=session)
+    downloads = _downloads(session)
+    _publish_with_foreign_wheel(session, yanked=True)
+    outcome = _import(tmp_path, session)
+    assert outcome.exit_code == EXIT_IMPORT_FAILED
+    assert "latest version is yanked" in _text(outcome).partition("## Import\n")[2]
+    assert _downloads(session) == downloads
+
+
+def _directory(path: Path, content: str) -> Path:
+    path.mkdir()
+    (path / "file.txt").write_text(content, encoding="utf-8")
+    return path
+
+
+def _fail_renames(monkeypatch, source: Path, times: int) -> list[Path]:
+    """Make the first ``times`` renames of ``source`` fail, as an open handle does on Windows."""
+    failed: list[Path] = []
+    rename = Path.rename
+
+    def fake(self: Path, target: Path) -> Path:
+        if self == source and len(failed) < times:
+            failed.append(self)
+            raise PermissionError(13, "Access is denied", str(self))
+        return rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", fake)
+    monkeypatch.setattr("pyinspect_core.cache.time.sleep", lambda _seconds: None)
+    return failed
+
+
+@pytest.mark.parametrize("locked", ["new", "1.0.0"])
+def test_replace_retries_a_short_lock(tmp_path: Path, monkeypatch, locked: str) -> None:
+    dest = _directory(tmp_path / "1.0.0", "old")
+    new = _directory(tmp_path / "new", "new")
+    failed = _fail_renames(monkeypatch, tmp_path / locked, 2)
+    atomic_replace(new, dest)
+    assert len(failed) == 2
+    assert (dest / "file.txt").read_text(encoding="utf-8") == "new"
+    assert list(tmp_path.iterdir()) == [dest]
+
+
+def test_failed_replace_keeps_the_old_directory(tmp_path: Path, monkeypatch) -> None:
+    dest = _directory(tmp_path / "1.0.0", "old")
+    new = _directory(tmp_path / "new", "new")
+    _fail_renames(monkeypatch, new, 10_000)
+    with pytest.raises(PermissionError):
+        atomic_replace(new, dest)
+    assert (dest / "file.txt").read_text(encoding="utf-8") == "old"
+    assert sorted(tmp_path.iterdir()) == [dest, new]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows refuses to rename the parent")
+def test_replace_waits_for_an_open_file(tmp_path: Path) -> None:
+    new = _directory(tmp_path / "new", "new")
+    handle = (new / "file.txt").open("rb")
+    timer = threading.Timer(0.2, handle.close)
+    timer.start()
+    try:
+        atomic_replace(new, tmp_path / "1.0.0")
+    finally:
+        timer.join()
+    assert (tmp_path / "1.0.0" / "file.txt").is_file()
