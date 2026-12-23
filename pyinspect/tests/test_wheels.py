@@ -2,11 +2,11 @@ from __future__ import annotations
 
 from packaging.tags import Tag
 
-from pyinspect_core.pypi import WheelFile, select_import_wheel, select_read_wheel
+from pyinspect_core.pypi import DistFile, select_import_wheel, select_read_wheel
 
 
-def _w(filename: str, size: int, *, yanked: bool = False) -> WheelFile:
-    return WheelFile(
+def _w(filename: str, size: int, *, yanked: bool = False) -> DistFile:
+    return DistFile(
         filename=filename,
         url=f"https://files.example.test/{filename}",
         size=size,

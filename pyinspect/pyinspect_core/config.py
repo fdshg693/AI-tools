@@ -17,6 +17,8 @@ DEFAULT_OUTPUT_DIR = "temp/py-inspect"
 OUTPUT_DIR_ENV = "PYINSPECT_OUTPUT_DIR"
 MAX_BYTES_ENV = "PYINSPECT_MAX_BYTES"
 DEFAULT_MAX_BYTES = 50_000_000
+# An sdist may unpack to this many times the download limit.
+SDIST_UNPACK_RATIO = 10
 
 DEFAULT_HTTP_TIMEOUT = 30.0
 

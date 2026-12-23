@@ -1,23 +1,46 @@
-"""Find import roots, typing status, and test directories in an unpacked wheel."""
+"""Find import roots, typing status, and test directories in an unpacked distribution."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 STUBS_SUFFIX = "-stubs"
 TEST_DIR_NAMES = frozenset({"tests", "test"})
 METADATA_SUFFIXES = (".dist-info", ".data")
 
+# An sdist also holds what is not installed.
+SRC_DIR = "src"
+_SDIST_MARKERS = ("PKG-INFO", "setup.py", "pyproject.toml")
+_SDIST_OTHER_DIRS = TEST_DIR_NAMES | {"docs", "doc", "examples", "example", "benchmarks"}
+_SDIST_SCRIPTS = frozenset(
+    {
+        "conftest",
+        "distribute_setup",
+        "ez_setup",
+        "fabfile",
+        "hatch_build",
+        "noxfile",
+        "setup",
+        "tasks",
+        "versioneer",
+    }
+)
+
 
 @dataclass(frozen=True)
 class Root:
     """A package directory or a top-level single-file module."""
 
-    parts: tuple[str, ...]  # relative to the tree; a module has no file suffix
+    parts: tuple[str, ...]  # the import name; a module has no file suffix
     entry: Path
     is_package: bool
+    base: tuple[str, ...] = ()  # directories between the tree and ``parts``
+
+    @property
+    def path_parts(self) -> tuple[str, ...]:
+        return (*self.base, *self.parts)
 
     @property
     def name(self) -> str:
@@ -70,13 +93,49 @@ def _iter_modules(tree_root: Path) -> Iterator[Root]:
             yield Root((stem,), entry, is_package=False)
 
 
+def is_sdist_tree(tree_root: Path) -> bool:
+    """Every wheel has a ``*.dist-info``; an sdist does not."""
+    return any((tree_root / name).is_file() for name in _SDIST_MARKERS) and not any(
+        tree_root.glob("*.dist-info")
+    )
+
+
+def _sdist_roots(directory: Path) -> tuple[list[Root], list[Root]]:
+    """Packages and modules of ``directory`` that look installable."""
+    packages = [
+        root for root in _iter_packages(directory, ()) if root.parts[0] not in _SDIST_OTHER_DIRS
+    ]
+    modules = [
+        root
+        for root in _iter_modules(directory)
+        if root.name not in _SDIST_SCRIPTS and not root.name.startswith("test_")
+    ]
+    return [r for r in packages if not r.is_test], [r for r in modules if not r.is_test]
+
+
+def _find_sdist_roots(tree_root: Path) -> list[Root]:
+    packages, modules = _sdist_roots(tree_root)
+    src = tree_root / SRC_DIR
+    if src.is_dir() and _entry_file(src, "__init__") is None:
+        src_packages, src_modules = _sdist_roots(src)
+        # ``src/`` can also hold C sources with a helper script, next to the real package.
+        packages = [r for r in packages if r.parts[0] != SRC_DIR]
+        if src_packages or (src_modules and not packages):
+            return [replace(r, base=(SRC_DIR,)) for r in (*src_packages, *src_modules)]
+    return [*packages, *modules]
+
+
 def find_roots(tree_root: Path) -> list[Root]:
     """Packages then modules, by name.
 
-    Test and ``_``-prefixed roots are returned only when nothing else ships.
+    ``_``-prefixed roots are returned only when nothing else ships. So are tests, but
+    never those of an sdist: it can hold tests for a package without Python sources.
     """
     if not tree_root.is_dir():
         return []
+    if is_sdist_tree(tree_root):
+        roots = _find_sdist_roots(tree_root)
+        return [r for r in roots if not r.is_private] or roots
     roots = [*_iter_packages(tree_root, ()), *_iter_modules(tree_root)]
     roots = [r for r in roots if not r.is_test] or roots
     return [r for r in roots if not r.is_private] or roots
@@ -113,7 +172,7 @@ def collapsible_test_dir(parts: tuple[str, ...], roots: list[Root]) -> tuple[str
     for end in range(1, len(parts)):
         prefix = parts[:end]
         if prefix[-1] in TEST_DIR_NAMES and not any(
-            root.is_package and root.parts[:end] == prefix for root in roots
+            root.is_package and root.path_parts[:end] == prefix for root in roots
         ):
             return prefix
     return None

@@ -1,6 +1,6 @@
 # pyinspect — PyPI 配布物の取得と索引
 
-PyPI 上のライブラリを **wheel として取得**し、メタデータ・ファイルツリー・先に読むパスを `index.md` に残す CLI。ドキュメント索引（`ctx7` / web-lookup）では足りない、実装・公開面・配布物の中身を一次ソースとして読む用途。
+PyPI 上のライブラリの**配布物（wheel。無ければ sdist）を取得**し、メタデータ・ファイルツリー・先に読むパスを `index.md` に残す CLI。ドキュメント索引（`ctx7` / web-lookup）では足りない、実装・公開面・配布物の中身を一次ソースとして読む用途。
 
 解釈・要約はしない。stdout には `index.md` のパスだけを出す（`mslearn` と同じ契約。`--symbol` だけは一致した定義の行を出す）。中身はエージェントが Read する。
 
@@ -60,7 +60,8 @@ pyinspect beautifulsoup4 --import --module bs4
 - Status の `Reason` は、使ったファイル名とサイズ（実体が無いときはその理由）。`PyPI checked` は、PyPI の情報を取得した日時（UTC）。日時の無い古いキャッシュでは `(unknown)`
 - `index.md` の必須節: Metadata / Status / File tree / Large files / Recommended paths / Public surface。`--import` 時だけ Import
 - パッケージのルートは、上から辿って最初に `__init__.py` か `__init__.pyi` があるディレクトリ（`google/cloud/storage` のような名前空間パッケージや `*-stubs` も拾う）と、直下の `.py`・`.pyi`。`_` 始まりと `tests`・`test` は、ほかにルートが無いときだけ選ぶ
-- 推奨パスは決定的に最大 8 件: 配布物直下の `README*`、ルートの入口のファイル（`.py` と `.pyi` の両方があれば `.py`）、`*.dist-info/METADATA`（1 枠を確保）
+- sdist では、パッケージが `src/` の下にあればそこをルートの起点にする（`tree/src/demo/` の名前は `demo`）。`docs`・`examples`・`tests` などのディレクトリと、`setup.py`・`conftest.py`・`noxfile.py`・`test_*.py` などは、ほかに何も無くてもルートに選ばない。`lib/` など `src/` 以外の置き場所は判別しないので、名前が `lib.demo` のようになる
+- 推奨パスは決定的に最大 8 件: 配布物直下の `README*`、ルートの入口のファイル（`.py` と `.pyi` の両方があれば `.py`）、`*.dist-info/METADATA`（sdist では `PKG-INFO`。1 枠を確保）
 - Metadata の `Typed`: `py.typed` があれば `yes`、中身が `partial` なら `partial`、無ければ `no`。`*-stubs` は `py.typed` が無くても `yes`。ルートごとに違えば `<名前>: <値>` を並べる。実体が無ければ `(unknown)`
 - File tree では、`tests`・`test` という名前のディレクトリを、件数と合計バイト数の 1 行に畳む（ルートとして選んだものは畳まない。`testing` も畳まない）。畳んだ後の 2,000 件で打ち切る。ファイル自体は `tree/` に残る
 - Large files: 50,000 バイト以上の `.py`・`.pyi` を大きい順に最大 10 件。畳んだテストは除く
@@ -94,7 +95,7 @@ temp/py-inspect/requests/2.32.3/tree/requests/sessions.py:593-602: def Session.g
 - `Session`・`Session.get`・`requests.sessions.Session`・`requests.Session` のどれでも引ける。公開パスは再 export を定義元まで追い、当たらなければ完全な名前の末尾との一致で探す。大文字と小文字は区別する。あいまい検索はしない
 - 対象は、モジュール直下の関数・クラス・代入と、クラスの中のメソッド・属性。関数の中の定義は対象外なので、`__init__` の中で `self.x = ...` とだけ書かれた属性は見つからない
 - 同じ名前の定義（`overload`、`.py` と `.pyi`）はすべて出す
-- 並びは、公開名、`_` で始まる名前を含むもの、テストの順。最大 50 件で、超えた件数は stderr に出す
+- 並びは、公開名、`_` で始まる名前を含むもの、テスト（sdist ではルートの外のファイルも）の順。最大 50 件で、超えた件数は stderr に出す
 - シグネチャは 1,000 文字まで。長い関数は型注釈を省いて `(annotations omitted)` と書き、それでも長ければ切る
 - 継承したメソッドは、定義したクラスでしか見つからない。`Child.method` が無く `Child` があれば、`Child` の場所と基底クラスを stderr に出す
 - 構文エラーで飛ばしたファイルがあれば、件数を stderr に出す
@@ -109,19 +110,24 @@ temp/py-inspect/requests/2.32.3/tree/requests/sessions.py:593-602: def Session.g
 
 任意。`tools/pyinspect/.env.example` をコピーして `.env` を置ける（必須キーは無い）。
 
-| 変数                   | 既定              | 意味                                                                               |
-| ---------------------- | ----------------- | ---------------------------------------------------------------------------------- |
-| `PYINSPECT_OUTPUT_DIR` | `temp/py-inspect` | キャッシュルート。相対パスは cwd 基準                                              |
-| `PYINSPECT_MAX_BYTES`  | `50000000`        | ダウンロード前に `urls[].size` と比較する上限。`--import` で入れる依存には効かない |
+| 変数                   | 既定              | 意味                                                                                                                                       |
+| ---------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PYINSPECT_OUTPUT_DIR` | `temp/py-inspect` | キャッシュルート。相対パスは cwd 基準                                                                                                      |
+| `PYINSPECT_MAX_BYTES`  | `50000000`        | ダウンロード前に `urls[].size` と比較する上限。sdist は、展開後の合計がこの 10 倍を超えても展開しない。`--import` で入れる依存には効かない |
 
 ## 取得の方針
 
 1. `GET https://pypi.org/pypi/<name>/json`（版ピンなら `/<name>/<version>/json`）
-2. `packagetype == bdist_wheel` の `urls[]` から選ぶ。sdist には落とさない
+2. `packagetype == bdist_wheel` の `urls[]` から選ぶ。使える wheel が 1 つも無い版だけ、sdist（`.tar.gz`、次に `.zip`）を使う
+   - wheel がサイズ超過のときは sdist に落とさない。実際に入るものと中身が違うため
+   - sdist を使ったときの Status の `State` は `fetched:sdist`。ビルドで作られるファイル（拡張モジュールや生成コード）は入っていない
 3. 読む用: `py3-none-any`（または `py2.py3-none-any`）の次に現行 interpreter タグに合う wheel、その次に他プラットフォーム。`--import` 用は現行 interpreter タグだけ
 4. `urls[].size` が上限超なら HTTP GET しない（metadata-only）
-5. 展開は zip。`setup.py` は実行しない
-6. `--import` は、選んだ `.whl` と依存を隔離 venv に入れて import し、終わったら venv を消す
+5. 展開するだけで、ビルドはしない。`setup.py` は実行しない
+   - sdist は外側の `<name>-<version>/` を外して `tree/` に置く。リンクは展開せず、件数を `Reason` に書く
+   - 展開先の外を指すパス、壊れた書庫、大文字と小文字だけが違う名前（区別しないディスクのとき）、長すぎるパスなどで展開できなければ、`metadata-only:sdist-unextractable` にして理由を `Reason` に書く。途中まで展開したものは残さない
+   - `.tar.gz` の展開には `tarfile` の `data` フィルタを使う。無い Python（3.11.4 より前）では展開しない
+6. `--import` は、選んだ `.whl` と依存を隔離 venv に入れて import し、終わったら venv を消す。sdist しか無い版では、ビルドでコードが動くので行わない（終了コード 5）
    - venv には pyinspect 自身と同じ Python を使う
    - 依存は wheel だけを入れる（`--only-binary :all:`）。sdist のビルドで任意のコードが動くのを防ぐため
    - 公開から 7 日未満の依存は入れない（`--exclude-newer`）。対象のパッケージ自身には効かない。同時に公開される組（boto3 と botocore など）の最新版は、このために失敗することがある
@@ -133,7 +139,7 @@ temp/py-inspect/requests/2.32.3/tree/requests/sessions.py:593-602: def Session.g
 `<name>==<version>` の実体がキャッシュにあれば、PyPI に一切通信しない。オフラインでも使える。版の表記は揺れてよい（`1.0` で `1.0.0` のキャッシュに当たる）。
 
 - **`--refresh` を付けるまで、あとから yanked になったことや、追加された wheel には気づかない。** いつの情報かは索引の `PyPI checked` で分かる
-- `--refresh` は PyPI の情報を取り直す。選ぶ wheel が同じならダウンロードはしない
+- `--refresh` は PyPI の情報を取り直す。選ぶファイルが同じならダウンロードはしない。sdist のあとで wheel が公開されていれば、wheel に切り替わる（版の省略時も同じ）
 - 版を省略したときは、latest を確かめるために毎回通信する。失敗したらキャッシュで代用せずに終了コード 1 で終わり、手元にある版を stderr に出す
 - 実体の無いキャッシュ（metadata-only）は、上限の変更や wheel の追加で結果が変わるので、毎回通信する
 - `--import` は、この Python で使える wheel が手元に無いときだけ通信する。依存の導入では、これとは別に uv が通信する
@@ -142,15 +148,15 @@ temp/py-inspect/requests/2.32.3/tree/requests/sessions.py:593-602: def Session.g
 
 ## 終了コード
 
-| code | 意味                                                                                                                      |
-| ---- | ------------------------------------------------------------------------------------------------------------------------- |
-| 0    | 実体取得まで成功（`--import` なし、または import も成功）                                                                 |
-| 1    | 実行時（ネットワーク・JSON 破損など）                                                                                     |
-| 2    | 使い方（`--module` のみ、`--symbol` と `--import` の併用、範囲指定など）                                                  |
-| 3    | パッケージまたは版が PyPI で 404。パスは出さない                                                                          |
-| 4    | metadata-only（wheel 無し・サイズ超過・yanked-latest）。`index.md` は書く                                                 |
-| 5    | 実体はあるが `--import` が失敗（依存の導入・import・モジュール名の推定）。理由は索引の Import 節に 1 行で書く。パスは出す |
-| 6    | `--symbol` に一致する定義が無い。stdout は空                                                                              |
+| code | 意味                                                                                                                                      |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | 実体取得まで成功（sdist を含む。`--import` なし、または import も成功）                                                                   |
+| 1    | 実行時（ネットワーク・JSON 破損など）                                                                                                     |
+| 2    | 使い方（`--module` のみ、`--symbol` と `--import` の併用、範囲指定など）                                                                  |
+| 3    | パッケージまたは版が PyPI で 404。パスは出さない                                                                                          |
+| 4    | metadata-only（wheel も使える sdist も無し・サイズ超過・sdist を展開できない・yanked-latest）。`index.md` は書く                          |
+| 5    | 実体はあるが `--import` が失敗（依存の導入・import・モジュール名の推定・sdist しか無い）。理由は索引の Import 節に 1 行で書く。パスは出す |
+| 6    | `--symbol` に一致する定義が無い。stdout は空                                                                                              |
 
 4 と 5 は非 0 でも stdout にパスを出す（`--symbol` のときの 4 は stderr に出す）。呼び出し側はパスを Read してよい。
 
@@ -164,8 +170,9 @@ tools/pyinspect/
 ├── pyinspect_core/
 │   ├── config.py
 │   ├── environment.py
-│   ├── pypi.py               ← specifier / JSON / wheel 選択 / GET
+│   ├── pypi.py               ← specifier / JSON / 配布物の選択 / GET
 │   ├── cache.py
+│   ├── sdist.py              ← sdist の安全な展開
 │   ├── layout.py             ← パッケージのルート・型の有無・テストの検出
 │   ├── surface.py            ← 公開名・定義の場所・シグネチャの静的解析、`--symbol` の検索
 │   ├── index.py

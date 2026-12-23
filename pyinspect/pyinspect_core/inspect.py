@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pyinspect_core.cache import (
+    FETCHED_SDIST,
+    FETCHED_WHEEL,
     INDEX_NAME,
     LOCK_NAME,
     SNAPSHOT_NAME,
@@ -30,6 +32,7 @@ from pyinspect_core.config import (
     EXIT_METADATA_ONLY,
     EXIT_SUCCESS,
     EXIT_SYMBOL_NOT_FOUND,
+    SDIST_UNPACK_RATIO,
 )
 from pyinspect_core.environment import get_max_bytes, get_output_dir
 from pyinspect_core.importer import (
@@ -55,8 +58,8 @@ from pyinspect_core.pypi import (
     RuntimeRequestError,
     Specifier,
     UsageError,
-    WheelFile,
-    download_wheel,
+    DistFile,
+    download_file,
     dump_release_snapshot,
     fetch_project_json,
     load_release_snapshot,
@@ -65,11 +68,24 @@ from pyinspect_core.pypi import (
     runs_here,
     select_import_wheel,
     select_read_wheel,
+    select_sdist,
+)
+from pyinspect_core.sdist import (
+    SdistError,
+    SdistTooLargeError,
+    extract_sdist,
+    unsupported_reason,
 )
 from pyinspect_core.surface import SymbolSearch, format_surface, parse_symbol, search_symbol
 
 if TYPE_CHECKING:
     import requests
+
+SDIST_UNEXTRACTABLE = "metadata-only:sdist-unextractable"
+SDIST_IMPORT_REASON = (
+    "no usable wheel on PyPI for this version; --import does not build an sdist, "
+    "because that runs its code"
+)
 
 ImportRunner = Callable[[Path, str], ImportResult]
 
@@ -91,13 +107,16 @@ def _decide(
     pinned: bool,
     do_import: bool,
     max_bytes: int,
-) -> tuple[bool, str, str, WheelFile | None, WheelFile | None]:
-    """Return ``(fetch, state, reason, read_wheel, import_wheel)``."""
+) -> tuple[bool, str, str, DistFile | None, DistFile | None]:
+    """Return ``(fetch, state, reason, read_file, import_wheel)``.
+
+    ``read_file`` is an sdist only when the version has no usable wheel.
+    """
     if not pinned and release.yanked:
         return (
             False,
             "metadata-only:yanked-latest",
-            "latest version is yanked; not fetching a wheel",
+            "latest version is yanked; not fetching it",
             None,
             None,
         )
@@ -114,13 +133,7 @@ def _decide(
             import_w,
         )
     if read is None:
-        return (
-            False,
-            "metadata-only:no-wheel",
-            "no bdist_wheel on PyPI for this version",
-            None,
-            import_w,
-        )
+        return _decide_sdist(release, pinned=pinned, max_bytes=max_bytes)
     if read.size > max_bytes:
         return (
             False,
@@ -129,7 +142,29 @@ def _decide(
             read,
             import_w,
         )
-    return True, "fetched", f"{read.filename} ({read.size} bytes)", read, import_w
+    return True, FETCHED_WHEEL, _fetched_reason(read.filename, read.size), read, import_w
+
+
+def _decide_sdist(
+    release: ProjectRelease, *, pinned: bool, max_bytes: int
+) -> tuple[bool, str, str, DistFile | None, None]:
+    """``_decide`` for a version without a usable wheel."""
+    sdist = select_sdist(release.sdists, allow_yanked=pinned)
+    if sdist is None:
+        reason = "no wheel, and no .tar.gz or .zip sdist, on PyPI for this version"
+        return False, "metadata-only:no-wheel", reason, None, None
+    if sdist.size > max_bytes:
+        reason = f"no wheel; sdist {sdist.filename} is {sdist.size} bytes (max {max_bytes})"
+        return False, "metadata-only:over-size", reason, None, None
+    unsupported = unsupported_reason(sdist.filename)
+    if unsupported is not None:
+        return False, SDIST_UNEXTRACTABLE, f"no wheel; {unsupported}", None, None
+    return True, FETCHED_SDIST, _fetched_reason(sdist.filename, sdist.size), sdist, None
+
+
+def _fetched_reason(filename: str, size: int | None, skipped_links: int = 0) -> str:
+    reason = filename if size is None else f"{filename} ({size} bytes)"
+    return f"{reason}; links not unpacked: {skipped_links}" if skipped_links else reason
 
 
 def _import_lines_from_index(index_path: Path) -> list[str] | None:
@@ -171,16 +206,16 @@ def _write_index_file(
     (directory / INDEX_NAME).write_text(text, encoding="utf-8")
 
 
-def _ensure_wheel(
-    wheel: WheelFile,
+def _ensure_file(
+    file: DistFile,
     dest_dir: Path,
     *,
     session: requests.Session | None,
 ) -> Path:
-    dest = dest_dir / wheel.filename
-    if dest.is_file() and dest.stat().st_size == wheel.size:
+    dest = dest_dir / file.filename
+    if dest.is_file() and dest.stat().st_size == file.size:
         return dest
-    download_wheel(wheel, dest, session=session)
+    download_file(file, dest, session=session)
     return dest
 
 
@@ -189,8 +224,11 @@ def _run_import(
     tree_root: Path,
     wheel_path: Path | None,
     module: str | None,
+    is_sdist: bool,
     runner: ImportRunner,
 ) -> ImportResult:
+    if is_sdist:
+        return ImportResult(False, module, [], SDIST_IMPORT_REASON)
     chosen, error = resolve_module(tree_root, module)
     if error or not chosen:
         return ImportResult(
@@ -236,15 +274,14 @@ def _reuse_tree(
 ) -> InspectOutcome:
     """Rewrite the index of a downloaded tree, and import again if that is needed."""
     index_path = directory / INDEX_NAME
-    reason = state.read_wheel or "(unknown)"
-    read_path = directory / WHEELS_DIRNAME / reason
-    if read_path.is_file():
-        reason += f" ({read_path.stat().st_size} bytes)"
+    filename = state.read_wheel or "(unknown)"
+    read_path = directory / WHEELS_DIRNAME / filename
+    size = read_path.stat().st_size if read_path.is_file() else None
     _write_index_file(
         directory,
         release,
         state=state.status,
-        reason=reason,
+        reason=_fetched_reason(filename, size, state.skipped_links),
         import_lines=_import_lines_from_index(index_path),
     )
     if not do_import or _import_is_cached(directory, state, module):
@@ -254,6 +291,7 @@ def _reuse_tree(
         tree_root=directory / TREE_DIRNAME,
         wheel_path=wheel_path,
         module=module,
+        is_sdist=state.status == FETCHED_SDIST,
         runner=runner,
     )
     updated = upsert_import_section(
@@ -277,7 +315,7 @@ def _inspect_offline(
     """Answer from the cache alone, or return None. The caller holds the lock."""
     state = load_state(final)
     release = load_release_snapshot(final / SNAPSHOT_NAME)
-    if state is None or state.status != "fetched" or release is None:
+    if state is None or not state.is_fetched or release is None:
         return None
     wheel_path = None
     if do_import and not _import_is_cached(final, state, module):
@@ -307,15 +345,17 @@ def _inspect_locked(
     runner: ImportRunner,
 ) -> InspectOutcome:
     """Reuse or fill the cache directory with a fresh ``release``. The caller holds the lock."""
-    fetch, state_name, reason, read_wheel, import_wheel = _decide(
+    fetch, state_name, reason, read_file, import_wheel = _decide(
         release, pinned=pinned, do_import=do_import, max_bytes=limit
     )
 
     remove_incomplete(final)
     existing = load_state(final)
 
-    if existing is not None and existing.status == "fetched":
-        if not fetch or read_wheel is None or existing.read_wheel == read_wheel.filename:
+    if existing is not None and existing.is_fetched:
+        # A wheel that is no longer usable on PyPI still shows what gets installed.
+        downgrade = existing.status == FETCHED_WHEEL and state_name == FETCHED_SDIST
+        if not fetch or read_file is None or downgrade or existing.read_wheel == read_file.filename:
             (final / SNAPSHOT_NAME).write_text(dump_release_snapshot(release), encoding="utf-8")
             wheel_path = None
             if (
@@ -323,7 +363,7 @@ def _inspect_locked(
                 and import_wheel is not None
                 and not _import_is_cached(final, existing, module)
             ):
-                wheel_path = _ensure_wheel(import_wheel, final / WHEELS_DIRNAME, session=session)
+                wheel_path = _ensure_file(import_wheel, final / WHEELS_DIRNAME, session=session)
                 existing.import_wheel = import_wheel.filename
             return _reuse_tree(
                 final,
@@ -344,22 +384,41 @@ def _inspect_locked(
         (staging / SNAPSHOT_NAME).write_text(dump_release_snapshot(release), encoding="utf-8")
         import_lines: list[str] | None = None
         import_result: ImportResult | None = None
-        stored_read = read_wheel.filename if read_wheel and fetch else None
+        skipped_links = 0
+        wheels_dir = staging / WHEELS_DIRNAME
+        tree_root = staging / TREE_DIRNAME
+        is_sdist = state_name == FETCHED_SDIST
+
+        if fetch and read_file is not None:
+            wheels_dir.mkdir()
+            read_path = _ensure_file(read_file, wheels_dir, session=session)
+            if is_sdist:
+                try:
+                    skipped_links = extract_sdist(
+                        read_path, tree_root, max_total=limit * SDIST_UNPACK_RATIO
+                    )
+                    reason = _fetched_reason(read_file.filename, read_file.size, skipped_links)
+                except SdistError as exc:
+                    fetch = False
+                    too_large = isinstance(exc, SdistTooLargeError)
+                    state_name = "metadata-only:over-size" if too_large else SDIST_UNEXTRACTABLE
+                    reason = f"no wheel; sdist {read_file.filename} was not unpacked: {exc}"
+                    shutil.rmtree(wheels_dir, ignore_errors=True)
+            else:
+                extract_wheel(read_path, tree_root)
+        stored_read = read_file.filename if read_file and fetch else None
         stored_import = import_wheel.filename if import_wheel and fetch else None
 
-        if fetch and read_wheel is not None:
-            wheels_dir = staging / WHEELS_DIRNAME
-            wheels_dir.mkdir()
-            read_path = _ensure_wheel(read_wheel, wheels_dir, session=session)
-            extract_wheel(read_path, staging / TREE_DIRNAME)
+        if fetch and read_file is not None:
             if do_import:
                 import_path = read_path
                 if import_wheel is not None:
-                    import_path = _ensure_wheel(import_wheel, wheels_dir, session=session)
+                    import_path = _ensure_file(import_wheel, wheels_dir, session=session)
                 import_result = _run_import(
-                    tree_root=staging / TREE_DIRNAME,
+                    tree_root=tree_root,
                     wheel_path=import_path if import_wheel is not None else None,
                     module=module,
+                    is_sdist=is_sdist,
                     runner=runner,
                 )
                 import_lines = format_import_lines(import_result)
@@ -372,18 +431,17 @@ def _inspect_locked(
             )
             import_lines = format_import_lines(import_result)
 
-        index_state = state_name
         _write_index_file(
             staging,
             release,
-            state=index_state,
+            state=state_name,
             reason=reason,
             import_lines=import_lines,
         )
         write_state(
             staging,
             CacheState(
-                status="fetched" if fetch else "metadata-only",
+                status=state_name if fetch else "metadata-only",
                 reason=state_name,
                 max_bytes=limit,
                 read_wheel=stored_read,
@@ -391,6 +449,7 @@ def _inspect_locked(
                 import_done=bool(do_import),
                 import_ok=bool(import_result is not None and import_result.ok),
                 import_module=import_result.module if import_result is not None else None,
+                skipped_links=skipped_links,
             ),
         )
         atomic_replace(staging, final)

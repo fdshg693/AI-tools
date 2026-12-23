@@ -60,14 +60,14 @@ def test_over_size_writes_index_without_download(tmp_path: Path) -> None:
     assert not any(u.startswith("https://files.example.test/") for u in session.calls)
 
 
-def test_no_wheel_is_metadata_only(tmp_path: Path) -> None:
+def test_no_wheel_and_no_supported_sdist_is_metadata_only(tmp_path: Path) -> None:
     payload = project_payload(wheel=b"unused")
     payload["urls"] = [
         {
             "packagetype": "sdist",
-            "filename": "demo-1.0.0.tar.gz",
+            "filename": "demo-1.0.0.tar.bz2",
             "size": 10,
-            "url": "https://files.example.test/demo-1.0.0.tar.gz",
+            "url": "https://files.example.test/demo-1.0.0.tar.bz2",
             "yanked": False,
             "digests": {"sha256": "00"},
         }

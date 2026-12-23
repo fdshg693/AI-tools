@@ -22,6 +22,8 @@ TREE_DIRNAME = "tree"
 WHEELS_DIRNAME = "wheels"
 SNAPSHOT_NAME = "pypi.json"
 LOCK_NAME = ".lock"
+FETCHED_WHEEL = "fetched"
+FETCHED_SDIST = "fetched:sdist"
 _LOCK_WAIT_SECONDS = 30.0
 _LOCK_POLL_SECONDS = 0.05
 
@@ -31,11 +33,16 @@ class CacheState:
     status: str
     reason: str
     max_bytes: int
-    read_wheel: str | None
+    read_wheel: str | None  # the file in ``tree/``; the name of an sdist for FETCHED_SDIST
     import_wheel: str | None
     import_done: bool
     import_ok: bool
     import_module: str | None = None  # also None in caches from older versions
+    skipped_links: int = 0  # links in the sdist that were not unpacked
+
+    @property
+    def is_fetched(self) -> bool:
+        return self.status in (FETCHED_WHEEL, FETCHED_SDIST)
 
     def to_json(self) -> str:
         return (
@@ -49,6 +56,7 @@ class CacheState:
                     "import_done": self.import_done,
                     "import_ok": self.import_ok,
                     "import_module": self.import_module,
+                    "skipped_links": self.skipped_links,
                 },
                 ensure_ascii=False,
                 indent=2,
@@ -67,6 +75,7 @@ class CacheState:
             import_done=bool(data.get("import_done")),
             import_ok=bool(data.get("import_ok")),
             import_module=data.get("import_module") or None,
+            skipped_links=int(data.get("skipped_links") or 0),
         )
 
 
@@ -86,7 +95,7 @@ def fetched_versions(root: Path, name: str) -> dict[Version, Path]:
         except InvalidVersion:  # the lock file and the working directories
             continue
         state = load_state(directory)
-        if state is not None and state.status == "fetched":
+        if state is not None and state.is_fetched:
             found[version] = directory
     return dict(sorted(found.items()))
 

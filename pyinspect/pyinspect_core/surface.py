@@ -26,6 +26,7 @@ from pyinspect_core.layout import (
     Root,
     collapsible_test_dir,
     find_roots,
+    is_sdist_tree,
 )
 
 _COMPILED_SUFFIXES = (".pyd", ".so")
@@ -361,6 +362,10 @@ class SourceTree:
 
     def __init__(self, tree_root: Path) -> None:
         self.tree_root = tree_root
+        self.roots = find_roots(tree_root)
+        self.is_sdist = is_sdist_tree(tree_root)
+        # ``src/demo`` in an sdist is the module ``demo``.
+        self._base = self.roots[0].base if self.roots else ()
         self.failures: dict[str, str] = {}
         self._files: dict[str, list[str]] = {}
         self._compiled: dict[str, str] = {}
@@ -382,8 +387,9 @@ class SourceTree:
                 dirs[:] = [d for d in dirs if not d.endswith(METADATA_SUFFIXES)]
             dirs.sort()
             # ``demo-stubs`` describes the module ``demo``.
-            package = (parts[0].removesuffix(STUBS_SUFFIX), *parts[1:]) if parts else ()
-            if parts:
+            inner = parts[len(self._base) :] if parts[: len(self._base)] == self._base else parts
+            package = (inner[0].removesuffix(STUBS_SUFFIX), *inner[1:]) if inner else ()
+            if package:
                 self._directories.setdefault(".".join(package), relative.as_posix())
             for filename in sorted(files):
                 stem, _dot, rest = filename.partition(".")
@@ -588,7 +594,7 @@ class SourceTree:
         if found:
             return found
         # A name that exists only as a re-export under another name.
-        for root in find_roots(self.tree_root):
+        for root in self.roots:
             found.extend(self._lookup(_module_name(root), parts))
         return found
 
@@ -699,9 +705,15 @@ def _is_private(name: str) -> bool:
     return name.startswith("_") and not (name.startswith("__") and name.endswith("__"))
 
 
-def _match_order(match: Match, roots: list[Root]) -> tuple[int, str, int]:
-    """Public names, then private ones, then tests."""
-    if collapsible_test_dir(tuple(match.path.split("/")), roots) is not None:
+def _is_outside_roots(module: str, roots: list[Root]) -> bool:
+    return not any(f"{module}.".startswith(f"{_module_name(root)}.") for root in roots)
+
+
+def _match_order(match: Match, tree: SourceTree) -> tuple[int, str, int]:
+    """Public names, then private ones, then tests and what an sdist does not install."""
+    if collapsible_test_dir(tuple(match.path.split("/")), tree.roots) is not None or (
+        tree.is_sdist and _is_outside_roots(match.module, tree.roots)
+    ):
         rank = 2
     else:
         rank = int(any(_is_private(n) for n in (*match.module.split("."), *match.qualname)))
@@ -739,8 +751,7 @@ def _gc_paused() -> Iterator[None]:
 @_gc_paused()
 def search_symbol(tree_root: Path, parts: tuple[str, ...], *, prefix: str = "") -> SymbolSearch:
     tree = SourceTree(tree_root)
-    roots = find_roots(tree_root)
-    matches = sorted(tree.find(parts), key=lambda match: _match_order(match, roots))
+    matches = sorted(tree.find(parts), key=lambda match: _match_order(match, tree))
     lines = []
     for match in matches[:SYMBOL_MATCH_LIMIT]:
         scope = "".join(f"{name}." for name in match.qualname[:-1])

@@ -1,4 +1,4 @@
-r"""CLI entry point for ``pyinspect``: fetch one PyPI wheel and write an index.
+r"""CLI entry point for ``pyinspect``: fetch one PyPI distribution and write an index.
 
 One command, no subcommands. stdout is the ``index.md`` path only (same
 contract as ``mslearn`` / web-lookup), except that ``--symbol`` prints one
@@ -42,8 +42,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="pyinspect",
         description=(
-            "Download one PyPI wheel (JSON size check first) and write a local "
-            "file-tree index. Prints only the index.md path, or the matches of --symbol."
+            "Download one PyPI wheel, or the sdist of a version without wheels (JSON "
+            "size check first), and write a local file-tree index. Prints only the index.md path, or the matches of --symbol."
         ),
     )
     parser.add_argument("--version", action="version", version=f"pyinspect {tool_version()}")
@@ -59,7 +59,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Also install the wheel and its dependencies (wheels only, released at "
             "least 7 days ago) into an ephemeral venv, import it, and list public "
             "names. This runs code from the package and its dependencies with your "
-            "OS permissions. Off by default."
+            "OS permissions. Fails for a version that has only an sdist. Off by default."
         ),
     )
     parser.add_argument(
@@ -81,7 +81,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Ask PyPI again for a pinned version that is already cached, to update its "
             "yanked state or to pick up a wheel added later. Without this flag such a "
-            "version is read from the cache with no request. The wheel is downloaded "
+            "version is read from the cache with no request. The file is downloaded "
             "again only if the choice changes. A name without a version always asks PyPI."
         ),
     )

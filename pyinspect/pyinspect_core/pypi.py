@@ -1,4 +1,4 @@
-"""Specifier parsing, PyPI JSON, wheel selection, and wheel HTTP GET."""
+"""Specifier parsing, PyPI JSON, file selection, and file HTTP GET."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -19,6 +19,7 @@ from packaging.version import InvalidVersion, Version
 
 from pyinspect_core.config import DEFAULT_HTTP_TIMEOUT, PYPI_JSON_BASE
 from pyinspect_core.environment import user_agent
+from pyinspect_core.sdist import SDIST_SUFFIXES
 
 if TYPE_CHECKING:
     import requests
@@ -55,7 +56,7 @@ class Specifier:
 
 
 @dataclass(frozen=True)
-class WheelFile:
+class DistFile:
     filename: str
     url: str
     size: int
@@ -74,9 +75,10 @@ class ProjectRelease:
     home_page: str
     yanked: bool
     yanked_reason: str | None
-    wheels: list[WheelFile]
+    wheels: list[DistFile]
     raw_info: dict[str, Any]
     checked_at: str | None = None  # when PyPI returned this; None in older caches
+    sdists: list[DistFile] = field(default_factory=list)
 
 
 def normalize_name(name: str) -> str:
@@ -157,6 +159,40 @@ def fetch_project_json(
     return payload
 
 
+def _parse_files(payload: dict[str, Any], packagetype: str) -> list[DistFile]:
+    files: list[DistFile] = []
+    for entry in payload.get("urls") or []:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("packagetype") != packagetype:
+            continue
+        filename = str(entry.get("filename") or "")
+        url = str(entry.get("url") or "")
+        if not filename or not url:
+            continue
+        try:
+            size = int(entry.get("size") or 0)
+        except (TypeError, ValueError):
+            size = 0
+        digests = entry.get("digests") or {}
+        sha256 = ""
+        if isinstance(digests, dict):
+            sha256 = str(digests.get("sha256") or "")
+        files.append(
+            DistFile(
+                filename=filename,
+                url=url,
+                size=size,
+                sha256=sha256,
+                yanked=bool(entry.get("yanked")),
+                requires_python=(
+                    str(entry["requires_python"]) if entry.get("requires_python") else None
+                ),
+            )
+        )
+    return files
+
+
 def parse_release(payload: dict[str, Any]) -> ProjectRelease:
     info = payload.get("info")
     if not isinstance(info, dict):
@@ -187,37 +223,6 @@ def parse_release(payload: dict[str, Any]) -> ProjectRelease:
     if yanked_reason is not None:
         yanked_reason = str(yanked_reason)
 
-    wheels: list[WheelFile] = []
-    for entry in payload.get("urls") or []:
-        if not isinstance(entry, dict):
-            continue
-        if entry.get("packagetype") != "bdist_wheel":
-            continue
-        filename = str(entry.get("filename") or "")
-        url = str(entry.get("url") or "")
-        if not filename or not url:
-            continue
-        try:
-            size = int(entry.get("size") or 0)
-        except (TypeError, ValueError):
-            size = 0
-        digests = entry.get("digests") or {}
-        sha256 = ""
-        if isinstance(digests, dict):
-            sha256 = str(digests.get("sha256") or "")
-        wheels.append(
-            WheelFile(
-                filename=filename,
-                url=url,
-                size=size,
-                sha256=sha256,
-                yanked=bool(entry.get("yanked")),
-                requires_python=(
-                    str(entry["requires_python"]) if entry.get("requires_python") else None
-                ),
-            )
-        )
-
     return ProjectRelease(
         name=name,
         version=version,
@@ -227,7 +232,8 @@ def parse_release(payload: dict[str, Any]) -> ProjectRelease:
         home_page=home,
         yanked=yanked,
         yanked_reason=yanked_reason,
-        wheels=wheels,
+        wheels=_parse_files(payload, "bdist_wheel"),
+        sdists=_parse_files(payload, "sdist"),
         raw_info=info,
         checked_at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     )
@@ -265,7 +271,7 @@ def _read_rank(filename: str) -> int:
     return 2
 
 
-def select_read_wheel(wheels: list[WheelFile], *, allow_yanked: bool) -> WheelFile | None:
+def select_read_wheel(wheels: list[DistFile], *, allow_yanked: bool) -> DistFile | None:
     """Prefer ``py3-none-any``, then current ``sys_tags``, then size / filename."""
     candidates = [w for w in wheels if allow_yanked or not w.yanked]
     if not candidates:
@@ -277,12 +283,21 @@ def select_read_wheel(wheels: list[WheelFile], *, allow_yanked: bool) -> WheelFi
     return ranked[0]
 
 
+def select_sdist(sdists: list[DistFile], *, allow_yanked: bool) -> DistFile | None:
+    """An sdist in a format that can be unpacked, or None."""
+    for suffix in SDIST_SUFFIXES:
+        for item in sorted(sdists, key=lambda f: f.filename):
+            if item.filename.endswith(suffix) and (allow_yanked or not item.yanked):
+                return item
+    return None
+
+
 def runs_here(filename: str, requires_python: str | None) -> bool:
     """Whether the current interpreter can install this wheel."""
     return _python_compatible(requires_python) and _matches_sys_tags(filename)
 
 
-def select_import_wheel(wheels: list[WheelFile], *, allow_yanked: bool) -> WheelFile | None:
+def select_import_wheel(wheels: list[DistFile], *, allow_yanked: bool) -> DistFile | None:
     """Current interpreter tags only. Tie-break: size, filename."""
     candidates = [
         w
@@ -294,32 +309,30 @@ def select_import_wheel(wheels: list[WheelFile], *, allow_yanked: bool) -> Wheel
     return sorted(candidates, key=lambda w: (w.size, w.filename))[0]
 
 
-def download_wheel(
-    wheel: WheelFile,
+def download_file(
+    file: DistFile,
     dest: Path,
     *,
     session: requests.Session | None = None,
     timeout: float = DEFAULT_HTTP_TIMEOUT,
 ) -> None:
-    """GET ``wheel.url`` and verify size + sha256 against the JSON record."""
+    """GET ``file.url`` and verify size + sha256 against the JSON record."""
     import requests
 
     dest.parent.mkdir(parents=True, exist_ok=True)
     getter = session.get if session is not None else requests.get
     try:
         response = getter(
-            wheel.url,
+            file.url,
             headers={"User-Agent": user_agent()},
             timeout=timeout,
             stream=True,
         )
     except requests.RequestException as exc:
-        raise RuntimeRequestError(f"wheel download failed: {exc}") from exc
+        raise RuntimeRequestError(f"download of {file.filename} failed: {exc}") from exc
 
     if response.status_code >= 400:
-        raise RuntimeRequestError(
-            f"wheel download HTTP {response.status_code} for {wheel.filename}"
-        )
+        raise RuntimeRequestError(f"download HTTP {response.status_code} for {file.filename}")
 
     digest = hashlib.sha256()
     written = 0
@@ -332,18 +345,18 @@ def download_wheel(
                 digest.update(chunk)
                 written += len(chunk)
     except OSError as exc:
-        raise RuntimeRequestError(f"failed to write wheel: {exc}") from exc
+        raise RuntimeRequestError(f"failed to write {file.filename}: {exc}") from exc
 
-    if wheel.size and written != wheel.size:
+    if file.size and written != file.size:
         dest.unlink(missing_ok=True)
         raise RuntimeRequestError(
-            f"downloaded size {written} != JSON size {wheel.size} for {wheel.filename}"
+            f"downloaded size {written} != JSON size {file.size} for {file.filename}"
         )
-    if wheel.sha256:
+    if file.sha256:
         actual = digest.hexdigest()
-        if actual.lower() != wheel.sha256.lower():
+        if actual.lower() != file.sha256.lower():
             dest.unlink(missing_ok=True)
-            raise RuntimeRequestError(f"sha256 mismatch for {wheel.filename}")
+            raise RuntimeRequestError(f"sha256 mismatch for {file.filename}")
 
 
 def dump_release_snapshot(release: ProjectRelease) -> str:
@@ -363,7 +376,7 @@ def dump_release_snapshot(release: ProjectRelease) -> str:
 
 
 def load_release_snapshot(path: Path) -> ProjectRelease | None:
-    """Read back ``dump_release_snapshot``. The wheel list is not stored, so it is empty."""
+    """Read back ``dump_release_snapshot``. The file lists are not stored, so they are empty."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):

@@ -112,6 +112,8 @@ def recommended_paths(tree_root: Path, cache_root: Path) -> list[str]:
     inits = [root.entry for root in find_roots(tree_root)]
 
     metas = sorted(tree_root.glob("*.dist-info/METADATA"))
+    if not metas:
+        metas = [p for p in [tree_root / "PKG-INFO"] if p.is_file()]
     reserved = 1 if metas else 0
     remaining = RECOMMENDED_PATH_LIMIT - len(found) - reserved
     if remaining > 0:

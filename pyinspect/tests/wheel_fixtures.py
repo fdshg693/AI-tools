@@ -1,9 +1,10 @@
-"""Minimal in-memory / on-disk wheels and a fake ``requests`` session."""
+"""Minimal in-memory / on-disk wheels and sdists, and a fake ``requests`` session."""
 
 from __future__ import annotations
 
 import hashlib
 import io
+import tarfile
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,32 @@ def build_wheel_bytes(
 
 def wheel_filename(name: str = "demo", version: str = "1.0.0", tag: str = "py3-none-any") -> str:
     return f"{name}-{version}-{tag}.whl"
+
+
+def build_sdist_bytes(files: dict[str, str], *, links: dict[str, str] | None = None) -> bytes:
+    """A ``.tar.gz`` with exactly these member names. ``links`` maps a name to its target."""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name, target in (links or {}).items():
+            info = tarfile.TarInfo(name)
+            info.type = tarfile.SYMTYPE
+            info.linkname = target
+            tar.addfile(info)
+        for name, content in files.items():
+            data = content.encode()
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def sdist_payload(
+    content: bytes, *, filename: str = "demo-1.0.0.tar.gz", version: str = "1.0.0", **kwargs: Any
+) -> dict[str, Any]:
+    """The JSON of a version that has only an sdist."""
+    payload = project_payload(version=version, wheel=content, filename=filename, **kwargs)
+    payload["urls"][0]["packagetype"] = "sdist"
+    return payload
 
 
 def project_payload(
