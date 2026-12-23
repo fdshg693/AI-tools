@@ -30,6 +30,20 @@ def _string_end(text: str, start: int) -> int:
     return len(text)
 
 
+def _comment_end(text: str, start: int) -> int | None:
+    if text.startswith("//", start):
+        i = start + 2
+        while i < len(text) and text[i] not in "\r\n":
+            i += 1
+        return i
+    if text.startswith("/*", start):
+        close = text.find("*/", start + 2)
+        if close == -1:
+            raise CliError("unterminated block comment")
+        return close + 2
+    return None
+
+
 def _strip_comments(text: str) -> str:
     out: list[str] = []
     i = 0
@@ -41,18 +55,9 @@ def _strip_comments(text: str) -> str:
             out.append(text[i:end])
             i = end
             continue
-        if char == "/" and i + 1 < length and text[i + 1] == "/":
-            i += 2
-            while i < length and text[i] not in "\r\n":
-                i += 1
-            continue
-        if char == "/" and i + 1 < length and text[i + 1] == "*":
-            i += 2
-            while i + 1 < length and not (text[i] == "*" and text[i + 1] == "/"):
-                i += 1
-            if i + 1 >= length:
-                raise CliError("unterminated block comment")
-            i += 2
+        end = _comment_end(text, i)
+        if end is not None:
+            i = end
             continue
         out.append(char)
         i += 1
