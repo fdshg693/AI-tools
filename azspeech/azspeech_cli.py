@@ -191,33 +191,70 @@ def _read_script(source: str) -> script.Script:
         raise UsageError(f"{name}: {exc}") from exc
 
 
-def cmd_dialogue(args: argparse.Namespace) -> int:
-    parsed = _read_script(args.script)
-
-    settings: config.Settings | None
+def _settings_for_dialogue(dry_run: bool) -> config.Settings | None:
+    """Settings, or None for a ``--dry-run`` without them."""
     try:
-        settings = config.load_settings()
+        return config.load_settings()
     except config.ConfigError:
-        if not args.dry_run:
+        if not dry_run:
             raise
-        settings = None
         eprint(
             "azspeech: 設定（キー・リージョン）が無いので、声の存在とスタイルの確認を省きます"
             "（長さは言語ごとの既定の速さで概算）"
         )
+        return None
 
-    wpm_by_voice: dict[str, float | None] = {}
-    if settings is not None:
-        with make_client(settings) as client:
-            listed = client.list_voices()
-        try:
-            script.check_voices(parsed, listed)
-        except script.ScriptError as exc:
-            raise UsageError(f"{args.script}: {exc}") from exc
-        for member in parsed.cast.values():
-            wpm_by_voice[member.voice] = voices.words_per_minute(
-                voices.find_voice(listed, member.voice)
-            )
+
+def _cast_speeds(
+    parsed: script.Script, settings: config.Settings, source: str
+) -> dict[str, float | None]:
+    """Check the cast against the region's voices; return each voice's words per minute."""
+    with make_client(settings) as client:
+        listed = client.list_voices()
+    try:
+        script.check_voices(parsed, listed)
+    except script.ScriptError as exc:
+        raise UsageError(f"{source}: {exc}") from exc
+    return {
+        member.voice: voices.words_per_minute(voices.find_voice(listed, member.voice))
+        for member in parsed.cast.values()
+    }
+
+
+def _synthesize_dialogue(
+    args: argparse.Namespace, settings: config.Settings, documents: list[str], summary: str
+) -> Path:
+    """Synthesize each request, join the audio into one file and return its path."""
+    out_arg = Path(args.output) if args.output else None
+    try:
+        output_format, extension = output.choose_format(out_arg, args.format)
+    except output.OutputError as exc:
+        raise UsageError(str(exc)) from exc
+    if len(documents) > 1 and extension not in concat.CONCAT_EXTENSIONS:
+        raise UsageError(
+            f"この台本は {len(documents)} リクエストに分かれるため、つなげる .mp3 か .wav で出力してください"
+            f"（指定された形式の拡張子: {extension}）"
+        )
+    path = output.resolve_output_path(out_arg, extension, settings.output_dir, "dialogue")
+    eprint(f"azspeech: 合成します: {summary}")
+    pieces = []
+    with make_client(settings) as client:
+        for i, document in enumerate(documents, start=1):
+            if len(documents) > 1:
+                eprint(f"azspeech: リクエスト {i}/{len(documents)}")
+            pieces.append(client.synthesize(document, output_format))
+    try:
+        audio = concat.concat_audio(pieces, extension)
+    except concat.ConcatError as exc:
+        raise config.ConfigError(str(exc)) from exc
+    output.write_audio(path, audio)
+    return path
+
+
+def cmd_dialogue(args: argparse.Namespace) -> int:
+    parsed = _read_script(args.script)
+    settings = _settings_for_dialogue(args.dry_run)
+    wpm_by_voice = {} if settings is None else _cast_speeds(parsed, settings, args.script)
 
     try:
         chunks = dialogue.plan_chunks(parsed, lambda v: wpm_by_voice.get(v))
@@ -243,29 +280,7 @@ def cmd_dialogue(args: argparse.Namespace) -> int:
         return EXIT_OK
 
     assert settings is not None
-    out_arg = Path(args.output) if args.output else None
-    try:
-        output_format, extension = output.choose_format(out_arg, args.format)
-    except output.OutputError as exc:
-        raise UsageError(str(exc)) from exc
-    if len(chunks) > 1 and extension not in concat.CONCAT_EXTENSIONS:
-        raise UsageError(
-            f"この台本は {len(chunks)} リクエストに分かれるため、つなげる .mp3 か .wav で出力してください"
-            f"（指定された形式の拡張子: {extension}）"
-        )
-    path = output.resolve_output_path(out_arg, extension, settings.output_dir, "dialogue")
-    eprint(f"azspeech: 合成します: {summary}")
-    pieces = []
-    with make_client(settings) as client:
-        for i, document in enumerate(documents, start=1):
-            if len(documents) > 1:
-                eprint(f"azspeech: リクエスト {i}/{len(documents)}")
-            pieces.append(client.synthesize(document, output_format))
-    try:
-        audio = concat.concat_audio(pieces, extension)
-    except concat.ConcatError as exc:
-        raise config.ConfigError(str(exc)) from exc
-    output.write_audio(path, audio)
+    path = _synthesize_dialogue(args, settings, documents, summary)
     print(path)
     return EXIT_OK
 
