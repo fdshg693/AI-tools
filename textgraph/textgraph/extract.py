@@ -132,50 +132,44 @@ def _mask_until_newline(chars: list[str], text: str, index: int) -> int:
     return pos
 
 
+def _mask_fenced_block(chars: list[str], text: str, start: int) -> int:
+    pos = _mask_until_newline(chars, text, start)
+    while pos < len(text):
+        closing = _fence_at(text, pos)
+        pos = _mask_until_newline(chars, text, pos)
+        if closing:
+            break
+    return pos
+
+
+def _mask_code_span(chars: list[str], text: str, start: int) -> int:
+    # CommonMark code span: a run of n backticks closes only at a run of
+    # exactly n. Without a closer the whole opening run is literal text.
+    width = _backtick_run(text, start)
+    close = _find_closing_run(text, start + width, width)
+    if close == -1:
+        return start + width
+    end = close + width
+    for pos in range(start, end):
+        if chars[pos] != "\n":
+            chars[pos] = " "
+    return end
+
+
 def _mask_code(text: str) -> str:
     chars = list(text)
-    n = len(text)
     i = 0
     line_start = True
-    in_fence = False
-    while i < n:
-        if in_fence:
-            if line_start and _fence_at(text, i):
-                in_fence = False
-                i = _mask_until_newline(chars, text, i)
-                line_start = True
-                continue
-            if text[i] == "\n":
-                line_start = True
-                i += 1
-                continue
-            chars[i] = " "
-            i += 1
-            line_start = False
-            continue
+    while i < len(text):
         if line_start and _fence_at(text, i):
-            in_fence = True
-            i = _mask_until_newline(chars, text, i)
+            i = _mask_fenced_block(chars, text, i)
             line_start = True
-            continue
-        if text[i] == "`":
-            # CommonMark code span: a run of n backticks closes only at a run of
-            # exactly n. Without a closer the whole opening run is literal text.
-            width = _backtick_run(text, i)
-            close = _find_closing_run(text, i + width, width)
-            if close == -1:
-                i += width
-                line_start = False
-                continue
-            close += width - 1
-            for pos in range(i, close + 1):
-                if chars[pos] != "\n":
-                    chars[pos] = " "
-            i = close + 1
+        elif text[i] == "`":
+            i = _mask_code_span(chars, text, i)
             line_start = False
-            continue
-        line_start = text[i] == "\n"
-        i += 1
+        else:
+            line_start = text[i] == "\n"
+            i += 1
     return "".join(chars)
 
 
