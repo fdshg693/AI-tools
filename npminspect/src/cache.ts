@@ -1,13 +1,15 @@
 /** Cache layout, the completion marker, and safe replacement of files and directories. */
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { compareVersions, exactVersion, isObject, type Release } from './registry';
+import semver from 'semver';
+import { exactVersion, isObject, type Release } from './registry';
 
 export const INDEX_NAME = 'index.md';
 export const TREE_DIRNAME = 'tree';
+const DIFF_DIRNAME = 'diff';
 export const TARBALL_NAME = 'package.tgz';
 const RELEASE_NAME = 'registry.json';
 const TYPES_PACKAGE_NAME = 'types-package.json';
@@ -80,7 +82,7 @@ export function fetchedVersions(root: string, name: string): string[] {
       const entry = loadEntry(path.join(parent, version), name);
       return entry?.release.version === version && isFetched(entry);
     })
-    .sort(compareVersions);
+    .sort(semver.compare);
 }
 
 const RENAME_WAITS_MS = [10, 20, 50, 100, 200, 500, 1000];
@@ -147,6 +149,15 @@ export async function writeState(dir: string, state: CacheState): Promise<void> 
 
 export async function writeIndex(dir: string, markdown: string): Promise<string> {
   const file = path.join(dir, INDEX_NAME);
+  await writeAtomic(file, markdown);
+  return file;
+}
+
+/** Write the comparison of two versions next to their directories. */
+export async function writeDiff(older: CacheEntry, newer: CacheEntry, markdown: string) {
+  const dir = path.join(path.dirname(newer.dir), DIFF_DIRNAME);
+  await mkdir(dir, { recursive: true });
+  const file = path.join(dir, `${older.release.version}..${newer.release.version}.md`);
   await writeAtomic(file, markdown);
   return file;
 }

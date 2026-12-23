@@ -90,6 +90,17 @@ export const SYMBOL_SIGNATURE_LIMIT = 1000;
 /** Files searched for a class that is not public, to find what it inherits. */
 export const SYMBOL_OWNER_FILE_LIMIT = 50;
 
+/** Output limits of `--diff`: lines of each list, and other places named for one difference. */
+export const DIFF_LIST_LIMIT = 200;
+/** Lines of each list of files when the whole file is too large: names matter more. */
+export const DIFF_REDUCED_FILE_LIMIT = 40;
+export const DIFF_ALSO_LIMIT = 5;
+/** Longer signatures are cut to the part where they start to differ. */
+export const DIFF_SIGNATURE_LIMIT = 300;
+export const DIFF_CONTEXT_CHARS = 60;
+/** UTF-8 size of the whole file. Details go first, then the lists get shorter. */
+export const DIFF_BYTE_LIMIT = 48_000;
+
 export const PROJECT_CONFIG_NAME = '.npminspect.toml';
 const GLOBAL_CONFIG_NAME = 'config.toml';
 const CONFIG_HOME_ENV = 'NPMINSPECT_CONFIG_HOME';

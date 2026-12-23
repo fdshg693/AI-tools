@@ -1,7 +1,8 @@
 /**
  * Entry point of `npminspect`: fetch one npm package and write an index.
  *
- * stdout is only the path of `index.md`, or the matches of `--symbol`. The index is an inventory
+ * stdout is only the path of `index.md`, or the matches of `--symbol`, or the path of what
+ * `--diff` found. The index is an inventory
  * (metadata, status, files, public names, paths to read first), not a summary of the package.
  */
 
@@ -27,6 +28,9 @@ Options:
                      PATH:START-END: implementation of NAME
                    Forms: ZodString, ZodString.min, zod/v4#ZodString (only that entry point).
                    Case-sensitive. Public names first, then any declaration in the files.
+  --diff <version> Compare with another version, and print the path of the comparison instead:
+                     metadata, entry points, files, public names, and members of classes.
+                   Always from the older version to the newer one. Cannot go with --symbol.
   --refresh        Ask the registry again for a version that is already cached, to update its
                    deprecated state. Without this flag such a version is read from the cache
                    with no request. The tarball is downloaded again only if it changed.
@@ -42,6 +46,7 @@ Exit codes:
   3  the package or the version is not on the registry
   4  metadata only: too large, or the tarball cannot be unpacked (the path is still printed)
   6  no definition matches --symbol
+With --diff, 4 means that at least one version has no files; the metadata is compared.
 With --symbol, exit codes 4 and 6 leave stdout empty; the path of index.md goes to stderr.
 
 Settings (environment > .npminspect.toml > global config.toml > default):
@@ -52,6 +57,7 @@ Examples:
   npminspect zod
   npminspect zod@4.1.0
   npminspect zod@4.1.0 --symbol ZodString.min
+  npminspect zod@3.25.76 --diff 4.1.0
   npminspect @types/node@22.0.0 --refresh`;
 
 function toolVersion(): string {
@@ -74,6 +80,7 @@ function parse(argv: string[]) {
     options: {
       refresh: { type: 'boolean', default: false },
       symbol: { type: 'string' },
+      diff: { type: 'string' },
       'show-config': { type: 'boolean', default: false },
       version: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
@@ -117,7 +124,7 @@ export async function run(argv: string[], io: Io, host = processHost()): Promise
     // TypeScript takes a while to load, so do it only when there is work.
     const { inspect } = await import('./inspect');
     const { outputDir, maxBytes } = settings;
-    const { refresh, symbol } = values;
+    const { refresh, symbol, diff } = values;
     const display = (file: string) => displayPath(file, host.cwd);
     const outcome = await inspect(specifier, {
       outputDir,
@@ -125,10 +132,12 @@ export async function run(argv: string[], io: Io, host = processHost()): Promise
       refresh,
       display,
       ...(symbol === undefined ? {} : { symbol }),
+      ...(diff === undefined ? {} : { diff }),
     });
     outcome.notes.forEach(io.stderr);
     const indexPath = display(outcome.indexPath);
-    if (symbol === undefined) io.stdout(indexPath);
+    if (outcome.diffPath !== undefined) io.stdout(display(outcome.diffPath));
+    else if (symbol === undefined) io.stdout(indexPath);
     else if (outcome.lines.length) outcome.lines.forEach(io.stdout);
     else io.stderr(`index: ${indexPath}`);
     return outcome.exitCode;

@@ -13,7 +13,8 @@ import {
   oneLine,
 } from './config';
 import type { EntryPoint, TreeFile } from './layout';
-import type { ModuleNames, PublicName } from './program';
+import type { Api } from './api';
+import type { NamedModule, PublicName } from './program';
 import type { SymbolQuery, SymbolSearch } from './symbol';
 
 export interface SurfaceInput {
@@ -23,10 +24,7 @@ export interface SurfaceInput {
   entryPoints: EntryPoint[];
 }
 
-export interface ModuleSurface extends ModuleNames {
-  /** A subpath such as `./v4`, or the name in `declare module "fs"`. */
-  name: string;
-  path?: string;
+export interface ModuleSurface extends NamedModule {
   /** Other modules with the same names and definitions. */
   sameAs: string[];
 }
@@ -46,9 +44,11 @@ export interface SurfaceFailure {
 
 export type TypesPackage = { state: 'none' } | { state: 'found' | 'unchecked'; name: string };
 
-/** What the worker gets. With `query`, it looks for a symbol instead of listing the names. */
+/** What the worker gets. It lists the names, unless `query` or `compare` is set. */
 export interface WorkerInput extends SurfaceInput {
   query?: SymbolQuery;
+  /** Read what `--diff` compares. */
+  compare?: boolean;
 }
 
 export interface SurfaceLimits {
@@ -77,6 +77,11 @@ export function findSymbol(
   query: SymbolQuery,
 ): Promise<SymbolSearch | SurfaceFailure> {
   return runWorker<SymbolSearch>({ ...input, query });
+}
+
+/** Never rejects either. */
+export function readApi(input: SurfaceInput): Promise<Api | SurfaceFailure> {
+  return runWorker<Api>({ ...input, compare: true });
 }
 
 function runWorker<Result>(
@@ -109,7 +114,7 @@ export function clip(text: string, limit: number): string {
   return text.length <= limit ? text : `${text.slice(0, Math.max(limit - 1, 0))}…`;
 }
 
-function nameList(names: readonly string[]): string {
+export function nameList(names: readonly string[]): string {
   const shown = names.slice(0, SURFACE_LIST_LIMIT).map((name) => `\`${oneLine(name)}\``);
   const rest = names.length - shown.length;
   return shown.join(', ') + (rest > 0 ? ` (${rest} more)` : '');

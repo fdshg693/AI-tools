@@ -72,6 +72,17 @@ describe('run', () => {
     });
   });
 
+  it('prints only the path of the comparison for --diff', async (t) => {
+    const box = setUp(t);
+    await box.run(['pkg']);
+    box.registry.pkg.version = '2.0.0';
+    assert.deepEqual(await box.run(['pkg', '--diff', '1.0.0']), {
+      code: 0,
+      stdout: ['temp/npm-inspect/pkg/diff/1.0.0..2.0.0.md'],
+      stderr: '',
+    });
+  });
+
   it('keeps stdout empty for --symbol without files', async (t) => {
     const box = setUp(t);
     box.env.NPMINSPECT_MAX_BYTES = '10';
@@ -101,6 +112,8 @@ describe('run', () => {
       ['--nope', 'a'],
       ['--refresh=yes', 'a'],
       ['a', '--symbol', 'a b'],
+      ['a', '--diff', '1'],
+      ['a', '--diff', '1.0.0', '--symbol', 'b'],
     ]) {
       assert.equal((await box.run(args)).code, 2, args.join(' '));
     }

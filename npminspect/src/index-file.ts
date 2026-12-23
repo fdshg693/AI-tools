@@ -14,7 +14,7 @@ import {
   oneLine,
 } from './config';
 import { foldableDir, type Layout, type TreeFile } from './layout';
-import { isObject, type JsonObject } from './registry';
+import { isObject, type JsonObject, type Release } from './registry';
 
 /** A file, or a folded directory with its totals. */
 export interface TreeEntry extends TreeFile {
@@ -155,38 +155,56 @@ function licenseText(manifest: JsonObject): string {
   return names.filter(Boolean).join(', ') || NONE;
 }
 
-/** `name value` pairs of an object. Old packages also use an array of strings. */
-function pairs(value: unknown): string[] {
-  if (Array.isArray(value)) return value.map(text).filter(Boolean);
-  if (!isObject(value)) return [];
-  return Object.entries(value).map(([key, item]) => oneLine(`${key} ${text(item)}`));
+/** The entries of an object. Old packages also use an array of strings. */
+function textMap(value: unknown): Map<string, string> {
+  if (Array.isArray(value)) {
+    return new Map(value.map((item): [string, string] => [text(item), '']).filter(([key]) => key));
+  }
+  if (!isObject(value)) return new Map();
+  return new Map(Object.entries(value).map(([key, item]) => [oneLine(key), text(item)]));
 }
+
+const pairs = (values: ReadonlyMap<string, string>): string[] =>
+  [...values].map(([key, item]) => `${key} ${item}`.trim());
+
+/** The parts of a manifest that hold names with values. */
+export interface ManifestMaps {
+  engines: Map<string, string>;
+  bin: Map<string, string>;
+  dependencies: Map<string, string>;
+  peerDependencies: Map<string, string>;
+  optionalDependencies: Map<string, string>;
+}
+
+export function manifestMaps({ name, manifest }: Release): ManifestMaps {
+  const optional = textMap(manifest.optionalDependencies);
+  const peerMeta = isObject(manifest.peerDependenciesMeta) ? manifest.peerDependenciesMeta : {};
+  const peers = [...textMap(manifest.peerDependencies)].map(([peer, range]): [string, string] => {
+    const meta = Object.hasOwn(peerMeta, peer) ? peerMeta[peer] : undefined;
+    return [peer, isObject(meta) && meta.optional === true ? `${range} (optional)`.trim() : range];
+  });
+  return {
+    engines: textMap(manifest.engines),
+    bin:
+      typeof manifest.bin === 'string'
+        ? new Map([[name.split('/').at(-1)!, text(manifest.bin)]])
+        : textMap(manifest.bin),
+    // The registry repeats the optional ones in `dependencies`.
+    dependencies: new Map(
+      [...textMap(manifest.dependencies)].filter(([key]) => !optional.has(key)),
+    ),
+    peerDependencies: new Map(peers),
+    optionalDependencies: optional,
+  };
+}
+
+export const moduleType = (manifest: JsonObject): string =>
+  manifest.type === 'module' ? 'module' : 'commonjs';
 
 function listField(label: string, items: readonly string[]): string[] {
   return items.length
     ? [`- ${label}:`, ...items.map((item) => `  - ${item}`)]
     : [`- ${label}: ${NONE}`];
-}
-
-function dependencyLines(manifest: JsonObject): string[] {
-  const optional = isObject(manifest.optionalDependencies) ? manifest.optionalDependencies : {};
-  const all = isObject(manifest.dependencies) ? manifest.dependencies : {};
-  // The registry repeats the optional ones in `dependencies`.
-  const required = Object.fromEntries(
-    Object.entries(all).filter(([name]) => !Object.hasOwn(optional, name)),
-  );
-  const peerMeta = isObject(manifest.peerDependenciesMeta) ? manifest.peerDependenciesMeta : {};
-  const peers = isObject(manifest.peerDependencies) ? manifest.peerDependencies : {};
-  const peerItems = Object.entries(peers).map(([name, range]) => {
-    const meta = Object.hasOwn(peerMeta, name) ? peerMeta[name] : undefined;
-    const mark = isObject(meta) && meta.optional === true ? ' (optional)' : '';
-    return oneLine(`${name} ${text(range)}${mark}`);
-  });
-  return [
-    ...listField('Dependencies', pairs(required)),
-    ...listField('Peer dependencies', peerItems),
-    ...listField('Optional dependencies', pairs(optional)),
-  ];
 }
 
 function typesText(layout: Layout | undefined): string {
@@ -215,19 +233,18 @@ function metadataLines({ release }: CacheEntry, layout: Layout | undefined): str
   const { manifest } = release;
   const scripts = isObject(manifest.scripts) ? manifest.scripts : {};
   const installScripts = INSTALL_SCRIPTS.filter((name) => text(scripts[name]));
-  const bin =
-    typeof manifest.bin === 'string'
-      ? [`${release.name.split('/').at(-1)} ${text(manifest.bin)}`]
-      : pairs(manifest.bin);
+  const maps = manifestMaps(release);
   return [
     `- Name: ${release.name}`,
     `- Version: ${release.version}`,
     `- Description: ${text(manifest.description) || NONE}`,
     `- License: ${licenseText(manifest)}`,
-    `- Engines: ${pairs(manifest.engines).join(', ') || NONE}`,
-    `- Type: ${manifest.type === 'module' ? 'module' : 'commonjs'}`,
-    `- Bin: ${bin.join(', ') || NONE}`,
-    ...dependencyLines(manifest),
+    `- Engines: ${pairs(maps.engines).join(', ') || NONE}`,
+    `- Type: ${moduleType(manifest)}`,
+    `- Bin: ${pairs(maps.bin).join(', ') || NONE}`,
+    ...listField('Dependencies', pairs(maps.dependencies)),
+    ...listField('Peer dependencies', pairs(maps.peerDependencies)),
+    ...listField('Optional dependencies', pairs(maps.optionalDependencies)),
     `- Install scripts: ${installScripts.length ? `${installScripts.join(', ')} (not run)` : NONE}`,
     `- Deprecated: ${deprecation(manifest) || 'no'}`,
     `- Type definitions: ${typesText(layout)}`,

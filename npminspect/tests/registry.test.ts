@@ -4,7 +4,6 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { NotFoundError, RuntimeError, UsageError } from '../src/config';
 import {
-  compareVersions,
   fetchRelease,
   matchesDist,
   parseSpecifier,
@@ -58,11 +57,6 @@ describe('parseSpecifier', () => {
       assert.throws(() => parseSpecifier(raw), UsageError);
     });
   }
-});
-
-it('sorts versions by semver precedence', () => {
-  const sorted = ['1.0.0-alpha', '1.0.0-alpha.1', '1.0.0-beta.2', '1.0.0-beta.11', '1.0.0', '1.2.0', '1.10.0'];
-  assert.deepEqual([...sorted].reverse().sort(compareVersions), sorted);
 });
 
 describe('fetchRelease', () => {

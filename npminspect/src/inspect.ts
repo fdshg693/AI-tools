@@ -2,6 +2,7 @@
 
 import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
+import semver from 'semver';
 import { ArchiveError, unpackTarball } from './archive';
 import {
   TARBALL_NAME,
@@ -13,6 +14,7 @@ import {
   placeEntry,
   readTypesPackage,
   stagingDir,
+  writeDiff,
   writeIndex,
   writeRelease,
   writeState,
@@ -20,11 +22,13 @@ import {
   type CacheEntry,
   type CacheState,
 } from './cache';
-import { EXIT, NotFoundError, RuntimeError, UNPACK_RATIO, errorText } from './config';
+import { EXIT, NotFoundError, RuntimeError, UNPACK_RATIO, UsageError, errorText } from './config';
+import { renderDiff, type Side } from './diff';
 import { deprecation, renderIndex, type Contents } from './index-file';
 import { findLayout, listTree } from './layout';
 import {
   downloadTarball,
+  exactVersion,
   fetchRelease,
   matchesDist,
   parseSpecifier,
@@ -34,7 +38,7 @@ import {
   type Release,
   type Specifier,
 } from './registry';
-import { findSymbol, formatSurface, readSurface, type TypesPackage } from './surface';
+import { findSymbol, formatSurface, readApi, readSurface, type TypesPackage } from './surface';
 import { parseSymbol, type SymbolQuery } from './symbol';
 
 export interface InspectOptions {
@@ -44,6 +48,8 @@ export interface InspectOptions {
   fetcher?: Fetch;
   /** Look for this definition, as given to `--symbol`. */
   symbol?: string;
+  /** Compare with this version, as given to `--diff`. */
+  diff?: string;
   /** How a path is printed; as it is by default. */
   display?: (file: string) => string;
 }
@@ -51,6 +57,8 @@ export interface InspectOptions {
 export interface InspectOutcome {
   exitCode: number;
   indexPath: string;
+  /** The comparison that `diff` asks for. */
+  diffPath?: string;
   /** Messages for stderr. */
   notes: string[];
   /** The matches of `symbol`. */
@@ -62,6 +70,8 @@ interface Task {
   /** Undefined when the command promises to send no requests. */
   fetcher?: Fetch;
   query?: SymbolQuery;
+  /** Read what `--diff` compares. */
+  compare?: boolean;
   display: (file: string) => string;
 }
 
@@ -173,46 +183,116 @@ async function findTypesPackage(
   return found ? { state: 'found', name } : { state: 'none' };
 }
 
-async function readContents(entry: CacheEntry, { fetcher, query, display }: Task) {
+async function readContents(entry: CacheEntry, { fetcher, query, compare, display }: Task) {
   const { name } = entry.release;
   const treeDir = path.join(entry.dir, TREE_DIRNAME);
   const files = listTree(treeDir);
   const layout = findLayout(name, treeDir, files);
   const isTyped = layout.entryPoints.some((point) => point.types !== undefined);
   const input = { name, treeDir, files, entryPoints: layout.entryPoints };
-  const [surface, typesPackage, search] = await Promise.all([
+  const [surface, typesPackage, search, api] = await Promise.all([
     readSurface(input),
     isTyped ? undefined : findTypesPackage(entry, fetcher),
     query && findSymbol(input, { ...query, prefix: `${display(treeDir)}/` }),
+    compare ? readApi(input) : undefined,
   ]);
   const contents: Contents = {
     files,
     layout,
     surface: formatSurface(surface, typesPackage),
   };
-  return { contents, search };
+  return { contents, search, api };
 }
 
-async function finish(entry: CacheEntry, task: Task): Promise<InspectOutcome> {
+type Finished = InspectOutcome & { side: Side };
+
+async function finish(entry: CacheEntry, task: Task): Promise<Finished> {
   const { release, state, dir } = entry;
+  const side: Side = { entry };
   const notes: string[] = [];
   const message = deprecation(release.manifest);
   if (message) notes.push(`${release.name}@${release.version} is deprecated: ${message}`);
   if (!isFetched(entry)) {
     notes.push(`${state.status}: ${state.reason}`);
     const indexPath = await writeIndex(dir, renderIndex(entry, undefined));
-    return { exitCode: EXIT.metadataOnly, indexPath, notes, lines: [] };
+    return { exitCode: EXIT.metadataOnly, indexPath, notes, lines: [], side };
   }
-  const { contents, search } = await readContents(entry, task);
+  const { contents, search, api } = await readContents(entry, task);
+  if (api) {
+    side.contents = { files: contents.files, layout: contents.layout, api };
+    if ('error' in api) notes.push(`the names of ${release.version} are missing: ${api.error}`);
+  }
   const indexPath = await writeIndex(dir, renderIndex(entry, contents));
-  if (!search) return { exitCode: EXIT.success, indexPath, notes, lines: [] };
+  if (!search) return { exitCode: EXIT.success, indexPath, notes, lines: [], side };
   if ('error' in search) {
     notes.push(`the search failed: ${search.error}`);
-    return { exitCode: EXIT.runtime, indexPath, notes, lines: [] };
+    return { exitCode: EXIT.runtime, indexPath, notes, lines: [], side };
   }
   notes.push(...search.notes);
   const exitCode = search.lines.length ? EXIT.success : EXIT.symbolNotFound;
-  return { exitCode, indexPath, notes, lines: search.lines };
+  return { exitCode, indexPath, notes, lines: search.lines, side };
+}
+
+/** The version in the cache, or what the registry says about it. Writes nothing. */
+async function locate(spec: Specifier, options: InspectOptions): Promise<CacheEntry | Release> {
+  const root = options.outputDir;
+  if (spec.version !== undefined && !options.refresh) {
+    const cached = loadEntry(cacheDir(root, spec.name, spec.version), spec.name);
+    if (cached !== undefined && isFetched(cached)) return cached;
+  }
+  return lookUp(spec, root, options.fetcher ?? fetch);
+}
+
+async function complete(
+  found: CacheEntry | Release,
+  options: InspectOptions,
+  task: Task,
+): Promise<Finished> {
+  if ('dir' in found) return finish(found, task);
+  const fetcher = options.fetcher ?? fetch;
+  return finish(await store(found, options), { ...task, fetcher });
+}
+
+async function compare(
+  spec: Specifier,
+  wanted: string,
+  options: InspectOptions,
+  task: Task,
+): Promise<InspectOutcome> {
+  const version = exactVersion(wanted.trim());
+  if (version === undefined) {
+    throw new UsageError(`--diff takes a complete version such as 1.2.3, not "${wanted}"`);
+  }
+  const rejectSame = (other: string | undefined): void => {
+    if (other === version) {
+      throw new UsageError(`--diff needs two different versions; both are ${version}`);
+    }
+  };
+  rejectSame(spec.version);
+  // Look up both before any file is written: either one can be missing on the registry.
+  const first = await locate(spec, options);
+  rejectSame('dir' in first ? first.release.version : first.version);
+  const second = await locate({ name: spec.name, version }, options);
+
+  const outcomes: Finished[] = [];
+  // One after the other: an analysis can take much memory.
+  for (const found of [first, second]) {
+    outcomes.push(await complete(found, options, { ...task, compare: true }));
+  }
+  const [older, newer] = outcomes
+    .map((outcome) => outcome.side)
+    .sort((a, b) => semver.compare(a.entry.release.version, b.entry.release.version)) as [
+    Side,
+    Side,
+  ];
+  const markdown = renderDiff([older, newer], task.display);
+  return {
+    exitCode: outcomes.find((outcome) => outcome.exitCode)?.exitCode ?? EXIT.success,
+    indexPath: outcomes[0]!.indexPath,
+    diffPath: await writeDiff(older.entry, newer.entry, markdown),
+    notes: outcomes.flatMap((outcome) => outcome.notes),
+    lines: [],
+  };
 }
 
 export async function inspect(raw: string, options: InspectOptions): Promise<InspectOutcome> {
@@ -222,15 +302,12 @@ export async function inspect(raw: string, options: InspectOptions): Promise<Ins
     ...(query ? { query } : {}),
     display: options.display ?? ((file) => file),
   };
-  const root = options.outputDir;
+  if (query && options.diff !== undefined) {
+    throw new UsageError('--symbol and --diff cannot be used together');
+  }
   try {
-    if (spec.version !== undefined && !options.refresh) {
-      const cached = loadEntry(cacheDir(root, spec.name, spec.version), spec.name);
-      if (cached !== undefined && isFetched(cached)) return await finish(cached, task);
-    }
-    const fetcher = options.fetcher ?? fetch;
-    const release = await lookUp(spec, root, fetcher);
-    return await finish(await store(release, options), { ...task, fetcher });
+    if (options.diff !== undefined) return await compare(spec, options.diff, options, task);
+    return await complete(await locate(spec, options), options, task);
   } catch (error) {
     // A full disk or a missing permission; there is nothing more to say than the message.
     if (error instanceof Error && 'syscall' in error) throw new RuntimeError(errorText(error));

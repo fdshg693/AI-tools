@@ -2,7 +2,13 @@
 
 import path from 'node:path';
 import ts from 'typescript';
-import { PackageHost, RESOLUTION_OPTIONS, TS_LIB_DIR, type TreeFile } from './layout';
+import {
+  PackageHost,
+  RESOLUTION_OPTIONS,
+  TS_LIB_DIR,
+  type EntryPoint,
+  type TreeFile,
+} from './layout';
 import { shortSignature, signatureOf } from './signature';
 
 /** A declaration. The path is relative to the tree, with `/`. */
@@ -43,6 +49,13 @@ export interface ModuleNames {
   extendsOthers: boolean;
   /** Why `names` may be incomplete. */
   partial: string[];
+}
+
+/** An entry point, or the name in `declare module "fs"`, with its public names. */
+export interface NamedModule extends ModuleNames {
+  /** A subpath such as `./v4`, or the name in `declare module`. */
+  name: string;
+  path?: string;
 }
 
 /** The end of a chain of re-exports. */
@@ -255,7 +268,8 @@ export class PackageProgram {
       seen.add(name);
       if (this.isFromElsewhere(module, symbol)) continue;
       const item = this.publicName(name, symbol);
-      result.names.push(typeStars.has(name) ? { ...item, typeOnly: true } : item);
+      if (typeStars.has(name)) item.typeOnly = true;
+      result.names.push(item);
     }
     result.extendsOthers =
       !result.names.length &&
@@ -362,7 +376,16 @@ export class PackageProgram {
 
   private publicName(name: string, start: ts.Symbol): PublicName {
     const { symbol, typeOnly, lost } = this.follow(start);
-    return { name, typeOnly, target: lost ?? this.locate(symbol) };
+    const item: PublicName = { name, typeOnly, target: lost ?? this.locate(symbol) };
+    if (!lost) this.symbols.set(item, symbol);
+    return item;
+  }
+
+  private readonly symbols = new WeakMap<PublicName, ts.Symbol>();
+
+  /** The symbol with the definition of a name from `namesOf`, unless it is not in the package. */
+  definedSymbol(item: PublicName): ts.Symbol | undefined {
+    return this.symbols.get(item);
   }
 
   /** Follow re-exports, and assignments in JavaScript, to the symbol with the definition. */
@@ -427,41 +450,101 @@ export class PackageProgram {
 
   /** Members called `name`, own or inherited, that are declared in the package. */
   membersOf(symbol: ts.Symbol, name: string): ts.Symbol[] {
-    const key =
-      name === 'constructor'
-        ? ts.InternalSymbolName.Constructor
-        : ts.escapeLeadingUnderscores(name);
-    const inTree = (member: ts.Symbol | undefined): member is ts.Symbol =>
-      member !== undefined &&
-      !(member.flags & ts.SymbolFlags.TypeParameter) &&
-      (member.declarations ?? []).some((node) => this.treePath(node) !== undefined);
+    const inTree = this.isMemberInTree;
     if (symbol.flags & ts.SymbolFlags.Module) {
       const found = this.checker.getExportsOfModule(symbol).filter((item) => item.name === name);
       if (found.some(inTree)) return found.filter(inTree);
     }
     const types = this.memberTypes(symbol);
     if (name === 'constructor') {
-      const seen = new Set<ts.Symbol>();
-      const visit = (owner: ts.Symbol | undefined): ts.Symbol | undefined => {
-        if (!owner || seen.has(owner)) return undefined;
-        seen.add(owner);
-        const own = owner.members?.get(key as ts.__String);
-        if (inTree(own)) return own;
-        for (const type of this.basesOf(owner)) {
-          const found = visit(type.type.symbol);
-          if (found) return found;
-        }
-        return undefined;
-      };
-      const found = [symbol, ...types.map((type) => type.symbol)].map(visit).find(Boolean);
+      const found = this.unnamedMember(symbol, ts.InternalSymbolName.Constructor);
       return found ? [found] : [];
     }
     // The first one is for the functions that JavaScript uses as classes.
     const found = [
-      symbol.members?.get(key as ts.__String),
+      symbol.members?.get(ts.escapeLeadingUnderscores(name)),
       ...types.map((type) => this.checker.getPropertyOfType(type, name)),
     ];
     return [...new Set(found.filter(inTree))];
+  }
+
+  private readonly isMemberInTree = (member: ts.Symbol | undefined): member is ts.Symbol =>
+    member !== undefined &&
+    !(member.flags & ts.SymbolFlags.TypeParameter) &&
+    (member.declarations ?? []).some((node) => this.treePath(node) !== undefined);
+
+  /** A constructor, or a call, construct, or index signature: the nearest one, own or inherited. */
+  private unnamedMember(symbol: ts.Symbol, key: ts.InternalSymbolName): ts.Symbol | undefined {
+    const seen = new Set<ts.Symbol>();
+    const visit = (owner: ts.Symbol | undefined): ts.Symbol | undefined => {
+      if (!owner || seen.has(owner)) return undefined;
+      seen.add(owner);
+      const own = owner.members?.get(key as ts.__String);
+      if (this.isMemberInTree(own)) return own;
+      for (const { type } of this.basesOf(owner)) {
+        const found = visit(type.symbol);
+        if (found) return found;
+      }
+      return undefined;
+    };
+    return [symbol, ...this.memberTypes(symbol).map((type) => type.symbol)]
+      .map(visit)
+      .find((found) => found !== undefined);
+  }
+
+  /**
+   * The members of a class or an interface, own and inherited, that are declared in the package.
+   * Private ones, and those whose names start with `_`, are left out. Undefined for anything else.
+   */
+  allMembers(symbol: ts.Symbol): Map<string, ts.Symbol> | undefined {
+    const { Class, Interface, Function: Fn, Module } = ts.SymbolFlags;
+    // Before classes, JavaScript used functions with a prototype.
+    const isOldClass = symbol.flags & Fn && symbol.members?.size;
+    if (!(symbol.flags & (Class | Interface)) && !isOldClass) return undefined;
+    const members = new Map<string, ts.Symbol>();
+    const add = (name: string, member: ts.Symbol | undefined): void => {
+      if (this.isMemberInTree(member) && !members.has(name)) members.set(name, member);
+    };
+    const addAll = (found: Iterable<ts.Symbol>, isStatic: boolean): void => {
+      for (const member of found) {
+        const { declarations = [], name } = member;
+        const [node] = declarations;
+        if (!node || name === 'prototype') continue;
+        // The exports of `namespace A` are also properties of `class A`.
+        if (isStatic && symbol.flags & Module && !ts.isClassElement(node)) continue;
+        if (
+          declarations.some(
+            (item) =>
+              ts.getCombinedModifierFlags(item as ts.Declaration) & ts.ModifierFlags.Private,
+          )
+        )
+          continue;
+        const symbolKey = /^__@/.test(name)
+          ? ts.getNameOfDeclaration(node as ts.Declaration)?.getText()
+          : undefined;
+        if (symbolKey === undefined && /^[_#]/.test(name)) continue;
+        add((isStatic ? 'static ' : '') + (symbolKey ?? name), member);
+      }
+    };
+    const { Constructor, Call, New, Index } = ts.InternalSymbolName;
+    add('constructor', this.unnamedMember(symbol, Constructor));
+    add('(call)', this.unnamedMember(symbol, Call));
+    add('(new)', this.unnamedMember(symbol, New));
+    add('(index)', this.unnamedMember(symbol, Index));
+    if (isOldClass) addAll(symbol.members!.values(), false);
+    if (symbol.flags & (Class | Interface)) {
+      addAll(this.checker.getPropertiesOfType(this.checker.getDeclaredTypeOfSymbol(symbol)), false);
+    }
+    if (symbol.flags & Class) {
+      addAll(this.checker.getPropertiesOfType(this.checker.getTypeOfSymbol(symbol)), true);
+    }
+    return members;
+  }
+
+  /** The class or the like around a member. */
+  parentOf(member: ts.Symbol): ts.Symbol | undefined {
+    const { parent } = member as unknown as { parent?: ts.Symbol };
+    return parent && this.checker.getMergedSymbol(parent);
   }
 
   private basesOf(symbol: ts.Symbol): { text: string; type: ts.Type }[] {
@@ -597,7 +680,7 @@ export class PackageProgram {
     return first ? [first, ...own.filter((other) => other !== first)] : [];
   }
 
-  private locate(symbol: ts.Symbol): Target {
+  locate(symbol: ts.Symbol): Target {
     const nodes = this.nodesOf(symbol);
     const [node] = nodes;
     if (!node) {
@@ -614,9 +697,65 @@ export class PackageProgram {
     };
   }
 
+  /** The path in the tree of a node from `nodesOf`. */
+  definitionPath(node: ts.Node): string {
+    return this.treePath(node)!;
+  }
+
   definitionOf(node: ts.Node): Definition {
     return describe(node, this.treePath(node)!);
   }
+}
+
+/** The public modules of a package, and the entry points that are not modules. */
+export function listModules({
+  name,
+  treeDir,
+  files,
+  entryPoints,
+}: {
+  name: string;
+  treeDir: string;
+  files: readonly TreeFile[];
+  entryPoints: readonly EntryPoint[];
+}): { program: PackageProgram; modules: NamedModule[]; scripts: string[] } {
+  const pathOf = (entry: EntryPoint) => entry.types ?? entry.implementation;
+  const roots = new Set(entryPoints.map(pathOf).filter((file) => file !== undefined));
+  const program = new PackageProgram(name, treeDir, files, [...roots]);
+  const modules: NamedModule[] = [];
+  const scripts: string[] = [];
+  for (const entry of entryPoints) {
+    const path = pathOf(entry);
+    const isCode = path !== undefined && /\.[cm]?[jt]sx?$/.test(path);
+    const symbol = isCode ? program.moduleOf(path) : undefined;
+    let found: ModuleNames = { names: [], extendsOthers: false, partial: [] };
+    if (symbol) found = program.namesOf(symbol);
+    else if (entry.types !== undefined) {
+      scripts.push(entry.subpath);
+      continue;
+    } else if (path === undefined) found.partial.push('no file found for this entry point');
+    else {
+      found.partial.push(
+        isCode ? 'no exports found without running the code' : 'the entry point is not JavaScript',
+      );
+    }
+    modules.push({
+      name: entry.subpath,
+      ...(path === undefined ? {} : { path }),
+      ...found,
+    });
+  }
+  if (scripts.length) {
+    for (const [ambient, symbol] of program.ambientModules()) {
+      const path = program.pathOf(symbol);
+      modules.push({
+        name: ambient,
+        ...(path === undefined ? {} : { path }),
+        ...program.namesOf(symbol),
+      });
+    }
+  }
+  return { program, modules, scripts };
 }
 
 /** Where a declaration is in its file, and its signature. */

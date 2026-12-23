@@ -76,35 +76,6 @@ export function parseSpecifier(raw: string): Specifier {
   );
 }
 
-/** Semver precedence, for sorting. */
-export function compareVersions(a: string, b: string): number {
-  const split = (version: string): [string[], string[]] => {
-    const dash = version.indexOf('-');
-    const core = dash === -1 ? version : version.slice(0, dash);
-    return [core.split('.'), dash === -1 ? [] : version.slice(dash + 1).split('.')];
-  };
-  const compareIds = (x: string, y: string): number => {
-    const [xNumber, yNumber] = [/^\d+$/.test(x), /^\d+$/.test(y)];
-    if (xNumber && yNumber) return Number(x) - Number(y);
-    if (xNumber !== yNumber) return xNumber ? -1 : 1;
-    return x < y ? -1 : x > y ? 1 : 0;
-  };
-  const compareLists = (x: string[], y: string[]): number => {
-    for (let i = 0; i < Math.min(x.length, y.length); i++) {
-      const order = compareIds(x[i]!, y[i]!);
-      if (order) return order;
-    }
-    return x.length - y.length;
-  };
-  const [aCore, aPre] = split(a);
-  const [bCore, bPre] = split(b);
-  const core = compareLists(aCore, bCore);
-  if (core) return core;
-  // A version without a prerelease comes after its prereleases.
-  if (!aPre.length || !bPre.length) return bPre.length - aPre.length;
-  return compareLists(aPre, bPre);
-}
-
 /** Run `use` with a signal that aborts when `touch` is not called for `IDLE_TIMEOUT_MS`. */
 async function withIdleTimeout<T>(
   use: (signal: AbortSignal, touch: () => void) => Promise<T>,

@@ -176,7 +176,7 @@ function resolveMain(manifest: JsonObject, exists: (file: string) => boolean): s
 }
 
 /** The keys of `exports`, or only `.` when it has no subpaths. */
-function exportTargets(manifest: JsonObject): Map<string, unknown> {
+export function exportTargets(manifest: JsonObject): Map<string, unknown> {
   const { exports } = manifest;
   if (isObject(exports) && Object.keys(exports).some((key) => key.startsWith('.'))) {
     return new Map(Object.entries(exports).filter(([key]) => key.startsWith('.')));
