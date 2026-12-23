@@ -1,3 +1,5 @@
+import io
+
 import httpx
 import pytest
 
@@ -197,6 +199,119 @@ def test_dialogue_split_needs_concat_format(configured, capsys, tmp_path, monkey
     )
     assert code == 2
     assert ".mp3 か .wav" in capsys.readouterr().err
+
+
+def _two_voice_script(tmp_path):
+    path = tmp_path / "s.yaml"
+    path.write_text(SCRIPT.replace("ja-JP-KeitaNeural", "en-US-AvaNeural"), encoding="utf-8")
+    return path
+
+
+def _limit_chunks(monkeypatch, max_voices=40, max_minutes=8.0):
+    monkeypatch.setattr(
+        azspeech_cli.dialogue.plan_chunks,
+        "__kwdefaults__",
+        {"max_voices": max_voices, "max_minutes": max_minutes},
+    )
+
+
+def test_dialogue_dry_run_numbers_each_request(isolated, capsys, tmp_path, monkeypatch):
+    _limit_chunks(monkeypatch, max_voices=1)
+    path = _two_voice_script(tmp_path)
+    assert azspeech_cli.main(["dialogue", str(path), "--dry-run"]) == 0
+    out = capsys.readouterr()
+    headers = [line for line in out.out.splitlines() if line.startswith("<!--")]
+    assert [h.split(", <voice>")[0] for h in headers] == [
+        "<!-- request 1/3: lines 1-1",
+        "<!-- request 2/3: lines 2-2",
+        "<!-- request 3/3: lines 3-3",
+    ]
+    assert "azspeech: 3 行・3 リクエスト・約 " in out.err
+
+
+@pytest.mark.parametrize("from_stdin", [False, True])
+def test_dialogue_too_long_line_is_usage_error(isolated, capsys, tmp_path, monkeypatch, from_stdin):
+    _limit_chunks(monkeypatch, max_minutes=0.000001)
+    path = _two_voice_script(tmp_path)
+    source = str(path)
+    if from_stdin:
+        monkeypatch.setattr("sys.stdin", io.StringIO(path.read_text(encoding="utf-8")))
+        source = "-"
+    assert azspeech_cli.main(["dialogue", source, "--dry-run"]) == 2
+    out = capsys.readouterr()
+    assert f"azspeech: エラー: {source}: lines[1]（A）だけで約 " in out.err
+    assert out.out == ""
+
+
+def test_dialogue_unknown_output_extension_is_usage_error(configured, capsys, tmp_path):
+    _, requests = configured
+    path = _two_voice_script(tmp_path)
+    target = tmp_path / "o.ogg"
+    assert azspeech_cli.main(["dialogue", str(path), "-o", str(target)]) == 2
+    out = capsys.readouterr()
+    assert "azspeech: エラー: 拡張子 .ogg から出力形式を決められません" in out.err
+    assert out.out == ""
+    assert not target.exists()
+    assert not [r for r in requests if r.url.path.endswith("/v1")]
+
+
+def test_dialogue_two_requests_reject_non_concat_format(configured, capsys, tmp_path, monkeypatch):
+    _, requests = configured
+    _limit_chunks(monkeypatch, max_voices=2)
+    path = _two_voice_script(tmp_path)
+    code = azspeech_cli.main(["dialogue", str(path), "--format", "ogg-24khz-16bit-mono-opus"])
+    assert code == 2
+    assert "この台本は 2 リクエストに分かれるため" in capsys.readouterr().err
+    assert not [r for r in requests if r.url.path.endswith("/v1")]
+
+
+def test_dialogue_single_request_allows_non_concat_format(configured, capsys, tmp_path):
+    _, requests = configured
+    path = _two_voice_script(tmp_path)
+    target = tmp_path / "x"
+    code = azspeech_cli.main(
+        ["dialogue", str(path), "--format", "ogg-24khz-16bit-mono-opus", "-o", str(target)]
+    )
+    assert code == 0
+    out = capsys.readouterr()
+    written = tmp_path.resolve() / "x.ogg"
+    assert out.out == f"{written}\n"
+    assert written.read_bytes() == b"AUDIO"
+    assert "azspeech: 合成します: 3 行・1 リクエスト・約 " in out.err
+    assert "azspeech: リクエスト " not in out.err
+    assert requests[-1].headers["X-Microsoft-OutputFormat"] == "ogg-24khz-16bit-mono-opus"
+
+
+def test_dialogue_reports_progress_per_request(configured, capsys, tmp_path, monkeypatch):
+    _limit_chunks(monkeypatch, max_voices=2)
+    path = _two_voice_script(tmp_path)
+    assert azspeech_cli.main(["dialogue", str(path), "-o", str(tmp_path / "o.mp3")]) == 0
+    progress = [
+        line
+        for line in capsys.readouterr().err.splitlines()
+        if line.startswith("azspeech: リクエスト ")
+    ]
+    assert progress == ["azspeech: リクエスト 1/2", "azspeech: リクエスト 2/2"]
+
+
+def test_dialogue_concat_failure_writes_nothing(configured, capsys, tmp_path, monkeypatch):
+    _limit_chunks(monkeypatch, max_voices=2)
+    path = _two_voice_script(tmp_path)
+    target = tmp_path / "o.wav"
+    # the mocked audio is not a RIFF file, so joining the two pieces fails
+    assert azspeech_cli.main(["dialogue", str(path), "-o", str(target)]) == 1
+    out = capsys.readouterr()
+    assert "azspeech: エラー: 1 個目の音声を wav として読めません" in out.err
+    assert out.out == ""
+    assert not target.exists()
+
+
+def test_dialogue_without_settings_exit_1(isolated, capsys, tmp_path):
+    path = _two_voice_script(tmp_path)
+    assert azspeech_cli.main(["dialogue", str(path)]) == 1
+    out = capsys.readouterr()
+    assert "AZURE_SPEECH_KEY" in out.err
+    assert out.out == ""
 
 
 def test_dialogue_script_error_exit_2(isolated, capsys, tmp_path):
