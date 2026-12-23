@@ -164,6 +164,53 @@ def test_keeps_anchor_in_raw_and_records_line_numbers() -> None:
     ]
 
 
+def test_returns_an_empty_list_when_there_is_no_link() -> None:
+    assert extract_links("") == []
+    assert extract_links("plain text\n") == []
+
+
+def test_skips_remote_anchor_only_and_blank_reference_definitions() -> None:
+    text = "[a]: https://example.com\n[b]: #section\n[c]: <  >\n[d]: ./d.md\n"
+    assert extract_links(text) == [ExtractedLink(raw="./d.md", kind="ref", line=4)]
+
+
+def test_skips_remote_anchor_only_and_blank_wiki_targets() -> None:
+    text = "[[HTTPS://example.com]] [[#section]] [[   ]] [[ page.md#s |Label]]\n"
+    assert extract_links(text) == [ExtractedLink(raw="page.md#s", kind="wiki", line=1)]
+
+
+def test_does_not_double_count_at_path_inside_reference_definition() -> None:
+    assert extract_links("[x]: @./a.md\n") == [ExtractedLink(raw="@./a.md", kind="ref", line=1)]
+
+
+def test_does_not_double_count_at_path_inside_wiki_link() -> None:
+    assert extract_links("[[@./a.md]]\n") == [ExtractedLink(raw="@./a.md", kind="wiki", line=1)]
+
+
+def test_returns_links_of_all_kinds_in_document_order() -> None:
+    text = "@./at.md\n[[wiki.md]]\n[r]: <ref.md>\n![i](img.png) [m](<md.md> 'title')\n"
+    assert extract_links(text) == [
+        ExtractedLink(raw="./at.md", kind="at", line=1),
+        ExtractedLink(raw="wiki.md", kind="wiki", line=2),
+        ExtractedLink(raw="ref.md", kind="ref", line=3),
+        ExtractedLink(raw="img.png", kind="image", line=4),
+        ExtractedLink(raw="md.md", kind="markdown", line=4),
+    ]
+
+
+def test_at_raw_is_the_matched_text_without_cleaning() -> None:
+    assert extract_links("see @./a.md> and @../b.md#s\n") == [
+        ExtractedLink(raw="./a.md>", kind="at", line=1),
+        ExtractedLink(raw="../b.md#s", kind="at", line=1),
+    ]
+
+
+def test_skipped_remote_link_does_not_hide_an_at_path_inside_it() -> None:
+    assert extract_links("[x](https://e.com/@./a.md)\n") == [
+        ExtractedLink(raw="./a.md)", kind="at", line=1)
+    ]
+
+
 def test_does_not_double_count_at_path_inside_markdown_url() -> None:
     assert extract_links("[x](@./README.md)\n") == [
         ExtractedLink(raw="@./README.md", kind="markdown", line=1)
