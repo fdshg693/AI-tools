@@ -223,104 +223,125 @@ def execute_remove_locked(
         ]
         if len(current) != len(selected_paths):
             raise InstallError("managed manifest changed before remove; refusing changes")
-        forget = {path.casefold() for path in missing}
-        operations: list[dict] = []
-        moved: list[dict] = []
-        for entry in current:
-            if keep_files:
-                if entry["mode"] == "link":
-                    raise InstallError(
-                        f"--keep-files cannot be used with a link entry: {entry['installPath']}"
-                    )
-                continue
-            if entry["installPath"].casefold() in forget:
-                if not installation_missing(root, entry):
-                    raise InstallError(
-                        "managed installation reappeared after it was found missing; "
-                        f"refusing changes: {entry['installPath']}"
-                    )
-                continue
-            target = verify_managed_entry(root, entry, force=force)
-            moved.append(entry)
-            if entry["mode"] == "link":
-                operations.append(
-                    {
-                        "kind": "link",
-                        "target": target.relative_to(root).as_posix(),
-                        "backup": (
-                            target.parent / f".{target.name}.skill-tools-backup-{uuid.uuid4().hex}"
-                        )
-                        .relative_to(root)
-                        .as_posix(),
-                        "linkTarget": str(link_target(target)),
-                        "hadTarget": True,
-                        "replaced": False,
-                    }
-                )
-                continue
-            operations.append(
-                {
-                    "target": target.relative_to(root).as_posix(),
-                    "incoming": (target.parent / f".{target.name}.unused-{uuid.uuid4().hex}")
-                    .relative_to(root)
-                    .as_posix(),
-                    "backup": (
-                        target.parent / f".{target.name}.skill-tools-backup-{uuid.uuid4().hex}"
-                    )
-                    .relative_to(root)
-                    .as_posix(),
-                    "hadTarget": True,
-                    "replaced": False,
-                    "newFiles": {},
-                }
-            )
-        path = manifest_path(root, state_dir=state_dir)
-        before = path.read_text(encoding="utf-8") if path.exists() else None
-        journal_file = _journal_path(root, state_dir=state_dir)
-        journal = {
-            "schemaVersion": LINK_TRANSACTION_SCHEMA_VERSION
-            if any(operation.get("kind") == "link" for operation in operations)
-            else 1,
-            "phase": "applying",
-            "manifestBefore": before,
-            "operations": operations,
-        }
-        _write_journal(journal_file, journal)
-        try:
-            for entry, operation in zip(moved, operations, strict=True):
-                target = _safe_project_entry_path(root, operation["target"])
-                backup = _safe_project_entry_path(root, operation["backup"])
-                # Re-check after the lock and immediately before moving the directory
-                # (a link moves as itself; its target is never touched).
-                verify_managed_entry(root, entry, force=force)
-                target.rename(backup)
-                operation["replaced"] = True
-                _write_journal(journal_file, journal)
-            retained = [
-                entry
-                for entry in manifest["entries"]
-                if entry["installPath"].casefold() not in selected_paths
-            ]
-            write_manifest(path, validate_manifest({**manifest, "entries": retained}))
-            journal["phase"] = "committed"
-            _write_journal(journal_file, journal)
-            for operation in operations:
-                _remove_directory(_safe_project_entry_path(root, operation["backup"]))
-            journal_file.unlink(missing_ok=True)
-        except Exception as exc:
-            try:
-                recover_transaction(root, state_dir=state_dir)
-            except Exception as recovery_exc:
-                raise InstallError(f"{exc}; transaction recovery stopped: {recovery_exc}") from exc
-            if isinstance(exc, InstallError):
-                raise
-            if isinstance(exc, OSError):
-                raise InstallError(f"could not remove managed skill directory: {exc}") from exc
-            raise
+        planned = _plan_removal(root, current, force=force, missing=missing, keep_files=keep_files)
+        retained = [
+            entry
+            for entry in manifest["entries"]
+            if entry["installPath"].casefold() not in selected_paths
+        ]
+        _commit_removal(
+            root, planned, {**manifest, "entries": retained}, force=force, state_dir=state_dir
+        )
     except InstallError:
         raise
     except OSError as exc:
         raise InstallError(f"could not remove managed skill directory: {exc}") from exc
+
+
+def _remove_operation(root: Path, entry: dict, target: Path) -> dict:
+    """Build the journal operation that moves one installed entry aside."""
+
+    backup = target.parent / f".{target.name}.skill-tools-backup-{uuid.uuid4().hex}"
+    if entry["mode"] == "link":
+        return {
+            "kind": "link",
+            "target": target.relative_to(root).as_posix(),
+            "backup": backup.relative_to(root).as_posix(),
+            "linkTarget": str(link_target(target)),
+            "hadTarget": True,
+            "replaced": False,
+        }
+    incoming = target.parent / f".{target.name}.unused-{uuid.uuid4().hex}"
+    return {
+        "target": target.relative_to(root).as_posix(),
+        "incoming": incoming.relative_to(root).as_posix(),
+        "backup": backup.relative_to(root).as_posix(),
+        "hadTarget": True,
+        "replaced": False,
+        "newFiles": {},
+    }
+
+
+def _plan_removal(
+    root: Path,
+    current: list[dict],
+    *,
+    force: bool,
+    missing: Collection[str],
+    keep_files: bool,
+) -> list[tuple[dict, dict]]:
+    """Decide which entries a removal moves, paired with their journal operations."""
+
+    forget = {path.casefold() for path in missing}
+    planned: list[tuple[dict, dict]] = []
+    for entry in current:
+        if keep_files:
+            if entry["mode"] == "link":
+                raise InstallError(
+                    f"--keep-files cannot be used with a link entry: {entry['installPath']}"
+                )
+            continue
+        if entry["installPath"].casefold() in forget:
+            if not installation_missing(root, entry):
+                raise InstallError(
+                    "managed installation reappeared after it was found missing; "
+                    f"refusing changes: {entry['installPath']}"
+                )
+            continue
+        target = verify_managed_entry(root, entry, force=force)
+        planned.append((entry, _remove_operation(root, entry, target)))
+    return planned
+
+
+def _commit_removal(
+    root: Path,
+    planned: list[tuple[dict, dict]],
+    remaining_manifest: dict,
+    *,
+    force: bool,
+    state_dir: Path | None,
+) -> None:
+    """Apply a planned removal as a recoverable transaction."""
+
+    path = manifest_path(root, state_dir=state_dir)
+    before = path.read_text(encoding="utf-8") if path.exists() else None
+    journal_file = _journal_path(root, state_dir=state_dir)
+    operations = [operation for _, operation in planned]
+    journal = {
+        "schemaVersion": LINK_TRANSACTION_SCHEMA_VERSION
+        if any(operation.get("kind") == "link" for operation in operations)
+        else 1,
+        "phase": "applying",
+        "manifestBefore": before,
+        "operations": operations,
+    }
+    _write_journal(journal_file, journal)
+    try:
+        for entry, operation in planned:
+            target = _safe_project_entry_path(root, operation["target"])
+            backup = _safe_project_entry_path(root, operation["backup"])
+            # Re-check after the lock and immediately before moving the directory
+            # (a link moves as itself; its target is never touched).
+            verify_managed_entry(root, entry, force=force)
+            target.rename(backup)
+            operation["replaced"] = True
+            _write_journal(journal_file, journal)
+        write_manifest(path, validate_manifest(remaining_manifest))
+        journal["phase"] = "committed"
+        _write_journal(journal_file, journal)
+        for operation in operations:
+            _remove_directory(_safe_project_entry_path(root, operation["backup"]))
+        journal_file.unlink(missing_ok=True)
+    except Exception as exc:
+        try:
+            recover_transaction(root, state_dir=state_dir)
+        except Exception as recovery_exc:
+            raise InstallError(f"{exc}; transaction recovery stopped: {recovery_exc}") from exc
+        if isinstance(exc, InstallError):
+            raise
+        if isinstance(exc, OSError):
+            raise InstallError(f"could not remove managed skill directory: {exc}") from exc
+        raise
 
 
 def _execute_install_locked(
