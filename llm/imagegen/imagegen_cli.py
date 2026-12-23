@@ -270,6 +270,67 @@ def _client_factory(args: argparse.Namespace, settings: config.Settings):
     return make
 
 
+def _announce_plan(
+    args: argparse.Namespace,
+    loaded: refs.LoadedRefs,
+    p: plan.Plan,
+    target: tuple[int, int] | None,
+) -> None:
+    """Print the conversion notes and what is about to be generated to stderr."""
+    for note in loaded.notes + p.notes:
+        eprint(note)
+    if p.requested_size:
+        rw, rh = p.requested_size
+        if target:
+            eprint(f"生成後に --fit {args.fit} で {rw}x{rh} に合わせます")
+        else:
+            eprint(
+                f"{rw}x{rh} に合わせるなら --fit crop（中央で切る）か --fit pad（余白）を付けます"
+            )
+    w, h = p.expected_size
+    mode = f"参照画像 {len(loaded.images)} 枚で編集・" if loaded.images else ""
+    eprint(
+        f"{p.provider}/{p.request.model} で {mode}{args.n} 枚生成します"
+        f"（{w}x{h}、見込み ${p.estimate_usd:.3f}）"
+    )
+
+
+def _sidecar_options(
+    args: argparse.Namespace, p: plan.Plan, ref_paths: list[Path], mask_path: Path | None
+) -> dict[str, object]:
+    """The generation options recorded in the sidecar JSON."""
+    return {
+        "quality": p.request.quality,
+        "size": args.size,
+        "aspect": p.request.aspect or args.aspect,
+        "resolution": p.request.image_size or args.resolution,
+        "background": args.background,
+        "compression": args.compression,
+        "fit": args.fit,
+        "pad_color": args.pad_color,
+        "n": args.n,
+        "params": p.request.params,
+        "refs": [str(r.resolve()) for r in ref_paths],
+        "mask": str(mask_path.resolve()) if mask_path else None,
+    }
+
+
+def _generate_and_write(
+    args: argparse.Namespace, settings: config.Settings, provider: str, job: runner.Job
+) -> None:
+    """Call the API for the job, write the results and report the cost."""
+    client = _client_factory(args, settings)(provider)
+    try:
+        result = client.generate(job.plan.request)
+    finally:
+        client.close()
+    for record in runner.write_results(job, result, eprint, tool_version()):
+        print(_human_line(record) if args.human else json.dumps(record, ensure_ascii=False))
+    if result.cost_usd is not None:
+        basis = "応答の使用量" if result.cost_basis == "usage" else "寸法ごとの表"
+        eprint(f"費用の概算 ${result.cost_usd:.4f}（{basis}から計算）")
+
+
 def cmd_generate(args: argparse.Namespace) -> int:
     prompt = _read_prompt(args)
     settings = config.load_settings()
@@ -307,23 +368,8 @@ def cmd_generate(args: argparse.Namespace) -> int:
     _check_preview_size(preview_size)
     tier = args.token_tier or settings.token_tier
 
-    for note in loaded.notes + p.notes:
-        eprint(note)
-    if p.requested_size:
-        rw, rh = p.requested_size
-        if target:
-            eprint(f"生成後に --fit {args.fit} で {rw}x{rh} に合わせます")
-        else:
-            eprint(
-                f"{rw}x{rh} に合わせるなら --fit crop（中央で切る）か --fit pad（余白）を付けます"
-            )
+    _announce_plan(args, loaded, p, target)
     max_cost = args.max_cost if args.max_cost is not None else settings.max_cost
-    w, h = p.expected_size
-    mode = f"参照画像 {len(loaded.images)} 枚で編集・" if loaded.images else ""
-    eprint(
-        f"{provider}/{model_id} で {mode}{args.n} 枚生成します"
-        f"（{w}x{h}、見込み ${p.estimate_usd:.3f}）"
-    )
     if max_cost is not None and p.estimate_usd > max_cost:
         raise config.ConfigError(
             f"見込み費用 ${p.estimate_usd:.3f} が上限 ${max_cost:.3f} を超えるため止めました"
@@ -345,36 +391,14 @@ def cmd_generate(args: argparse.Namespace) -> int:
         fit=args.fit,
         target=target,
         pad_color=args.pad_color,
-        options={
-            "quality": p.request.quality,
-            "size": args.size,
-            "aspect": p.request.aspect or args.aspect,
-            "resolution": p.request.image_size or args.resolution,
-            "background": args.background,
-            "compression": args.compression,
-            "fit": args.fit,
-            "pad_color": args.pad_color,
-            "n": args.n,
-            "params": p.request.params,
-            "refs": [str(r.resolve()) for r in ref_paths],
-            "mask": str(mask_path.resolve()) if mask_path else None,
-        },
+        options=_sidecar_options(args, p, ref_paths, mask_path),
     )
     if args.dry_run:
         for record in runner.dry_run_records(job):
             print(json.dumps(record, ensure_ascii=False))
         return EXIT_OK
 
-    client = _client_factory(args, settings)(provider)
-    try:
-        result = client.generate(p.request)
-    finally:
-        client.close()
-    for record in runner.write_results(job, result, eprint, tool_version()):
-        print(_human_line(record) if args.human else json.dumps(record, ensure_ascii=False))
-    if result.cost_usd is not None:
-        basis = "応答の使用量" if result.cost_basis == "usage" else "寸法ごとの表"
-        eprint(f"費用の概算 ${result.cost_usd:.4f}（{basis}から計算）")
+    _generate_and_write(args, settings, provider, job)
     return EXIT_OK
 
 
