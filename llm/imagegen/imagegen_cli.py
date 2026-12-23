@@ -526,6 +526,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_models.add_argument("--json", action="store_true", help="JSON で出す")
     p_models.set_defaults(func=cmd_models)
 
+    _add_generate_parser(sub)
+    _add_batch_parser(sub)
+    _add_inspect_parser(sub)
+    return parser
+
+
+def _add_generate_parser(sub: argparse._SubParsersAction) -> None:
     p_gen = sub.add_parser("generate", help="プロンプトから画像ファイルを作る")
     p_gen.add_argument("prompt", nargs="?", help="プロンプト。省略か - で標準入力から読む")
     p_gen.add_argument("--prompt-file", metavar="FILE", help="プロンプトをファイルから読む")
@@ -585,6 +592,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_gen.set_defaults(func=cmd_generate)
 
+
+def _add_batch_parser(sub: argparse._SubParsersAction) -> None:
     p_batch = sub.add_parser(
         "batch", help="YAML の仕様から複数枚をスタイルを揃えて作る（1 デッキ分など）"
     )
@@ -622,6 +631,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_batch.set_defaults(func=cmd_batch)
 
+
+def _add_inspect_parser(sub: argparse._SubParsersAction) -> None:
     p_ins = sub.add_parser(
         "inspect", help="既存の画像の寸法・バイト数・Claude が読むときの推定トークン（キー不要）"
     )
@@ -631,7 +642,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_ins.add_argument("--force", action="store_true", help="既存の縮小版を上書きする")
     p_ins.add_argument("--human", action="store_true", help="JSON ではなく人向けの行で出す")
     p_ins.set_defaults(func=cmd_inspect)
-    return parser
 
 
 def _add_token_options(p: argparse.ArgumentParser, *, defaults_from_settings: bool) -> None:
