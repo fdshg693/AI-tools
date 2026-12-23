@@ -4,6 +4,7 @@ import shutil
 import json
 import os
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -127,6 +128,129 @@ def test_ensure_refuses_drift_unless_refresh_with_force(setup) -> None:
 
     store.ensure(source, [bundles["alpha"]], refresh=True, force=True)
     assert (entry.path / "SKILL.md").read_text(encoding="utf-8") != "edited\n"
+
+
+def _manifest_entries(store: Store) -> list[dict]:
+    manifest = json.loads((store.state_dir / "manifest.json").read_text(encoding="utf-8"))
+    return manifest["entries"]
+
+
+def test_ensure_rejects_the_same_skill_selected_twice(setup) -> None:
+    _, source, bundles, store = setup
+    with pytest.raises(InstallError, match="^selected skills map to the same store entry$"):
+        store.ensure(source, [bundles["alpha"], bundles["alpha"]])
+    assert store.list_entries() == ()
+
+
+def test_ensure_finishes_an_interrupted_transaction_even_without_copying(setup) -> None:
+    _, source, bundles, store = setup
+    store.ensure(source, [bundles["alpha"]])
+    journal = store.state_dir / "transaction.json"
+    journal.write_text(
+        json.dumps(
+            {"schemaVersion": 1, "phase": "committed", "manifestBefore": None, "operations": []}
+        ),
+        encoding="utf-8",
+    )
+
+    store.ensure(source, [bundles["alpha"]])
+
+    assert not journal.exists()
+
+
+def test_ensure_recreates_a_deleted_entry_only_with_refresh_and_force(setup) -> None:
+    _, source, bundles, store = setup
+    (entry,) = store.ensure(source, [bundles["alpha"]])
+    recorded = _manifest_entries(store)
+    shutil.rmtree(entry.path)
+
+    for options in ({}, {"refresh": True}, {"force": True}):
+        with pytest.raises(InstallError, match="missing"):
+            store.ensure(source, [bundles["alpha"]], **options)
+        assert not entry.path.exists()
+
+    (recreated,) = store.ensure(source, [bundles["alpha"]], refresh=True, force=True)
+
+    assert (recreated.path / "references" / "guide.md").read_text(encoding="utf-8") == (
+        "alpha guide\n"
+    )
+    assert recreated.entry == entry.entry
+    assert _manifest_entries(store) == recorded
+
+
+def test_ensure_records_the_version_of_an_unchanged_kept_entry(setup) -> None:
+    source_root, source, bundles, store = setup
+    alpha = replace(bundles["alpha"], version=None)
+    (entry,) = store.ensure(source, [alpha])
+    assert "version" not in entry.entry
+
+    (entry,) = store.ensure(source, [replace(alpha, version="2.0")])
+    assert entry.entry["version"] == "2.0"
+    assert [item["version"] for item in _manifest_entries(store)] == ["2.0"]
+
+    # Once the source's files differ, the kept copy is not that version.
+    guide = source_root / "plugins" / "one" / "skills" / "alpha" / "references" / "guide.md"
+    guide.write_text("new guide\n", encoding="utf-8")
+    (entry,) = store.ensure(source, [replace(alpha, version="3.0")])
+    assert entry.entry["version"] == "2.0"
+    assert (entry.path / "references" / "guide.md").read_text(encoding="utf-8") == "alpha guide\n"
+
+    # A source without a version drops the record only when the files match.
+    guide.write_text("alpha guide\n", encoding="utf-8")
+    (entry,) = store.ensure(source, [alpha])
+    assert "version" not in entry.entry
+
+
+def test_ensure_writes_nothing_when_a_later_bundle_is_drifted(setup) -> None:
+    _, source, bundles, store = setup
+    (alpha,) = store.ensure(source, [bundles["alpha"]])
+    (alpha.path / "SKILL.md").write_text("edited\n", encoding="utf-8")
+
+    with pytest.raises(InstallError, match="modified") as caught:
+        store.ensure(source, [bundles["beta"], bundles["alpha"]])
+
+    assert "another process" not in str(caught.value)
+    assert [entry.canonical_id for entry in store.list_entries()] == [alpha.canonical_id]
+    beta_path = entry_relative_path(source.descriptor, bundles["beta"])
+    assert not store.root.joinpath(*beta_path.split("/")).exists()
+
+
+def test_ensure_adds_a_retry_hint_when_a_copy_is_refused_by_permissions(
+    setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, source, bundles, store = setup
+
+    def refuse(path):
+        raise PermissionError("file in use")
+
+    monkeypatch.setattr(source, "read_file", refuse)
+    with pytest.raises(InstallError) as caught:
+        store.ensure(source, [bundles["alpha"]])
+
+    message = str(caught.value)
+    assert "could not stage" in message
+    assert message.endswith(
+        "; another process (such as an agent reading the skill) may have a "
+        "file in the store open; close it and retry"
+    )
+    assert store.list_entries() == ()
+
+
+def test_ensure_reports_an_os_error_while_checking_the_source(
+    setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, source, bundles, store = setup
+    alpha = replace(bundles["alpha"], version=None)
+    store.ensure(source, [alpha])
+
+    def fail(path):
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(source, "read_file", fail)
+    # Nothing to record: the source is not read at all.
+    store.ensure(source, [alpha])
+    with pytest.raises(InstallError, match="^could not update the skill store: disk gone$"):
+        store.ensure(source, [replace(alpha, version="2.0")])
 
 
 def test_ensure_records_and_replaces_referrers(setup, tmp_path: Path) -> None:
