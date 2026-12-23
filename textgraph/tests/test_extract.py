@@ -1,10 +1,73 @@
 from __future__ import annotations
 
-from textgraph.extract import ExtractedLink, extract_links
+from textgraph.extract import ExtractedLink, _mask_code, extract_links
 
 
 def _raws(text: str) -> list[str]:
     return [link.raw for link in extract_links(text)]
+
+
+def test_mask_code_returns_empty_and_plain_text_unchanged() -> None:
+    assert _mask_code("") == ""
+    assert _mask_code("ab\r\ncd\n") == "ab\r\ncd\n"
+
+
+def test_mask_code_blanks_the_whole_fence_except_newlines() -> None:
+    text = "```py\r\na `b`\r\n\n```  \r\nz\n"
+    assert _mask_code(text) == " " * 6 + "\n" + " " * 6 + "\n\n" + " " * 6 + "\nz\n"
+
+
+def test_mask_code_closes_a_fence_on_the_line_right_after_the_opener() -> None:
+    assert _mask_code("```\n```\nz") == "   \n   \nz"
+
+
+def test_mask_code_opens_a_fence_right_after_a_closing_fence() -> None:
+    text = "```\n```\n```\nx\n```\nz"
+    assert _mask_code(text) == "   \n   \n   \n \n   \nz"
+
+
+def test_mask_code_ignores_backticks_in_the_middle_of_a_fenced_line() -> None:
+    text = "```\nx```\ny\n```\nz"
+    assert _mask_code(text) == "   \n    \n \n   \nz"
+
+
+def test_mask_code_hides_an_unclosed_fence_to_the_end() -> None:
+    assert _mask_code("a\n```\nb\nc") == "a\n   \n \n "
+    assert _mask_code("```") == "   "
+    assert _mask_code("```\n") == "   \n"
+
+
+def test_mask_code_allows_up_to_three_spaces_before_a_fence() -> None:
+    assert _mask_code("   ```\nx") == " " * 6 + "\n "
+    # Four spaces: not a fence, and the unclosed run stays literal.
+    assert _mask_code("    ```\nx") == "    ```\nx"
+
+
+def test_mask_code_blanks_only_the_span_and_its_delimiters() -> None:
+    assert _mask_code("a `b` c `d` e") == "a     c     e"
+    assert _mask_code("a``b`c``d") == "a" + " " * 7 + "d"
+    assert _mask_code("`a``b`c") == " " * 6 + "c"
+
+
+def test_mask_code_keeps_newlines_inside_a_span() -> None:
+    assert _mask_code("x `a\nb` y") == "x   \n   y"
+
+
+def test_mask_code_detects_a_fence_on_the_line_after_a_span() -> None:
+    assert _mask_code("`a`\n```\nx") == "   \n   \n "
+
+
+def test_mask_code_does_not_open_a_fence_right_after_a_span() -> None:
+    assert _mask_code("`a` ```\nx") == "    ```\nx"
+
+
+def test_mask_code_does_not_open_a_fence_inside_a_span() -> None:
+    assert _mask_code("`` a\n```\nb ``c") == "    \n   \n    c"
+
+
+def test_mask_code_does_not_open_a_fence_after_an_unclosed_run() -> None:
+    assert _mask_code("` ```\nx") == "` ```\nx"
+    assert _mask_code("`` ```\nx") == "`` ```\nx"
 
 
 def test_extracts_markdown_inline_local_path() -> None:
