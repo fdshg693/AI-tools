@@ -2,7 +2,7 @@
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Api, ApiClass, ApiMember, ApiModule, ApiName } from './api';
+import type { Api, ApiClass, ApiMember, ApiModule, ApiName, HiddenType } from './api';
 import { INDEX_NAME, TREE_DIRNAME, isFetched, type CacheEntry } from './cache';
 import {
   DIFF_ALSO_LIMIT,
@@ -70,7 +70,15 @@ const REDUCED_NOTE =
 /** Nothing when there are no items. */
 function listing(title: string, items: Item[], options: Partial<Listing> = {}): Listing[] {
   if (!items.length) return [];
-  return [{ title, items, detailed: items.length, reducedLimit: DIFF_LIST_LIMIT, ...options }];
+  return [
+    {
+      title,
+      items,
+      detailed: items.length,
+      reducedLimit: DIFF_LIST_LIMIT,
+      ...options,
+    },
+  ];
 }
 
 const plain = (lines: readonly string[]): Item[] =>
@@ -309,7 +317,9 @@ function fileBlocks(sides: Pair<Side>, contents: Pair<SideContents>): Block[] {
   }
 
   const blocks: Block[] = kinds.flatMap((kind) =>
-    listing(kind, plain(lines[kind].sort(byText)), { reducedLimit: DIFF_REDUCED_FILE_LIMIT }),
+    listing(kind, plain(lines[kind].sort(byText)), {
+      reducedLimit: DIFF_REDUCED_FILE_LIMIT,
+    }),
   );
   if (kinds.some((kind) => folded[kind])) {
     const counts = kinds.map((kind) => `${folded[kind]} ${kind.toLowerCase()}`).join(', ');
@@ -374,13 +384,60 @@ interface Place {
 interface Difference extends Place {
   before?: Comparable;
   after?: Comparable;
+  /** Other places of the same difference, or for a hidden type the public names that use it. */
   also: Place[];
+}
+
+type HiddenPair = Pair<HiddenType> & { readonly places: Place[] };
+
+/**
+ * The same hidden types of two versions. Names such as `Options` are common, so both must have a
+ * user in common. A type without a partner is left out: the names that use it differ then.
+ */
+function pairHidden([before, after]: Pair<HiddenType[]>): HiddenPair[] {
+  // Bundlers rename: `Options$1`.
+  const nameOf = ({ name }: HiddenType) => name.replace(/\$\d+$/, '');
+  const pathOf = ({ target }: HiddenType) => ('path' in target ? target.path : '');
+  const contentOf = (item: HiddenType) =>
+    JSON.stringify([identity(item), item.class?.members.map((x) => [x.name, identity(x)])]);
+  const later = groupBy(after, nameOf);
+  const pairs: HiddenPair[] = [];
+  for (const [name, olds] of groupBy(before, nameOf)) {
+    const candidates = olds.flatMap((a) => {
+      const users = new Set(a.usedBy.map((place) => JSON.stringify(place)));
+      return (later.get(name) ?? []).flatMap((b) => {
+        const places = b.usedBy.filter((place) => users.has(JSON.stringify(place)));
+        if (!places.length) return [];
+        const score =
+          (contentOf(a) === contentOf(b) ? 4 : 0) +
+          (pathOf(a) === pathOf(b) ? 2 : 0) +
+          (a.name === b.name ? 1 : 0);
+        return [
+          {
+            pair: Object.assign([a, b] as const, { places }),
+            score,
+            shared: places.length,
+          },
+        ];
+      });
+    });
+    const taken = new Set<HiddenType>();
+    for (const { pair } of candidates.sort((x, y) => y.score - x.score || y.shared - x.shared)) {
+      if (pair.some((item) => taken.has(item))) continue;
+      pair.forEach((item) => taken.add(item));
+      pairs.push(pair);
+    }
+  }
+  return pairs;
 }
 
 /** What to write about one module. */
 interface Report {
   names: Difference[];
   members: Difference[];
+  /** Of types that are not exported: the type itself, and its members. */
+  hidden: Difference[];
+  hiddenMembers: Difference[];
   /** Classes in `members` with base classes that are not in the package. */
   unknownBases: Set<string>;
   /** Other modules that list a difference of this one. */
@@ -393,16 +450,21 @@ class Comparison {
   readonly reports = new Map<string, Report>();
   /** The same difference in several places is listed once. */
   private readonly known = new Map<string, Difference>();
+  /** The definitions of the members that are compared in a public class. */
+  private readonly comparedMembers = new Set<string>();
 
   constructor(
     private readonly packageName: string,
     private readonly versions: Pair<string>,
     shared: ReadonlyMap<string, Pair<ApiModule>>,
+    hidden: Pair<HiddenType[]>,
   ) {
     for (const name of shared.keys()) {
       this.reports.set(name, {
         names: [],
         members: [],
+        hidden: [],
+        hiddenMembers: [],
         unknownBases: new Set(),
         elsewhere: new Set(),
         repeatedIn: new Set(),
@@ -437,6 +499,57 @@ class Comparison {
     // of a namespace have no children, so the list does not grow here.
     for (const [place, pair] of [...namespaces]) compare(place, pair);
     this.compareMembers([...classes.values()]);
+    this.compareHidden(pairHidden(hidden));
+  }
+
+  private compareHidden(pairs: readonly HiddenPair[]): void {
+    const add = (
+      list: 'hidden' | 'hiddenMembers',
+      name: string,
+      places: Place[],
+      before?: Comparable,
+      after?: Comparable,
+    ): void => {
+      const { module } = places[0]!;
+      const difference: Difference = {
+        module,
+        name,
+        also: places,
+        ...(before ? { before } : {}),
+        ...(after ? { after } : {}),
+      };
+      this.known.set(JSON.stringify([list, this.known.size]), difference);
+      this.reports.get(module)![list].push(difference);
+      for (const place of places) {
+        if (place.module !== module) this.reports.get(place.module)!.elsewhere.add(module);
+      }
+    };
+    const inherited: (() => void)[] = [];
+    for (const pair of pairs) {
+      const [a, b] = pair;
+      const { places } = pair;
+      if (identity(a) !== identity(b)) add('hidden', b.name, places, a, b);
+      if (!a.class || !b.class) continue;
+      const [before, after] = bothOf(
+        [a.class, b.class],
+        ({ members }) => new Map(members.map((member) => [member.name, member])),
+      );
+      for (const name of new Set([...before.keys(), ...after.keys()])) {
+        const [x, y] = [before.get(name), after.get(name)];
+        if (x && y && identity(x) === identity(y)) continue;
+        const addOnce = () => {
+          const key = JSON.stringify([x?.id, y?.id]);
+          if (this.comparedMembers.has(key)) return;
+          this.comparedMembers.add(key);
+          add('hiddenMembers', `${b.name}.${name.replace(/^static /, '')}`, places, x, y);
+        };
+        // Under the type that defines it, if that one is compared too.
+        const isOwn = x?.definedIn === a.class.id || y?.definedIn === b.class.id;
+        if (isOwn) addOnce();
+        else inherited.push(addOnce);
+      }
+    }
+    inherited.forEach((addOnce) => addOnce());
   }
 
   private add(
@@ -498,6 +611,7 @@ class Comparison {
         if (a && b && identity(a) === identity(b)) continue;
         differs = true;
         const key = JSON.stringify([a?.id, b?.id]);
+        this.comparedMembers.add(key);
         const group = groups.get(key) ?? { pair: [a, b], places: [] };
         groups.set(key, group);
         group.places.push(places[0]!);
@@ -537,12 +651,14 @@ class Comparison {
     return `${entry}#${name}`;
   }
 
-  private itemOf({ module, name, before, after, also }: Difference): Item {
+  private itemOf({ module, name, before, after, also }: Difference, isHidden: boolean): Item {
     const labels = [...new Set(also.map((place) => this.labelOf(place, module)))];
     const more = labels.length - DIFF_ALSO_LIMIT;
     const others =
       labels.slice(0, DIFF_ALSO_LIMIT).join(', ') + (more > 0 ? `, and ${more} more` : '');
-    const tail = labels.length ? `\n  - Also in: ${oneLine(others)}` : '';
+    const tail = labels.length
+      ? `\n  - ${isHidden ? 'Used by' : 'Also in'}: ${oneLine(others)}`
+      : '';
     const label = oneLine(name);
     if (!before || !after) {
       const { typeOnly, target } = (before ?? after)!;
@@ -560,12 +676,13 @@ class Comparison {
 
   /** The blocks for a module; undefined when it has no differences of its own. */
   blocksOf(module: string): Block[] | undefined {
-    const { names, members, unknownBases, elsewhere, repeatedIn } = this.reports.get(module)!;
-    if (!names.length && !members.length) return undefined;
-    const listings = (items: Difference[], suffix: string, priority: number) => {
+    const { names, members, hidden, hiddenMembers, unknownBases, elsewhere, repeatedIn } =
+      this.reports.get(module)!;
+    if (![names, members, hidden, hiddenMembers].some((list) => list.length)) return undefined;
+    const listings = (items: Difference[], suffix: string, priority: number, isHidden = false) => {
       const sorted = [...items].sort((a, b) => byText(a.name, b.name));
       const pick = (test: (item: Difference) => boolean) =>
-        sorted.filter(test).map((item) => this.itemOf(item));
+        sorted.filter(test).map((item) => this.itemOf(item, isHidden));
       return [
         ...listing(
           `Removed${suffix}`,
@@ -596,6 +713,10 @@ class Comparison {
         '',
       );
     }
+    blocks.push(
+      ...listings(hidden, ' types that are not exported', 4, true),
+      ...listings(hiddenMembers, ' members of types that are not exported', 6, true),
+    );
     if (elsewhere.size) {
       blocks.push(`- More differences of these names are under: ${nameList([...elsewhere])}`, '');
     }
@@ -630,7 +751,14 @@ function nameBlocks(
       return b ? [[name, [a, b]]] : [];
     }),
   );
-  const comparison = new Comparison(sides[1].entry.release.name, versions, shared);
+  // Entry points in only one of the versions are not compared.
+  const hidden = bothOf(apis as Pair<Api>, (api) =>
+    api.hidden.map((item) => ({
+      ...item,
+      usedBy: item.usedBy.filter((place) => shared.has(place.module)),
+    })),
+  );
+  const comparison = new Comparison(sides[1].entry.release.name, versions, shared, hidden);
 
   const blocks: Block[] = [];
   const only = [

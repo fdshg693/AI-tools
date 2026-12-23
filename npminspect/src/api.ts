@@ -1,7 +1,7 @@
 /** What `--diff` compares: public names and members with their full signatures. */
 
 import ts from 'typescript';
-import { listModules, type PackageProgram, type PublicName } from './program';
+import { listModules, type NamedModule, type PackageProgram, type PublicName } from './program';
 import { signatureOf } from './signature';
 import type { SurfaceInput } from './surface';
 
@@ -41,8 +41,15 @@ export interface ApiModule {
   partial: string[];
 }
 
+/** A type that public names use, but that no entry point exports. */
+export interface HiddenType extends ApiName {
+  /** The public names that lead to it, the nearest ones first. */
+  usedBy: { module: string; name: string }[];
+}
+
 export interface Api {
   modules: ApiModule[];
+  hidden: HiddenType[];
   /** `[path:line, message]` */
   syntaxErrors: [string, string][];
 }
@@ -95,6 +102,7 @@ class Reader {
   /** By `id`: inherited members of a generic class have a symbol for each use. */
   private readonly members = new Map<string, ApiMember>();
   private readonly namespaces = new Map<ts.Symbol, ApiName[]>();
+  private readonly used = new Map<ts.Symbol, Set<ts.Symbol>>();
 
   constructor(private readonly program: PackageProgram) {}
 
@@ -131,6 +139,71 @@ class Reader {
       this.namespaces.set(symbol, found);
     }
     return found;
+  }
+
+  /** The types in the signatures of `symbol` and of its members. */
+  private usedBy(symbol: ts.Symbol): Set<ts.Symbol> {
+    let found = this.used.get(symbol);
+    if (!found) {
+      const members = this.program.allMembers(symbol)?.values() ?? [];
+      const nodes = [symbol, ...members].flatMap((item) => this.program.nodesOf(item));
+      found = new Set(nodes.flatMap((node) => [...this.program.typesUsedIn(node)]));
+      this.used.set(symbol, found);
+    }
+    return found;
+  }
+
+  /** The types behind the public names of all modules that are not public themselves. */
+  hiddenTypes(modules: readonly NamedModule[]): HiddenType[] {
+    const roots: { module: string; name: string; symbol: ts.Symbol }[] = [];
+    for (const { name: module, names, exportEquals } of modules) {
+      for (const item of [...(exportEquals ? [exportEquals] : []), ...names]) {
+        const symbol = this.program.definedSymbol(item);
+        if (!symbol) continue;
+        roots.push({ module, name: item.name, symbol });
+        if (item === exportEquals || !(symbol.flags & ts.SymbolFlags.Module)) continue;
+        for (const child of this.program.namesOf(symbol).names) {
+          const inner = this.program.definedSymbol(child);
+          if (inner)
+            roots.push({
+              module,
+              name: `${item.name}.${child.name}`,
+              symbol: inner,
+            });
+        }
+      }
+    }
+    const isPublic = new Set(roots.map((root) => root.symbol));
+    const users = new Map<ts.Symbol, { depth: number; module: string; name: string }[]>();
+    for (const { module, name, symbol } of roots) {
+      const seen = new Set<ts.Symbol>();
+      let level = [symbol];
+      for (let depth = 0; level.length; depth++) {
+        const next: ts.Symbol[] = [];
+        for (const type of level.flatMap((item) => [...this.usedBy(item)])) {
+          if (isPublic.has(type) || seen.has(type)) continue;
+          seen.add(type);
+          next.push(type);
+          const known = users.get(type);
+          if (known) known.push({ depth, module, name });
+          else users.set(type, [{ depth, module, name }]);
+        }
+        level = next;
+      }
+    }
+    return [...users].map(([symbol, places]) => {
+      const found = this.classOf(symbol);
+      return {
+        name: symbol.name,
+        typeOnly: false,
+        target: this.program.locate(symbol),
+        ...this.textsOf(symbol),
+        ...(found ? { class: found } : {}),
+        usedBy: places
+          .sort((a, b) => a.depth - b.depth)
+          .map(({ module, name }) => ({ module, name })),
+      };
+    });
   }
 
   private idOf(symbol: ts.Symbol): string | undefined {
@@ -184,6 +257,7 @@ export function collectApi(input: SurfaceInput): Api {
       names: [...reader.names(exportEquals ? [exportEquals] : [], false), ...reader.names(names)],
       partial,
     })),
+    hidden: reader.hiddenTypes(modules),
     syntaxErrors: program.syntaxErrors(),
   };
 }

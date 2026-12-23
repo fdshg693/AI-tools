@@ -374,6 +374,99 @@ export declare class Z extends Base<string> {}`;
   });
 });
 
+describe('types that are not exported', () => {
+  it('lists what changed in a type behind a public name', (t) => {
+    const source = (options: string, level: string) => `
+interface Options { a?: 1; ${options} }
+type Level = ${level};
+declare const LEVELS: readonly [Level];
+export declare const run: (options?: Options) => void;
+export declare class C { m(level: typeof LEVELS): void }
+export {};`;
+    const text = namesOf(
+      diff(t, ...types(source('b: 1; gone: 1', '1'), source('b: 2; come: 1', '2'))),
+    );
+    assert.equal(
+      text,
+      `### .
+
+- Names: 2 -> 2
+
+#### Changed types that are not exported (1)
+
+- Level
+  - 1.0.0: tree/index.d.ts:3-3 type Level = 1
+  - 2.0.0: tree/index.d.ts:3-3 type Level = 2
+  - Used by: C
+
+#### Removed members of types that are not exported (1)
+
+- Options.gone: tree/index.d.ts:2-2 gone: 1
+  - Used by: run
+
+#### Added members of types that are not exported (1)
+
+- Options.come: tree/index.d.ts:2-2 come: 1
+  - Used by: run
+
+#### Changed members of types that are not exported (1)
+
+- Options.b
+  - 1.0.0: tree/index.d.ts:2-2 b: 1
+  - 2.0.0: tree/index.d.ts:2-2 b: 2
+  - Used by: run`,
+    );
+  });
+
+  it('lists it once, and leaves out what another entry point exports', (t) => {
+    const version = (type: string): Version => ({
+      manifest: { exports: { '.': './a.js', './b': './b.js', './c': './c.js' } },
+      files: {
+        'a.js': '',
+        'b.js': '',
+        'c.js': '',
+        'types.d.ts': `export interface Hidden { x: ${type} }\nexport interface Shown { y: ${type} }`,
+        'a.d.ts': "import { Hidden } from './types.js';\nexport declare const a: Hidden;",
+        'b.d.ts': "export declare function b(): import('./types.js').Hidden;",
+        'c.d.ts':
+          "import { Shown } from './types.js';\nexport { Shown };\nexport declare const c: Shown;",
+      },
+    });
+    const text = namesOf(diff(t, version('1'), version('2')));
+    assert.match(text, /^- Only differences that are listed under other entry points: `\.\/b`\n/);
+    assert.match(text, /- Hidden\.x\n.*\n.*\n  - Used by: a, pkg\/b#b\n/);
+    assert.match(text, /#### Changed members \(1\)\n\n- Shown\.y\n/);
+    assert.equal(text.match(/^- (?:Hidden|Shown)/gm)?.length, 2);
+  });
+
+  it('keeps types with the same name apart, and lists members of a public class once', (t) => {
+    const version = (type: string): Version => ({
+      files: {
+        'index.d.ts': `export * from './a.js';\nexport * from './b.js';`,
+        'a.d.ts':
+          'interface Options { a: 1 }\nexport declare function a(o: Options): void;\nexport {};',
+        'b.d.ts': `interface Options { b: ${type} }
+declare class Base { m(): ${type} }
+export declare class B extends Base { constructor(o: Options); base: Base }
+export {};`,
+      },
+    });
+    const text = namesOf(diff(t, version('1'), version('2')));
+    assert.deepEqual(text.match(/^(?:####|- [^N]).*$/gm), [
+      '#### Changed members (1)',
+      '- B.m',
+      '#### Changed members of types that are not exported (1)',
+      '- Options.b',
+    ]);
+  });
+
+  it('has no difference when the type only moved or got a new name from a bundler', (t) => {
+    const source = (name: string) =>
+      `interface ${name} { next?: ${name}; a: 1 }\nexport declare const x: 1;\nexport declare class C { private p: ${name} }\nexport {};`;
+    assert.equal(namesOf(diff(t, ...types(source('T'), source('U')))), '- No differences: `.`');
+  });
+});
+
 describe('size', () => {
   const lines = (count: number, type: string) =>
     Array.from({ length: count }, (_, i) => `export declare const n${i}: ${type};`).join('\n');

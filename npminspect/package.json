@@ -1,6 +1,6 @@
 {
   "name": "npminspect",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Download one npm package tarball and write a local index of its metadata, files, entry points, and public names for reading",
   "type": "module",

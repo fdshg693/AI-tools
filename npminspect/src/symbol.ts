@@ -450,7 +450,7 @@ class Search {
   }
 
   /** The slots in `lines` where an implementation from JavaScript belongs, one for each module. */
-  private readonly slots: number[] = [];
+  private readonly slots: { line: number; definedIn: string }[] = [];
 
   /** Add a public definition. Returns true if its implementation is still to be found. */
   private addPublic(program: PackageProgram, lookup: Lookup): boolean {
@@ -465,7 +465,8 @@ class Search {
       .filter((item) => item !== undefined);
     mapped.forEach((item) => this.addImplementation(item));
     if (mapped.length) return false;
-    this.slots.push(this.lines.push('') - 1);
+    const definedIn = program.definitionOf(added[0]!).path;
+    this.slots.push({ line: this.lines.push('') - 1, definedIn });
     return true;
   }
 
@@ -531,10 +532,10 @@ class Search {
       const code = nodes.filter(isImplementation).map((node) => program!.definitionOf(node));
       if (code.length) {
         const lines = code.map((item) => `${this.placeOf(item)}: implementation of ${label}`);
-        this.lines[this.slots[index]!] = [...new Set(lines)].join('\n');
+        this.lines[this.slots[index]!.line] = [...new Set(lines)].join('\n');
         return;
       }
-      let where = this.prefix + implementation;
+      let where: string | undefined;
       if (parts.length > 1 && nodes[0]) {
         // A field without a value: something else in the file sets it.
         where = this.prefix + program!.definitionOf(nodes[0]).path;
@@ -547,8 +548,48 @@ class Search {
           break;
         }
       }
+      // The entry point does not lead there: a class that is only exported as a type.
+      const { definedIn } = this.slots[index]!;
+      where ??= this.prefix + (this.counterpartOf(definedIn, implementation) ?? implementation);
       this.note(`the implementation of ${label} was not found: Grep ${where}`);
     });
+  }
+
+  /**
+   * The JavaScript next to a type definition, or in a parallel directory, if it has the names:
+   * `dist/a.js` or `dist/esm/a.js` for `dist/types/a.d.ts`. Only a hint: the names may be others.
+   */
+  private counterpartOf(definition: string, entry: string): string | undefined {
+    const wanted = definition.replace(TYPE_DEFINITION, '').split('/');
+    const rank = (file: string): number => {
+      const own = file.replace(CODE, '').split('/');
+      if (own.at(-1) !== wanted.at(-1)) return 0;
+      const isWithout = (long: string[], short: string[]) =>
+        long.length === short.length + 1 &&
+        long.some((_, index) => long.filter((_, i) => i !== index).join('/') === short.join('/'));
+      if (own.join('/') === wanted.join('/')) return 4;
+      if (isWithout(wanted, own)) return 3;
+      if (isWithout(own, wanted)) return 2;
+      const changed = own.filter((part, index) => part !== wanted[index]).length;
+      return own.length === wanted.length && changed === 1 ? 1 : 0;
+    };
+    const common = (file: string): number => {
+      let length = 0;
+      while (length < file.length && file[length] === entry[length]) length++;
+      return length;
+    };
+    return this.input.files
+      .map(({ name }) => ({
+        name,
+        rank: TYPESCRIPT.test(name) || !CODE.test(name) ? 0 : rank(name),
+      }))
+      .filter((file) => file.rank)
+      .sort((a, b) => b.rank - a.rank || common(b.name) - common(a.name))
+      .find(({ name }) => {
+        const text = ts.sys.readFile(path.join(this.input.treeDir, name)) ?? '';
+        const isLong = text.length / text.split('\n').length > MINIFIED_BYTES_PER_LINE;
+        return !isLong && this.query.parts.every((part) => text.includes(part));
+      })?.name;
   }
 
   /** Search the declarations of all files: for names that are not public. */

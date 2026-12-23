@@ -242,6 +242,35 @@ describe('implementations', () => {
     ]);
   });
 
+  it('points at the file next to the type definition when the entry point does not lead there', (t) => {
+    const manifest = {
+      ...ESM,
+      exports: { types: './dist/types/index.d.ts', default: './dist/index.js' },
+    };
+    const files = {
+      'dist/types/index.d.ts': "export type { A } from './a.js';",
+      'dist/types/a.d.ts': 'export declare class A { m(): void }',
+      'dist/index.js': 'export {};',
+      'dist/cjs/a.js': 'class A { m() {} }',
+      'dist/a.js': 'class A { m() {} }',
+      'dist/b/a.js': 'class A { m() {} }',
+    };
+    const notes = (symbol: string, other: Files = {}) =>
+      search(t, { ...files, ...other }, symbol, manifest).notes;
+    const grep = (symbol: string, file: string) => [
+      `the implementation of ${symbol} was not found: Grep ${file}`,
+    ];
+    assert.deepEqual(notes('A'), grep('A', 'dist/a.js'));
+    assert.deepEqual(notes('A.m'), grep('A.m', 'dist/a.js'));
+    // Without the name in it, or minified, it is of no use.
+    const useless = {
+      'dist/a.js': '',
+      'dist/cjs/a.js': '',
+      'dist/b/a.js': `class A {}${'x;'.repeat(400)}`,
+    };
+    assert.deepEqual(notes('A', useless), grep('A', 'dist/index.js'));
+  });
+
   // Name at 1:24 -> src/a.ts 2:16, the overload.
   const map = (mappings: string) =>
     JSON.stringify({

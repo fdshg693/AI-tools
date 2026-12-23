@@ -245,7 +245,11 @@ export class PackageProgram {
   }
 
   namesOf(module: ts.Symbol): ModuleNames {
-    const result: ModuleNames = { names: [], extendsOthers: false, partial: [] };
+    const result: ModuleNames = {
+      names: [],
+      extendsOthers: false,
+      partial: [],
+    };
     const isJs = module.declarations?.some((node) => ts.isSourceFile(node) && isJavaScript(node));
     const typeStars = this.expandStars(module, result.partial);
 
@@ -376,7 +380,11 @@ export class PackageProgram {
 
   private publicName(name: string, start: ts.Symbol): PublicName {
     const { symbol, typeOnly, lost } = this.follow(start);
-    const item: PublicName = { name, typeOnly, target: lost ?? this.locate(symbol) };
+    const item: PublicName = {
+      name,
+      typeOnly,
+      target: lost ?? this.locate(symbol),
+    };
     if (!lost) this.symbols.set(item, symbol);
     return item;
   }
@@ -580,6 +588,48 @@ export class PackageProgram {
   symbolOf(node: ts.Node): ts.Symbol | undefined {
     const { symbol } = node as unknown as { symbol?: ts.Symbol };
     return symbol && this.checker.getMergedSymbol(symbol);
+  }
+
+  /**
+   * The definitions in the package that the types in `node` name. Bodies, values, and JavaScript
+   * are left out, and so is a base class: its members are already those of the class.
+   */
+  typesUsedIn(node: ts.Node): Set<ts.Symbol> {
+    const found = new Set<ts.Symbol>();
+    const add = (name: ts.Node): void => {
+      const start = this.checker.getSymbolAtLocation(name);
+      if (!start) return;
+      const { symbol, lost } = this.follow(start);
+      const { TypeParameter, Module, EnumMember } = ts.SymbolFlags;
+      if (lost || symbol.flags & TypeParameter) return;
+      const whole = symbol.flags & EnumMember ? this.parentOf(symbol) : symbol;
+      if (!whole || (whole.flags & Module && !(whole.flags & ~Module))) return;
+      if (this.nodesOf(whole).length) found.add(whole);
+    };
+    const visit = (child: ts.Node): void => {
+      if (ts.isTypeReferenceNode(child)) add(child.typeName);
+      else if (ts.isTypeQueryNode(child)) add(child.exprName);
+      else if (ts.isImportTypeNode(child) && child.qualifier) add(child.qualifier);
+      if (ts.isBlock(child) || ts.isExpressionStatement(child)) return;
+      ts.forEachChild(child, (next) => {
+        const { initializer, body } = child as {
+          initializer?: ts.Node;
+          body?: ts.Node;
+        };
+        if (next !== initializer && next !== body) visit(next);
+      });
+    };
+    if (isJavaScript(node) || ts.isSourceFile(node) || ts.isModuleDeclaration(node)) return found;
+    if (ts.isClassLike(node) || ts.isInterfaceDeclaration(node)) {
+      const bases = (node.heritageClauses ?? []).flatMap((clause) => [...clause.types]);
+      for (const part of [
+        ...(node.typeParameters ?? []),
+        ...bases.flatMap((base) => [...(base.typeArguments ?? [])]),
+      ]) {
+        visit(part);
+      }
+    } else visit(node);
+    return found;
   }
 
   sourceFile(file: string): ts.SourceFile | undefined {

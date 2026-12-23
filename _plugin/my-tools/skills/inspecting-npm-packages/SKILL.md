@@ -17,7 +17,7 @@ meta:
   requires_skills: none
   status: experimental
   description: npm パッケージの配布物を取得し、公開名・シグネチャ・実装・版の違いを一次ソースとして読む
-  version: 1.0.0
+  version: 1.0.1
 ---
 
 ## エントリポイント: `npminspect` コマンド
@@ -88,11 +88,9 @@ stdout は `index.md` のパスだけ（`--diff` は比較結果のパス）。�
 4. 継承したメンバーは、引いた型ではなく定義した型の名前で出る（継承元は stderr）。メンバーの一覧が欲しいときは、`--symbol` で出た範囲を Read し、`extends` の先の型も `--symbol` で引いて読む。
 5. 索引では、公開名と定義の場所を Public surface で先に見る。`Partial` とあれば、名前の欠けや余分がありうる。`external:` は依存からの再 export で、中身は依存のパッケージを引く。無い名前を「存在しない」と断定せず、ソースで確かめる。
 6. 型定義が無く、Public surface に `@types/<name>` のコマンドが出ていたら、シグネチャはそちらで引く。`@types` は本体と版がずれることがあるので、挙動は本体のソースで確かめる。
-7. 型定義は実行時の挙動を保証しない。既定値・例外・分岐を知りたいときは `implementation of` の行を読む。その行が無ければ、型定義と対になる `.js`（`dist/types/context.d.ts` なら `dist/context.js` など）を探し、無ければ stderr が示す場所を Grep する。
+7. 型定義は実行時の挙動を保証しない。既定値・例外・分岐を知りたいときは `implementation of` の行を読む。その行が無ければ、stderr が示す場所を Grep する。
 8. Recommended paths は入口のヒントであり完全リストではない。目的のファイルは Public surface の場所か File tree から選ぶ。
 9. Large files にあるファイルは丸ごと読まない。`--symbol` か Grep で行を絞ってから、その範囲を Read する。`minified` と付くものは行で絞れないので読まない。File tree で畳まれた所や打ち切られた分は、`tree/` を Glob・Grep で探す。一覧に無いことを「存在しない」と判断しない。`temp/` は gitignore されているので、検索が 0 件なら、`tree/` を検索の起点に直接指定しているか、ignore を無視する指定（`rg --no-ignore`）があるかを確かめる。
-10. `--diff` は、Notes があれば先に読む。比べられなかったものや、縮めた一覧がそこに書かれる。比べるのは公開された宣言の文だけなので、`No differences` は「変更なし」ではない。次の 2 つは Files の Changed から探し、両方の版の `tree/` の同じファイルを diff する。
-    - 公開されていない型の変更（関数のオプションの増減など）: 対応する `.d.ts`
-    - シグネチャが同じで挙動だけの変更: 対応する `.js`
+10. `--diff` は、Notes があれば先に読む。比べられなかったものや、縮めた一覧がそこに書かれる。関数のオプションの増減などは `types that are not exported` に出る。比べるのは名前と型の宣言だけなので、`No differences` は「挙動も同じ」ではない。挙動の変化は、Files の Changed にある `.js` を両方の版の `tree/` で diff して調べる。
 11. `--diff` は破壊的変更かどうかを判定しない。`Removed` に出ても、別の入口や型だけの変更のことがあるので、使えないと言う前に新しい版のソースで確かめる。
 12. 索引本文も個別ファイルもチャットに貼らない。必要なパスだけ Read し、解釈はエージェントがファイルを読んで行う。
