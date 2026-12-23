@@ -41,39 +41,33 @@ from typing import Any
 
 from ..config import CLAUDE_SETTINGS_FILES, HooksConfig
 from ..models import InstallError
+from .agents import AGENT_SPECS
 
-DEFAULT_INSTALL_DIRS = {
-    "claude": ".claude/hooks",
-    "codex": ".codex/hooks",
-    "cursor": ".cursor/hooks",
-    "antigravity": ".agents/hooks",
-    "copilot": ".github/hooks/agent-tooling",
-    "kilo": ".kilo/plugin",
-}
+DEFAULT_INSTALL_DIRS = {agent: spec.install_dir for agent, spec in AGENT_SPECS.items()}
 _REGISTRATION_FILES = {
-    "codex": ".codex/hooks.json",
-    "cursor": ".cursor/hooks.json",
-    "antigravity": ".agents/hooks.json",
-    "copilot": ".github/hooks/agent-tooling.json",
+    agent: spec.registration_file
+    for agent, spec in AGENT_SPECS.items()
+    if spec.registration_file is not None
 }
 GLOBAL_INSTALL_DIRS = {
-    "claude": ".claude/hooks",
-    "codex": ".codex/hooks",
-    "cursor": ".cursor/hooks",
-    "antigravity": ".gemini/config/hooks",
-    "copilot": ".copilot/hooks/agent-tooling",
-    "kilo": ".config/kilo/plugin",
+    agent: spec.global_install_dir
+    for agent, spec in AGENT_SPECS.items()
+    if spec.global_install_dir is not None
 }
 """Home-relative hook directories for ``--global``; agents missing here are refused."""
 _GLOBAL_REGISTRATION_FILES = {
-    "claude": ".claude/settings.json",
-    "codex": ".codex/hooks.json",
-    "cursor": ".cursor/hooks.json",
-    "antigravity": ".gemini/config/hooks.json",
-    "copilot": ".copilot/hooks/agent-tooling.json",
+    agent: spec.global_registration_file
+    for agent, spec in AGENT_SPECS.items()
+    if spec.global_registration_file is not None
 }
-_VERSIONED = frozenset({"cursor", "copilot"})
+_VERSIONED = frozenset(agent for agent, spec in AGENT_SPECS.items() if spec.versioned)
 """Agents whose registration file is ``{version: 1, hooks: {...}}`` with flat entries."""
+_ALWAYS_GROUPED = frozenset(
+    agent for agent, spec in AGENT_SPECS.items() if spec.grouping == "always"
+)
+_GROUPED_WITH_MATCHER = frozenset(
+    agent for agent, spec in AGENT_SPECS.items() if spec.grouping == "matcher"
+)
 _CURSOR_HOME = ".cursor/"
 _GIT_ROOT = "$(git rev-parse --show-toplevel)"
 _GIT_ROOT_PS = "(git rev-parse --show-toplevel)"
@@ -333,8 +327,8 @@ class RegistrationDocument:
         return events
 
     def _grouped(self, matcher: str | None) -> bool:
-        return self.agent in {"claude", "codex"} or (
-            self.agent == "antigravity" and matcher is not None
+        return self.agent in _ALWAYS_GROUPED or (
+            self.agent in _GROUPED_WITH_MATCHER and matcher is not None
         )
 
     # -- editing -------------------------------------------------------------------

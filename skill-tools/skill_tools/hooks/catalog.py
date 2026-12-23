@@ -26,24 +26,16 @@ import yaml
 from ..models import CatalogError, HookAgent, HookFile, HookRecord, SourceError
 from ..registry import registry_file
 from ..source import CatalogSource
+from .agents import AGENT_SPECS
 
 REPO_HOOKS_FILENAME = "repo-hooks.yaml"
 CATALOG_SCHEMA_VERSION = 1
-AGENTS = ("claude", "codex", "cursor", "antigravity", "copilot", "kilo")
+AGENTS = tuple(AGENT_SPECS)
 RUNNERS = ("python", "uv-script", "uv-project")
 _HOOK_KEYS = {"id", "description", "distributable", "requiresTools", "agents"}
 _AGENT_KEYS = {"runner", "main", "files", "seedFiles", "dependencies", "registrations"}
 _FILE_KEYS = {"path", "installPath"}
-# Mirrors agent-tooling's builder: tool-specific registration values only. The
-# command string is never part of the catalog; the installer builds it.
-_REGISTRATION_KEYS = {
-    "claude": {"event", "matcher", "timeout", "statusMessage", "async"},
-    "codex": {"event", "matcher", "timeout", "statusMessage", "additionalContextLimit", "async"},
-    "cursor": {"event", "matcher", "timeout"},
-    "antigravity": {"event", "matcher", "timeout"},
-    "copilot": {"event", "matcher", "timeout"},
-    "kilo": set(),
-}
+_REGISTRATION_KEYS = {agent: set(spec.registration_keys) for agent, spec in AGENT_SPECS.items()}
 _HOOK_ID = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*")
 
 
