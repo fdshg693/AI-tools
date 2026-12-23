@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import ast
+import builtins
 import gc
 import os
+import sys
 import unicodedata
 import warnings
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from pyinspect_core.config import (
@@ -34,6 +36,15 @@ _ALL_MUTATORS = frozenset({"append", "extend", "insert", "remove", "pop", "clear
 # ``type X = ...`` exists from Python 3.12.
 _TYPE_ALIAS: type[ast.AST] | None = getattr(ast, "TypeAlias", None)
 
+# How to pick among several bindings of a name. ``_PUBLIC``: the first one that leads to a
+# definition, the implementation before the stub. The other two resolve a base class, so a later
+# unconditional binding replaces the earlier ones; they differ in the kind of file they prefer.
+_PUBLIC = "public"
+_BASE_PY = "base-py"
+_BASE_PYI = "base-pyi"
+# Bases from here are not followed, and not reported either: they are in almost every package.
+_KNOWN_MODULES = sys.stdlib_module_names | {"typing_extensions"}
+
 
 @dataclass(frozen=True)
 class Definition:
@@ -44,6 +55,7 @@ class Definition:
     line: int
     end_line: int
     node: ast.stmt
+    conditional: bool = False  # inside ``if`` or ``try``
 
     def signature(self, *, annotations: bool = True, scope: str = "") -> str:
         """One line of source text, never cut. Falls back to the name if it cannot be unparsed.
@@ -79,6 +91,7 @@ class Import:
     attr: str | None
     explicit: bool  # the ``Y as Y`` re-export form
     text: str
+    conditional: bool = False
 
 
 @dataclass
@@ -107,6 +120,7 @@ class Target:
     definition: Definition | None = None
     count: int = 1  # definitions of the same name in that file
     detail: str = ""
+    origin: str = ""  # dotted name of an external import; empty when it is not known
 
     @property
     def is_found(self) -> bool:
@@ -139,6 +153,29 @@ class Match:
     module: str
     qualname: tuple[str, ...]  # inside the module, e.g. ``("Session", "get")``
     definition: Definition
+
+    @property
+    def full_name(self) -> str:
+        return ".".join((self.module, *self.qualname))
+
+
+@dataclass(frozen=True)
+class OutsideBase:
+    """A base class whose source cannot be followed."""
+
+    text: str
+    path: str  # the file that names it; empty when ``text`` is a full name
+    is_known: bool  # from the standard library, so not worth a note
+
+
+@dataclass(frozen=True)
+class Inherited:
+    """A member that ``child`` gets from ``owner``."""
+
+    child: Match
+    owner: Match
+    matches: list[Match]
+    skipped: list[OutsideBase]  # earlier in the resolution order; may define the member too
 
 
 def _without_annotations(args: ast.arguments) -> ast.arguments:
@@ -189,9 +226,11 @@ class _Scanner:
 
     def __init__(self, source: Source) -> None:
         self.source = source
+        self._conditional = False
 
     def scan(self, body: list[ast.stmt], *, conditional: bool = False) -> None:
         for node in body:
+            self._conditional = conditional
             self._statement(node, conditional)
 
     def _statement(self, node: ast.stmt, conditional: bool) -> None:
@@ -233,6 +272,8 @@ class _Scanner:
             self.source.all_is_static = False
 
     def _bind(self, binding: Definition | Import) -> None:
+        if self._conditional:
+            binding = replace(binding, conditional=True)
         self.source.bindings.setdefault(binding.name, []).append(binding)
 
     def _define(self, name: str, kind: str, node: ast.stmt) -> None:
@@ -335,6 +376,12 @@ class _Scanner:
         return ".".join([*parts[: len(parts) - drop], *([module] if module else [])])
 
 
+def _class_body(source: Source, node: ast.ClassDef) -> Source:
+    body = Source(source.path, source.module, source.is_package)
+    _Scanner(body).scan(node.body)
+    return body
+
+
 def _iter_matches(source: Source) -> Iterator[Match]:
     """Module-level definitions and class members. Function bodies are not searched."""
 
@@ -346,11 +393,52 @@ def _iter_matches(source: Source) -> Iterator[Match]:
                 qualname = (*outer, binding.name)
                 yield Match(source.path, source.module, qualname, binding)
                 if isinstance(binding.node, ast.ClassDef):
-                    body = Source(source.path, source.module, source.is_package)
-                    _Scanner(body).scan(binding.node.body)
-                    yield from walk(body, qualname)
+                    yield from walk(_class_body(source, binding.node), qualname)
 
     yield from walk(source, ())
+
+
+def _dotted(node: ast.expr) -> list[str] | None:
+    """``a.b.C`` or ``a.b.C[T]`` as names; None for any other expression."""
+    while isinstance(node, ast.Subscript):
+        node = node.value
+    names: list[str] = []
+    while isinstance(node, ast.Attribute):
+        names.append(node.attr)
+        node = node.value
+    return [node.id, *reversed(names)] if isinstance(node, ast.Name) else None
+
+
+def _in_force(bindings: list[Definition | Import]) -> list[Definition | Import]:
+    """Drop the bindings that a later unconditional one replaces."""
+    start = max((i for i, b in enumerate(bindings) if not b.conditional), default=0)
+    return bindings[start:]
+
+
+def _bound_before(scope: Source, name: str, definition: Definition) -> list[Definition | Import]:
+    """The bindings of ``name`` that the bases of the class ``definition`` can refer to."""
+    bindings = scope.bindings.get(name, [])
+    if definition in bindings:  # ``class Session(Session)`` extends an earlier one
+        bindings = bindings[: bindings.index(definition)]
+    earlier = [b for b in bindings if isinstance(b, Import) or b.line < definition.line]
+    # A stub may refer to a class further down.
+    return earlier or (bindings if scope.is_stub else [])
+
+
+_Order = list[Match | OutsideBase]
+
+
+def _merge_orders(orders: list[_Order]) -> _Order | None:
+    """The C3 merge; None if there is no consistent order."""
+    orders = [list(order) for order in orders if order]
+    merged: _Order = []
+    while orders:
+        head = next((o[0] for o in orders if not any(o[0] in other[1:] for other in orders)), None)
+        if head is None:
+            return None
+        merged.append(head)
+        orders = [rest for o in orders if (rest := o[1:] if o[0] == head else o)]
+    return merged
 
 
 def _module_name(root: Root) -> str:
@@ -371,11 +459,13 @@ class SourceTree:
         self._compiled: dict[str, str] = {}
         self._directories: dict[str, str] = {}
         self._parsed: dict[str, Source | None] = {}
-        self._found: dict[tuple[str, str], Target] = {}
+        self._found: dict[tuple[str, str, str], Target] = {}
+        self._orders: dict[tuple[Match, str], _Order] = {}
         self._list_modules()
         self._module_names = {
             path: module for module, paths in self._files.items() for path in paths
         }
+        self._directory_names = {path: module for module, path in self._directories.items()}
 
     def _list_modules(self) -> None:
         # List names once: a lookup on a case-insensitive disk would confuse
@@ -422,8 +512,11 @@ class SourceTree:
                 self._parsed[path] = source
         return self._parsed[path]
 
-    def _sources(self, module: str) -> Iterator[Source]:
-        for path in self._files.get(module, []):
+    def _sources(self, module: str, mode: str = _PUBLIC) -> Iterator[Source]:
+        paths = self._files.get(module, [])
+        if mode == _BASE_PYI:
+            paths = sorted(paths, key=lambda path: not path.endswith(".pyi"))
+        for path in paths:
             source = self.parse(path, module)
             if source is not None:
                 yield source
@@ -449,21 +542,25 @@ class SourceTree:
         return Target("module", path)
 
     def resolve(
-        self, module: str, name: str, seen: frozenset[tuple[str, str]] = frozenset()
+        self,
+        module: str,
+        name: str,
+        seen: frozenset[tuple[str, str]] = frozenset(),
+        mode: str = _PUBLIC,
     ) -> Target:
         """Follow re-exports inside the distribution to the definition of ``module.name``."""
         key = (module, name)
-        if key in self._found:
-            return self._found[key]
+        if (*key, mode) in self._found:
+            return self._found[*key, mode]
         if key in seen or len(seen) >= SURFACE_RESOLVE_DEPTH:
             return Target("unresolved")
         seen |= {key}
 
         fallback: Target | None = None
-        for source in self._sources(module):
-            target = self._resolve_in(source, name, seen)
+        for source in self._sources(module, mode):
+            target = self._resolve_in(source, name, seen, mode)
             if target.is_found:
-                self._found[key] = target
+                self._found[*key, mode] = target
                 return target
             if fallback is None or fallback.kind == "unresolved":
                 fallback = target
@@ -474,38 +571,49 @@ class SourceTree:
             return Target("compiled", self._compiled[module])
         return fallback or Target("unresolved")
 
-    def _resolve_in(self, source: Source, name: str, seen: frozenset[tuple[str, str]]) -> Target:
+    def _resolve_in(
+        self,
+        source: Source,
+        name: str,
+        seen: frozenset[tuple[str, str]],
+        mode: str = _PUBLIC,
+    ) -> Target:
         """Prefer the first binding that leads to a definition over one that does not."""
         bindings = source.bindings.get(name, [])
+        if mode != _PUBLIC:
+            bindings = _in_force(bindings)
         fallback = Target("unresolved")
         for binding in bindings:
             if isinstance(binding, Definition):
                 count = sum(isinstance(b, Definition) for b in bindings)
                 return Target("definition", source.path, binding, count)
-            target = self._resolve_import(binding, seen)
+            target = self._resolve_import(binding, seen, mode)
             if target.is_found:
                 return target
             if fallback.kind == "unresolved":
                 fallback = target
         for star in source.stars:
-            if star.module is None or not self._star_provides(star.module, name):
+            if star.module is None or not self._star_provides(star.module, name, mode):
                 continue
-            target = self.resolve(star.module, name, seen)
+            target = self.resolve(star.module, name, seen, mode)
             if target.is_found:
                 return target
             if fallback.kind == "unresolved":
                 fallback = target
         return fallback
 
-    def _resolve_import(self, binding: Import, seen: frozenset[tuple[str, str]]) -> Target:
+    def _resolve_import(
+        self, binding: Import, seen: frozenset[tuple[str, str]], mode: str
+    ) -> Target:
         if not self._is_local(binding) or binding.module is None:
-            return Target("external", detail=binding.text)
+            origin = ".".join(filter(None, (binding.module, binding.attr)))
+            return Target("external", detail=binding.text, origin=origin if binding.module else "")
         if binding.attr is None:
             return self._module_target(binding.module)
-        return self.resolve(binding.module, binding.attr, seen)
+        return self.resolve(binding.module, binding.attr, seen, mode)
 
-    def _star_provides(self, module: str, name: str) -> bool:
-        source = next(self._sources(module), None)
+    def _star_provides(self, module: str, name: str, mode: str) -> bool:
+        source = next(self._sources(module, mode), None)
         if source is None:
             return False
         if source.all_names is not None and source.all_is_static:
@@ -596,6 +704,130 @@ class SourceTree:
         # A name that exists only as a re-export under another name.
         for root in self.roots:
             found.extend(self._lookup(_module_name(root), parts))
+        return found
+
+    def _enclosing_class(self, source: Source, match: Match) -> Match | None:
+        line = match.definition.line
+        for outer in _iter_matches(source):
+            if (
+                outer.qualname == match.qualname[:-1]
+                and isinstance(outer.definition.node, ast.ClassDef)
+                and outer.definition.line <= line <= outer.definition.end_line
+            ):
+                return outer
+        return None
+
+    def _resolve_base_name(self, source: Source, child: Match, name: str, mode: str) -> Target:
+        """What ``name`` means where the bases of ``child`` are written."""
+        seen = frozenset({(source.module, name)})
+        bindings = _bound_before(source, name, child.definition)
+        target = self._resolve_in(replace(source, bindings={name: bindings}), name, seen, mode)
+        if target.kind != "unresolved":
+            return target
+        submodule = f"{source.module}.{name}"
+        if source.is_package and self._has_module(submodule):
+            return self._module_target(submodule)
+        if not bindings and hasattr(builtins, name):
+            return Target("external", origin=f"builtins.{name}")
+        return target
+
+    def _resolve_base(self, child: Match, node: ast.expr, mode: str) -> Match | OutsideBase:
+        text = " ".join(ast.unparse(node).split())
+        unknown = OutsideBase(text, child.path, is_known=False)
+        names = _dotted(node)
+        source = self.parse(child.path, child.module)
+        if names is None or source is None:
+            return unknown
+        name, *rest = names
+
+        local: list[Definition | Import] = []
+        outer = self._enclosing_class(source, child) if len(child.qualname) > 1 else None
+        if outer is not None and isinstance(outer.definition.node, ast.ClassDef):
+            # The names of the class around it come before those of the module.
+            body = _class_body(source, outer.definition.node)
+            local = _in_force(_bound_before(body, name, child.definition))
+        if outer is not None and local and isinstance(local[0], Definition):
+            if rest or local[0].kind != "class":
+                return unknown
+            return Match(child.path, child.module, (*outer.qualname, name), local[0])
+        if local and isinstance(local[0], Import):
+            target = self._resolve_import(local[0], frozenset(), mode)
+        else:
+            target = self._resolve_base_name(source, child, name, mode)
+
+        while target.kind == "module" and rest:
+            module = self._module_names.get(target.path) or self._directory_names.get(target.path)
+            if module is None:
+                return unknown
+            target = self.resolve(module, rest.pop(0), mode=mode)
+        if target.kind == "external" and target.origin:
+            full_name = ".".join((target.origin, *rest))
+            return OutsideBase(full_name, "", full_name.partition(".")[0] in _KNOWN_MODULES)
+        definition = target.definition
+        if definition is None or definition.kind != "class" or rest:
+            return unknown
+        return Match(target.path, self._module_names[target.path], (definition.name,), definition)
+
+    def resolution_order(
+        self, cls: Match, mode: str | None = None, active: frozenset[Match] = frozenset()
+    ) -> _Order:
+        """``cls`` and its base classes in the order in which Python looks up a member."""
+        node = cls.definition.node
+        if not isinstance(node, ast.ClassDef):
+            return [cls]
+        # Keep to the kind of file that the search started from.
+        mode = mode or (_BASE_PYI if cls.path.endswith(".pyi") else _BASE_PY)
+        key = (cls, mode)
+        if key in self._orders:
+            return self._orders[key]
+        active |= {cls}
+        orders: list[_Order] = []
+        for expression in node.bases:
+            base = self._resolve_base(cls, expression, mode)
+            if isinstance(base, OutsideBase):
+                if base.text != "builtins.object":  # always last
+                    orders.append([base])
+            elif base not in active:  # a cycle cannot be real; do not follow it
+                orders.append(self.resolution_order(base, mode, active))
+        # Python drops ``Generic[T]`` when a later base is generic already.
+        orders = [
+            order
+            for i, order in enumerate(orders)
+            if not (
+                isinstance(order[0], OutsideBase)
+                and order[0].text in ("typing.Generic", "typing_extensions.Generic")
+                and any(order[0] in later for later in orders[i + 1 :])
+            )
+        ]
+        merged = _merge_orders([*orders, [order[0] for order in orders]])
+        if merged is None:
+            merged = list(dict.fromkeys(entry for order in orders for entry in order))
+        self._orders[key] = [cls, *merged]
+        return self._orders[key]
+
+    def _members(self, cls: Match, name: str) -> list[Match]:
+        source = self.parse(cls.path, cls.module)
+        node = cls.definition.node
+        if source is None or not isinstance(node, ast.ClassDef):
+            return []
+        return [
+            Match(cls.path, cls.module, (*cls.qualname, name), binding)
+            for binding in _class_body(source, node).bindings.get(name, [])
+            if isinstance(binding, Definition)
+        ]
+
+    def find_inherited(self, parts: tuple[str, ...]) -> list[Inherited]:
+        """For ``Child.member``: the first base class of each ``Child`` that defines it."""
+        found: list[Inherited] = []
+        for child in self.find(parts[:-1]) if len(parts) > 1 else []:
+            skipped: list[OutsideBase] = []
+            for entry in self.resolution_order(child)[1:]:
+                if isinstance(entry, OutsideBase):
+                    if not entry.is_known:
+                        skipped.append(entry)
+                elif matches := self._members(entry, parts[-1]):
+                    found.append(Inherited(child, entry, matches, skipped))
+                    break
         return found
 
     def describe(self, target: Target) -> str:
@@ -745,6 +977,24 @@ def _owner_notes(tree: SourceTree, parts: tuple[str, ...], prefix: str) -> list[
     return notes[:SYMBOL_MATCH_LIMIT]
 
 
+def _inherited_notes(items: list[Inherited], name: str) -> list[str]:
+    notes: list[str] = []
+    for item in items:
+        child, owner = item.child.full_name, item.owner.full_name
+        notes.append(f"{child} inherits {name} from {owner}")
+        if item.skipped:
+            bases = ", ".join(base.text for base in item.skipped)
+            notes.append(
+                f"{child} may get {name} from a base class that comes earlier "
+                f"and could not be followed: {bases}"
+            )
+    notes = list(dict.fromkeys(notes))  # the implementation and the stub say the same
+    if len(notes) > SYMBOL_MATCH_LIMIT:
+        more = len(notes) - SYMBOL_MATCH_LIMIT
+        notes = [*notes[:SYMBOL_MATCH_LIMIT], f"{more} more notes on inheritance not shown"]
+    return notes
+
+
 @contextmanager
 def gc_paused() -> Iterator[None]:
     """Parsing many files creates millions of live objects; rescanning them takes 40% of the time."""
@@ -760,13 +1010,17 @@ def gc_paused() -> Iterator[None]:
 @gc_paused()
 def search_symbol(tree_root: Path, parts: tuple[str, ...], *, prefix: str = "") -> SymbolSearch:
     tree = SourceTree(tree_root)
-    matches = sorted(tree.find(parts), key=lambda match: _match_order(match, tree))
+    found = tree.find(parts)
+    inherited = tree.find_inherited(parts) if not found else []
+    if inherited:
+        found = list(dict.fromkeys(match for item in inherited for match in item.matches))
+    matches = sorted(found, key=lambda match: _match_order(match, tree))
     lines = []
     for match in matches[:SYMBOL_MATCH_LIMIT]:
         scope = "".join(f"{name}." for name in match.qualname[:-1])
         signature = _fit_signature(match.definition, SYMBOL_SIGNATURE_LIMIT, scope=scope)
         lines.append(f"{_location(match, prefix)}: {signature}")
-    notes: list[str] = []
+    notes = _inherited_notes(inherited, parts[-1])
     if not matches:
         notes.append(f"symbol not found: {'.'.join(parts)}")
         notes.extend(_owner_notes(tree, parts, prefix))

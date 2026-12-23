@@ -73,8 +73,9 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Print where a function, class, method, or variable is defined, as "
             "PATH:START-END: SIGNATURE lines, instead of the index path. Takes a name or "
-            "a dotted path (Session.get, requests.Session). Case-sensitive. Runs no "
-            "package code. Cannot be combined with --import."
+            "a dotted path (Session.get, requests.Session). An inherited member is looked "
+            "up in the base classes of the same distribution, and stderr names the class "
+            "it comes from. Case-sensitive. Runs no package code. Cannot be combined with --import."
         ),
     )
     parser.add_argument(

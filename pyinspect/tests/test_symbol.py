@@ -94,12 +94,206 @@ def test_public_path_through_module_alias(tmp_path: Path) -> None:
 
 
 def test_missing_member_points_to_class(tmp_path: Path) -> None:
-    result = _search(tmp_path, DEMO, "demo.Session.close")
+    result = _search(tmp_path, DEMO, "demo.Session.missing")
     assert result.lines == []
     assert result.notes == [
-        "symbol not found: demo.Session.close",
+        "symbol not found: demo.Session.missing",
         "class Session: demo/sessions.py:4-12 (bases: Base)",
     ]
+
+
+def _owners(result: SymbolSearch) -> list[str]:
+    """``PATH:LINE`` of each match."""
+    return [line.partition("-")[0] for line in result.lines]
+
+
+@pytest.mark.parametrize("symbol", ["Session.close", "demo.Session.close"])
+def test_inherited_member(tmp_path: Path, symbol: str) -> None:
+    result = _search(tmp_path, DEMO, symbol)
+    assert result.lines == ["demo/sessions.py:2-2: def Base.close(self)"]
+    assert result.notes == ["demo.sessions.Session inherits close from demo.sessions.Base"]
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        "from .base import Base\nclass Child(Base): ...\n",
+        "from .base import Base as B\nclass Child(B[int]): ...\n",
+        "from . import base\nclass Child(base.Base): ...\n",
+        "import demo.base\nclass Child(demo.base.Base[int]): ...\n",
+        "from .base import *\nclass Child(Base): ...\n",
+        "from .base import Base\nclass Mid(Base): ...\nclass Child(Mid): ...\n",
+        # The name leads back to the class itself.
+        "from .base import Base as Child\nclass Child(Child): ...\n",
+        "try:\n    from .base import Base\nexcept ImportError:\n    Base = object\n"
+        "class Child(Base): ...\n",
+    ],
+)
+def test_inherited_from_another_module(tmp_path: Path, head: str) -> None:
+    files = {
+        "demo/__init__.py": "",
+        "demo/base.py": "class Base:\n    def f(self): ...\n",
+        "demo/child.py": head,
+        # The same class name elsewhere must not be used.
+        "demo/a.py": "class Base:\n    def f(self, wrong): ...\n",
+    }
+    result = _search(tmp_path, files, "Child.f")
+    assert result.lines == ["demo/base.py:2-2: def Base.f(self)"]
+    assert result.notes == ["demo.child.Child inherits f from demo.base.Base"]
+
+
+def test_inherited_through_namespace_package(tmp_path: Path) -> None:
+    files = {
+        "ns/demo/__init__.py": "",
+        "ns/demo/base.py": "class Base:\n    f = 1\n",
+        "ns/demo/child.py": "import ns.demo.base\nclass Child(ns.demo.base.Base): ...\n",
+    }
+    assert _owners(_search(tmp_path, files, "Child.f")) == ["ns/demo/base.py:2"]
+
+
+@pytest.mark.parametrize(
+    ("source", "line"),
+    [
+        # The diamond: depth first would find A.f.
+        ("class A:\n f = 1\nclass B(A): ...\nclass C(A):\n f = 2\nclass D(B, C): ...\n", 5),
+        ("class A:\n f = 1\nclass B:\n f = 2\nclass D(B, A): ...\n", 4),
+        # No consistent order exists: depth first from the left.
+        ("class A:\n f = 1\nclass B(A):\n f = 2\nclass D(A, B): ...\n", 2),
+        # ``Exception`` holds back B until Q has been searched.
+        (
+            "class B:\n f = 1\nclass P(Exception, B): ...\nclass Q(Exception):\n f = 2\n"
+            "class D(P, Q): ...\n",
+            5,
+        ),
+        # Python drops the first Generic.
+        (
+            "from typing import Generic\nclass A(Generic[T]):\n f = 1\n"
+            "class B(A[T]):\n f = 2\nclass C(A[T]): ...\nclass D(Generic[T], C[T], B[T]): ...\n",
+            5,
+        ),
+        # A later definition replaces an earlier one.
+        (
+            "class A:\n f = 1\nclass A(A):\n f = 2\nclass D(A): ...\nclass A:\n f = 3\n",
+            4,
+        ),
+    ],
+)
+def test_resolution_order(tmp_path: Path, source: str, line: int) -> None:
+    result = _search(tmp_path, {"demo.py": source}, "D.f")
+    assert _owners(result) == [f"demo.py:{line}"]
+    assert len(result.notes) == 1
+
+
+def test_direct_definition_wins_over_inherited(tmp_path: Path) -> None:
+    files = {
+        "demo/__init__.py": "",
+        "demo/a.py": "class Base:\n f = 1\nclass Child(Base): ...\n",
+        "demo/b.py": "class Child:\n f = 2\n",
+    }
+    result = _search(tmp_path, files, "Child.f")
+    assert (_owners(result), result.notes) == (["demo/b.py:2"], [])
+    assert _owners(_search(tmp_path, files, "demo.a.Child.f")) == ["demo/a.py:2"]
+
+
+def test_same_named_classes_inherit_separately(tmp_path: Path) -> None:
+    source = "class {0}:\n f = 1\nclass Child({0}): ...\n"
+    files = {
+        "demo/__init__.py": "",
+        "demo/a.py": source.format("A"),
+        "demo/b.py": source.format("B"),
+    }
+    result = _search(tmp_path, files, "Child.f")
+    assert _owners(result) == ["demo/a.py:2", "demo/b.py:2"]
+    assert result.notes == [
+        "demo.a.Child inherits f from demo.a.A",
+        "demo.b.Child inherits f from demo.b.B",
+    ]
+
+
+def test_inheritance_cycle_ends(tmp_path: Path) -> None:
+    files = {
+        "demo/__init__.py": "",
+        "demo/a.py": "from .b import B\nclass A(B): ...\nclass Self(Self): ...\n",
+        "demo/b.py": "from .a import A\nclass B(A):\n f = 1\n",
+    }
+    assert _owners(_search(tmp_path, files, "A.f")) == ["demo/b.py:3"]
+    assert _search(tmp_path, files, "A.missing").lines == []
+    assert _search(tmp_path, files, "Self.f").lines == []
+
+
+@pytest.mark.parametrize(
+    ("head", "base", "text"),
+    [
+        ("from other import Ext", "Ext", "other.Ext"),
+        ("import other.api", "other.api.Ext[int]", "other.api.Ext"),
+        ("", "make(int)", "make(int)"),
+        ("Alias = Base", "Alias", "Alias"),
+        ("class Outer:\n    class Inner: ...", "Outer.Inner", "Outer.Inner"),
+        ("", "Undefined", "Undefined"),
+    ],
+)
+def test_notes_base_that_cannot_be_followed(
+    tmp_path: Path, head: str, base: str, text: str
+) -> None:
+    source = f"class Base:\n f = 1\n{head}\nclass Child({base}, Base): ...\n"
+    result = _search(tmp_path, {"demo.py": source}, "Child.f")
+    assert _owners(result) == ["demo.py:2"]
+    assert result.notes == [
+        "demo.Child inherits f from demo.Base",
+        "demo.Child may get f from a base class that comes earlier "
+        f"and could not be followed: {text}",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("head", "bases"),
+    [
+        ("from other import Ext", "Base, Ext"),  # comes later
+        ("", "str, Base"),
+        ("from typing import Protocol", "Protocol[T], Base"),
+        ("import collections.abc", "collections.abc.Mapping, Base"),
+        ("from typing_extensions import TypedDict", "TypedDict, Base"),
+    ],
+)
+def test_no_note_for_later_or_standard_base(tmp_path: Path, head: str, bases: str) -> None:
+    source = f"class Base:\n f = 1\n{head}\nclass Child({bases}): ...\n"
+    result = _search(tmp_path, {"demo.py": source}, "Child.f")
+    assert _owners(result) == ["demo.py:2"]
+    assert result.notes == ["demo.Child inherits f from demo.Base"]
+
+
+def test_inherited_by_nested_class(tmp_path: Path) -> None:
+    source = (
+        "class Base:\n f = 1\n"
+        "class Outer:\n class Base:\n  f = 2\n class Inner(Base): ...\n"
+        "class Other:\n class Base(Base): ...\n"
+    )
+    files = {"demo.py": source}
+    assert _owners(_search(tmp_path, files, "Inner.f")) == ["demo.py:5"]
+    assert _owners(_search(tmp_path, files, "Other.Base.f")) == ["demo.py:2"]
+
+
+def test_inherited_from_implementation_and_stub(tmp_path: Path) -> None:
+    base = "class Base:\n    def f(self{}): ...\n"
+    child = "from .base import Base\nclass Child(Base): ...\n"
+    files = {
+        "demo/__init__.py": "",
+        "demo/base.py": base.format(""),
+        "demo/base.pyi": base.format(", a: int"),
+        "demo/child.py": child,
+        "demo/child.pyi": child,
+        "demo/only.py": child.replace("Child", "Only"),
+    }
+    result = _search(tmp_path, files, "Child.f")
+    assert result.lines == [
+        "demo/base.py:2-2: def Base.f(self)",
+        "demo/base.pyi:2-2: def Base.f(self, a: int)",
+    ]
+    assert result.notes == ["demo.child.Child inherits f from demo.base.Base"]
+    assert _owners(_search(tmp_path, files, "Only.f")) == ["demo/base.py:2"]
+    # Both children lead to the same definition.
+    (tmp_path / "demo/base.pyi").unlink()
+    assert _owners(_search(tmp_path, {}, "Child.f")) == ["demo/base.py:2"]
 
 
 @pytest.mark.parametrize("symbol", ["f", "demo.f"])

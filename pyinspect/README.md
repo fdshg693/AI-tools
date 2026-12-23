@@ -101,7 +101,11 @@ temp/py-inspect/requests/2.32.3/tree/requests/sessions.py:593-602: def Session.g
 - 同じ名前の定義（`overload`、`.py` と `.pyi`）はすべて出す
 - 並びは、公開名、`_` で始まる名前を含むもの、テスト（sdist ではルートの外のファイルも）の順。最大 50 件で、超えた件数は stderr に出す
 - シグネチャは 1,000 文字まで。長い関数は型注釈を省いて `(annotations omitted)` と書き、それでも長ければ切る
-- 継承したメソッドは、定義したクラスでしか見つからない。`Child.method` が無く `Child` があれば、`Child` の場所と基底クラスを stderr に出す
+- `Child.method` の直接の定義が無ければ、同じ配布物の基底クラスを Python の解決順（C3。並べられなければ左からの深さ優先）で辿り、最初に見つかった定義を出す。stdout の行は定義したクラスの名前（`def Base.method(...)`）で書き、どのクラスから継承したかを stderr に出す
+  - 直接の定義が 1 件でもあれば継承は見ない。同じ名前の別のクラスに直接の定義があると、継承だけのクラスの分は出ないので、`package.module.Child.method` のように完全なパスで引く
+  - 辿れないのは、ほかの配布物のクラス、関数呼び出し、`Base = ...` の代入、`Outer.Inner` のようなクラスの属性。解決順で見つかった定義より前にあれば、そちらが定義している可能性があるので、その旨を stderr に出す。標準ライブラリ・組み込み・`typing_extensions` のクラスも辿らないが、これは書かない
+  - 継承を見るのは最後の 1 段だけ。`Child.Meta.flag` の `Meta` 自体が継承されたものなら見つからない
+  - どこにも無く `Child` があれば、`Child` の場所と基底クラスを stderr に出す
 - 構文エラーで飛ばしたファイルがあれば、件数を stderr に出す
 - 一致が無い（終了コード 6）・実体が無い（終了コード 4）ときは、stdout は空で、索引のパスを stderr に出す
 - `--import` とは同時に使えない（終了コード 2）
@@ -176,7 +180,7 @@ temp/py-inspect/requests/2.32.3/tree/requests/sessions.py:593-602: def Session.g
 | 3    | パッケージまたは版が PyPI で 404。パスは出さない                                                                                                                                                         |
 | 4    | metadata-only（wheel も使える sdist も無し・サイズ超過・sdist を展開できない・yanked-latest）。`index.md` は書く。`--diff` では片方でも該当すれば 4                                                      |
 | 5    | 実体はあるが `--import` が失敗（依存の導入・import・モジュール名の推定・sdist しか無い・取得済みの版で import 用の wheel がサイズ超過か yanked-latest）。理由は索引の Import 節に 1 行で書く。パスは出す |
-| 6    | `--symbol` に一致する定義が無い。stdout は空                                                                                                                                                             |
+| 6    | `--symbol` に一致する定義が、継承元を含めて無い。stdout は空                                                                                                                                             |
 
 4 と 5 は非 0 でも stdout にパスを出す（`--symbol` のときの 4 は stderr に出す）。呼び出し側はパスを Read してよい。
 
