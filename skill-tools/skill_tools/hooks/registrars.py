@@ -40,7 +40,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ..config import CLAUDE_SETTINGS_FILES, HooksConfig
-from ..models import InstallError
+from ..models import HookAgent, InstallError
 from .agents import AGENT_SPECS
 
 DEFAULT_INSTALL_DIRS = {agent: spec.install_dir for agent, spec in AGENT_SPECS.items()}
@@ -249,6 +249,24 @@ def build_entry(
             continue
         entry[key] = value
     return entry
+
+
+def registration_entries(
+    spec: HookAgent, relative: str, main_path: str, home: Path | None
+) -> list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
+    """``(catalog registration, registration-file entry, manifest record)`` per registration."""
+
+    result = []
+    for registration in spec.registrations:
+        entry = build_entry(spec.agent, spec.runner, main_path, registration, home=home)
+        record = {
+            "file": relative,
+            "event": registration["event"],
+            "matcher": registration.get("matcher"),
+            "sha256": entry_hash(entry),
+        }
+        result.append((registration, entry, record))
+    return result
 
 
 def _command_texts(value: Any) -> Iterator[tuple[dict, str]]:

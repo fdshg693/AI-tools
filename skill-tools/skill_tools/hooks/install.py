@@ -23,10 +23,9 @@ from typing import Any
 from ..config import HooksConfig
 from .registrars import (
     RegistrationDocument,
-    build_entry,
     command_path,
-    entry_hash,
     install_dir_for,
+    registration_entries,
     registration_file_for,
     supports_global,
 )
@@ -193,24 +192,6 @@ def _sha256(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
 
-def _registration_entries(
-    spec: HookAgent, relative: str, main_path: str, home: Path | None
-) -> list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
-    """``(catalog registration, registration-file entry, manifest record)`` per registration."""
-
-    result = []
-    for registration in spec.registrations:
-        entry = build_entry(spec.agent, spec.runner, main_path, registration, home=home)
-        record = {
-            "file": relative,
-            "event": registration["event"],
-            "matcher": registration.get("matcher"),
-            "sha256": entry_hash(entry),
-        }
-        result.append((registration, entry, record))
-    return result
-
-
 def expected_hook_entry(
     source, target: HookTarget, config: HooksConfig, *, global_scope: bool = False, home: Path
 ) -> dict[str, Any]:
@@ -233,7 +214,7 @@ def expected_hook_entry(
         main_path = f"{target.install_dir}/{spec.main.as_posix()}"
         registrations = [
             record
-            for _, _, record in _registration_entries(
+            for _, _, record in registration_entries(
                 spec, relative, main_path, home.resolve() if global_scope else None
             )
         ]
@@ -314,10 +295,28 @@ class _Planner:
 
     def install(self, source, target: HookTarget, *, overwrite: bool) -> dict[str, Any]:
         spec = target.spec
-        label = target.key
         remaining = [
-            entry for entry in self.manifest["hooks"] if (entry["hookId"], entry["agent"]) != label
+            entry
+            for entry in self.manifest["hooks"]
+            if (entry["hookId"], entry["agent"]) != target.key
         ]
+        return {
+            "hookId": target.hook.id,
+            "agent": spec.agent,
+            "installDir": target.install_dir,
+            "files": self._plan_files(source, target, remaining, overwrite=overwrite),
+            "seedFiles": self._plan_seed_files(source, target),
+            "registrations": self._plan_registrations(target, remaining),
+            "source": normalized_source(source.descriptor, self.root, relativize=self.home is None),
+        }
+
+    def _plan_files(
+        self, source, target: HookTarget, remaining: list[dict], *, overwrite: bool
+    ) -> dict[str, str]:
+        """Plan the hook files of ``target``; returns their manifest ``files`` map."""
+
+        spec = target.spec
+        label = target.key
         managed_paths = {path.casefold() for entry in remaining for path in hook_file_paths(entry)}
         skill_paths = [entry["installPath"].casefold() for entry in self.manifest["entries"]]
         files: dict[str, str] = {}
@@ -341,8 +340,14 @@ class _Planner:
             else:
                 self.changes[path] = content
             self.result.actions.append(("install", *label, path))
+        return files
+
+    def _plan_seed_files(self, source, target: HookTarget) -> list[str]:
+        """Plan the seed files that do not exist yet; returns every seed path for the manifest."""
+
+        label = target.key
         seeds: list[str] = []
-        for item in spec.seed_files:
+        for item in target.spec.seed_files:
             path = f"{target.install_dir}/{item.install_path.as_posix()}"
             seeds.append(item.install_path.as_posix())
             if (self.root / path).exists() or path in self.changes:
@@ -350,44 +355,46 @@ class _Planner:
                 continue
             self.changes[path] = source.read_file(item.source_path)
             self.result.actions.append(("seed", *label, path))
-        registrations: list[dict[str, Any]] = []
+        return seeds
+
+    def _plan_registrations(
+        self, target: HookTarget, remaining: list[dict]
+    ) -> list[dict[str, Any]]:
+        """Add ``target`` to the agent's registration file; returns the manifest records."""
+
+        spec = target.spec
+        label = target.key
         relative = registration_file_for(
             spec.agent, self.config, global_scope=self.home is not None
         )
-        if relative is not None:
-            document = self.document(spec.agent, relative)
-            main_path = f"{target.install_dir}/{spec.main.as_posix()}"
-            needle = command_path(spec.agent, main_path, self.home)
-            owned = {
-                registration["sha256"]
-                for entry in remaining
-                for registration in entry["registrations"]
-                if registration["file"].casefold() == relative.casefold()
-            }
-            for command in document.foreign_commands(needle, owned):
-                self.result.warnings.append(
-                    f"{relative} already has an unmanaged hook running {needle}; "
-                    f"it may run twice: {command.strip()}"
-                )
-            for registration, entry, record in _registration_entries(
-                spec, relative, main_path, self.home
-            ):
-                matcher = record["matcher"]
-                document.add(target.hook.id, registration["event"], matcher, entry)
-                registrations.append(record)
-                where = f"{relative} {registration['event']}" + (f" [{matcher}]" if matcher else "")
-                self.result.actions.append(("register", *label, where))
-            if spec.agent == "copilot" and self.home is None:
-                self.result.warnings.append(_COPILOT_PROJECT_NOTICE)
-        return {
-            "hookId": target.hook.id,
-            "agent": spec.agent,
-            "installDir": target.install_dir,
-            "files": files,
-            "seedFiles": seeds,
-            "registrations": registrations,
-            "source": normalized_source(source.descriptor, self.root, relativize=self.home is None),
+        if relative is None:
+            return []
+        document = self.document(spec.agent, relative)
+        main_path = f"{target.install_dir}/{spec.main.as_posix()}"
+        needle = command_path(spec.agent, main_path, self.home)
+        owned = {
+            registration["sha256"]
+            for entry in remaining
+            for registration in entry["registrations"]
+            if registration["file"].casefold() == relative.casefold()
         }
+        for command in document.foreign_commands(needle, owned):
+            self.result.warnings.append(
+                f"{relative} already has an unmanaged hook running {needle}; "
+                f"it may run twice: {command.strip()}"
+            )
+        registrations: list[dict[str, Any]] = []
+        for registration, entry, record in registration_entries(
+            spec, relative, main_path, self.home
+        ):
+            matcher = record["matcher"]
+            document.add(target.hook.id, registration["event"], matcher, entry)
+            registrations.append(record)
+            where = f"{relative} {registration['event']}" + (f" [{matcher}]" if matcher else "")
+            self.result.actions.append(("register", *label, where))
+        if spec.agent == "copilot" and self.home is None:
+            self.result.warnings.append(_COPILOT_PROJECT_NOTICE)
+        return registrations
 
     def ensure_documents_unchanged(self) -> None:
         """Stop when a registration file changed on disk since it was read."""
