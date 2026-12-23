@@ -2,7 +2,7 @@
 
 PyPI 上のライブラリの**配布物（wheel。無ければ sdist）を取得**し、メタデータ・ファイルツリー・先に読むパスを `index.md` に残す CLI。ドキュメント索引（`ctx7` / web-lookup）では足りない、実装・公開面・配布物の中身を一次ソースとして読む用途。
 
-解釈・要約はしない。stdout には `index.md` のパスだけを出す（`mslearn` と同じ契約。`--symbol` だけは一致した定義の行を出す）。中身はエージェントが Read する。
+解釈・要約はしない。stdout には `index.md` のパスだけを出す（`mslearn` と同じ契約。`--symbol` は一致した定義の行を、`--diff` は比較結果のパスを出す）。中身はエージェントが Read する。
 
 フラグの正本は `--help`。
 
@@ -42,6 +42,9 @@ pyinspect requests==2.32.3 --refresh
 # 定義の場所とシグネチャを引く（索引を読まずに、必要な行だけ読める）
 pyinspect requests --symbol Session.get
 
+# 2 つの版の違い（依存・ファイル・公開名）を書き出す
+pyinspect requests==2.31.0 --diff 2.32.3
+
 # 隔離 venv に依存ごと入れて import し、公開名を列挙（既定では走らない）
 pyinspect beautifulsoup4 --import --module bs4
 ```
@@ -54,7 +57,7 @@ pyinspect beautifulsoup4 --import --module bs4
 
 ## 出力契約
 
-- stdout: `index.md` のパス 1 行だけ（Windows でも `/` 区切り）。本文は出さない。例外は `--symbol`（下の節）
+- stdout: `index.md` のパス 1 行だけ（Windows でも `/` 区切り）。本文は出さない。例外は `--symbol` と `--diff`（下の節）
 - キャッシュ: `temp/py-inspect/<pep503-name>/<version>/`（相対パスは cwd 基準）
 - 自動削除なし
 - Status の `Reason` は、使ったファイル名とサイズ（実体が無いときはその理由）。`PyPI checked` は、PyPI の情報を取得した日時（UTC）。日時の無い古いキャッシュでは `(unknown)`
@@ -102,6 +105,22 @@ temp/py-inspect/requests/2.32.3/tree/requests/sessions.py:593-602: def Session.g
 - 一致が無い（終了コード 6）・実体が無い（終了コード 4）ときは、stdout は空で、索引のパスを stderr に出す
 - `--import` とは同時に使えない（終了コード 2）
 
+### `--diff`
+
+`<name>==<版> --diff <別の版>` で 2 つの版を比べ、`temp/py-inspect/<name>/diff/<旧>..<新>.md` のパスを stdout に出す。版ごとの索引も作る。パッケージのコードは実行しない。
+
+- 指定の順に関係なく、古い版から新しい版への違いとして書く。版を省略すると latest と比べる。ファイルは毎回作り直す
+- 書くのは事実だけで、破壊的変更かどうかは判定しない。本文の差分も出さない。両方の版の `tree/` のパスを書くので、必要なファイルだけを比べる
+- Metadata: `Requires-Python` の変化と `Requires-Dist` の増減。`a (>=1)` と `a>=1` のような表記の違いは数えない
+- Files: 追加・削除・変更。中身を比べて判定する。`*.dist-info`・`*.egg-info`・`PKG-INFO` は除く。テストのディレクトリは件数だけ。`<name>-<version>.data/` は `*.data/` と書いて比べる
+- Public names: ルートごとに、追加・削除・シグネチャの変更。公開名の決め方は Public surface と同じ。`overload` はすべての定義を比べる。代入では値の変更も含む。定義の場所だけが変わったものは数えない
+- **クラスのメソッド・属性の変更は出ない。** 公開名がクラスのとき、比べるのは名前と基底クラスだけ。メソッドは版ごとに `--symbol` で引く
+- 公開名の一覧が確実ではない版には `Partial (<版>)` を付ける。その増減は確実ではない。片方の版だけ `__all__` が読めるときも、両方にある名前が増減に見えることがあるので、その旨を書く
+- 上限は、追加・削除・変更ごとに 200 件。300 文字を超えるシグネチャは、最初に違う所の前後だけを書く
+- 先頭の Notes には、比べ方の注意を書く。wheel と sdist の比較、対象環境の違う wheel、実体の無い版など
+- 片方でも metadata-only なら、メタデータだけを比べて終了コード 4。どちらかが PyPI に無ければ終了コード 3 で、何も書かない
+- 同じ版どうし、`--import`・`--symbol` との併用は終了コード 2
+
 ### 完了の印
 
 完了の印は `index.md` と同階層の `.complete`。書き込みは `<version>.tmp-<pid>/` に行ってから置換する。印が無い／壊れているキャッシュはミスとして消して取り直す。
@@ -148,15 +167,15 @@ temp/py-inspect/requests/2.32.3/tree/requests/sessions.py:593-602: def Session.g
 
 ## 終了コード
 
-| code | 意味                                                                                                                                      |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | 実体取得まで成功（sdist を含む。`--import` なし、または import も成功）                                                                   |
-| 1    | 実行時（ネットワーク・JSON 破損など）                                                                                                     |
-| 2    | 使い方（`--module` のみ、`--symbol` と `--import` の併用、範囲指定など）                                                                  |
-| 3    | パッケージまたは版が PyPI で 404。パスは出さない                                                                                          |
-| 4    | metadata-only（wheel も使える sdist も無し・サイズ超過・sdist を展開できない・yanked-latest）。`index.md` は書く                          |
-| 5    | 実体はあるが `--import` が失敗（依存の導入・import・モジュール名の推定・sdist しか無い）。理由は索引の Import 節に 1 行で書く。パスは出す |
-| 6    | `--symbol` に一致する定義が無い。stdout は空                                                                                              |
+| code | 意味                                                                                                                                                |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | 実体取得まで成功（sdist を含む。`--import` なし、または import も成功）                                                                             |
+| 1    | 実行時（ネットワーク・JSON 破損など）                                                                                                               |
+| 2    | 使い方（`--module` のみ、`--symbol`・`--diff`・`--import` の併用、同じ版どうしの `--diff`、範囲指定など）                                           |
+| 3    | パッケージまたは版が PyPI で 404。パスは出さない                                                                                                    |
+| 4    | metadata-only（wheel も使える sdist も無し・サイズ超過・sdist を展開できない・yanked-latest）。`index.md` は書く。`--diff` では片方でも該当すれば 4 |
+| 5    | 実体はあるが `--import` が失敗（依存の導入・import・モジュール名の推定・sdist しか無い）。理由は索引の Import 節に 1 行で書く。パスは出す           |
+| 6    | `--symbol` に一致する定義が無い。stdout は空                                                                                                        |
 
 4 と 5 は非 0 でも stdout にパスを出す（`--symbol` のときの 4 は stderr に出す）。呼び出し側はパスを Read してよい。
 
@@ -176,6 +195,7 @@ tools/pyinspect/
 │   ├── layout.py             ← パッケージのルート・型の有無・テストの検出
 │   ├── surface.py            ← 公開名・定義の場所・シグネチャの静的解析、`--symbol` の検索
 │   ├── index.py
+│   ├── diff.py               ← 2 つの版の比較
 │   ├── importer.py
 │   └── inspect.py
 └── tests/

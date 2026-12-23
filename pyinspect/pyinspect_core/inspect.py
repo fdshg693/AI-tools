@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from packaging.version import InvalidVersion, Version
+
 from pyinspect_core.cache import (
     FETCHED_SDIST,
     FETCHED_WHEEL,
@@ -34,6 +36,7 @@ from pyinspect_core.config import (
     EXIT_SYMBOL_NOT_FOUND,
     SDIST_UNPACK_RATIO,
 )
+from pyinspect_core.diff import Side, write_diff
 from pyinspect_core.environment import get_max_bytes, get_output_dir
 from pyinspect_core.importer import (
     ImportResult,
@@ -63,6 +66,7 @@ from pyinspect_core.pypi import (
     dump_release_snapshot,
     fetch_project_json,
     load_release_snapshot,
+    normalize_name,
     parse_release,
     parse_specifier,
     runs_here,
@@ -93,7 +97,7 @@ ImportRunner = Callable[[Path, str], ImportResult]
 @dataclass(frozen=True)
 class InspectOutcome:
     exit_code: int
-    index_path: Path | None
+    index_path: Path | None  # the comparison file for ``--diff``
     search: SymbolSearch | None = None  # None also when there was no tree to search
 
 
@@ -491,12 +495,83 @@ def _with_search(outcome: InspectOutcome, parts: tuple[str, ...] | None) -> Insp
     return InspectOutcome(code, outcome.index_path, search)
 
 
+def _parse_diff(spec: Specifier, version: str) -> Specifier:
+    try:
+        Version(version)
+    except InvalidVersion as exc:
+        raise UsageError(f"--diff takes a version such as 1.2.3, not {version!r}") from exc
+    return Specifier(name=spec.name, version=version.strip(), pinned=True)
+
+
+def _run_diff(
+    spec: Specifier,
+    other: Specifier,
+    root: Path,
+    *,
+    refresh: bool,
+    limit: int,
+    session: requests.Session | None,
+) -> InspectOutcome:
+    """Fetch both versions as usual, then compare them under one lock."""
+
+    def reject_same(version: str | None) -> None:
+        if version is not None and Version(version) == Version(other.version or ""):
+            raise UsageError(f"--diff needs two different versions; both are {version}")
+
+    reject_same(spec.version)
+    # Look up both before any file is written: either one can be missing on PyPI.
+    found: list[tuple[Specifier, Path | None, ProjectRelease | None]] = []
+    for item in (spec, other):
+        cached = None
+        if item.version is not None and not refresh:
+            cached = find_fetched(root, item.name, item.version)
+        release = _fetch_release(item, root, session=session) if cached is None else None
+        if item is spec and release is not None:
+            reject_same(release.version)
+        found.append((item, cached, release))
+
+    sides: list[Side] = []
+    with exclusive_lock(root / normalize_name(spec.name) / LOCK_NAME):
+        for item, cached, release in found:
+            outcome = None
+            if cached is not None:
+                outcome = _inspect_offline(
+                    cached, do_import=False, module=None, runner=_default_import_runner
+                )
+            if outcome is None:
+                release = release or _fetch_release(item, root, session=session)
+                outcome = _inspect_locked(
+                    cache_dir(root, release.name, release.version),
+                    release,
+                    pinned=item.pinned,
+                    do_import=False,
+                    module=None,
+                    limit=limit,
+                    session=session,
+                    runner=_default_import_runner,
+                )
+            sides.append(_load_side(outcome))
+        path = write_diff(*sides)
+    fetched = all(side.state.is_fetched for side in sides)
+    return InspectOutcome(EXIT_SUCCESS if fetched else EXIT_METADATA_ONLY, path)
+
+
+def _load_side(outcome: InspectOutcome) -> Side:
+    directory = outcome.index_path.parent if outcome.index_path is not None else None
+    state = load_state(directory) if directory is not None else None
+    release = load_release_snapshot(directory / SNAPSHOT_NAME) if directory is not None else None
+    if directory is None or state is None or release is None:
+        raise RuntimeRequestError(f"the cache could not be read back: {directory}")
+    return Side(directory, release, state)
+
+
 def run_inspect(
     specifier: str,
     *,
     do_import: bool = False,
     module: str | None = None,
     symbol: str | None = None,
+    diff: str | None = None,
     refresh: bool = False,
     output_dir: Path | None = None,
     max_bytes: int | None = None,
@@ -507,6 +582,8 @@ def run_inspect(
         raise UsageError("--module requires --import")
     if symbol is not None and do_import:
         raise UsageError("--symbol cannot be combined with --import")
+    if diff is not None and (do_import or symbol is not None):
+        raise UsageError("--diff cannot be combined with --import or --symbol")
     parts = parse_symbol(symbol) if symbol is not None else None
     if symbol is not None and parts is None:
         raise UsageError(f"--symbol must be a dotted Python name: {symbol!r}")
@@ -515,6 +592,10 @@ def run_inspect(
     root = output_dir if output_dir is not None else get_output_dir()
     limit = max_bytes if max_bytes is not None else get_max_bytes()
     runner = import_runner or _default_import_runner
+
+    if diff is not None:
+        other = _parse_diff(spec, diff)
+        return _run_diff(spec, other, root, refresh=refresh, limit=limit, session=session)
 
     if spec.version is not None and not refresh:
         cached = find_fetched(root, spec.name, spec.version)

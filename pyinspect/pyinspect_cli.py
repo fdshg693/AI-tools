@@ -2,7 +2,7 @@ r"""CLI entry point for ``pyinspect``: fetch one PyPI distribution and write an 
 
 One command, no subcommands. stdout is the ``index.md`` path only (same
 contract as ``mslearn`` / web-lookup), except that ``--symbol`` prints one
-line per matching definition. The index is an inventory — name,
+line per matching definition and ``--diff`` prints the path of the comparison. The index is an inventory — name,
 status, file tree, recommended paths — not a summary of the library.
 
 Example (after ``uv tool install --editable tools/pyinspect``):
@@ -12,6 +12,7 @@ Example (after ``uv tool install --editable tools/pyinspect``):
     pyinspect requests==2.32.3 --refresh
     pyinspect beautifulsoup4 --import --module bs4
     pyinspect requests --symbol Session.get
+    pyinspect requests==2.31.0 --diff 2.32.3
 """
 
 from __future__ import annotations
@@ -43,7 +44,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="pyinspect",
         description=(
             "Download one PyPI wheel, or the sdist of a version without wheels (JSON "
-            "size check first), and write a local file-tree index. Prints only the index.md path, or the matches of --symbol."
+            "size check first), and write a local file-tree index. Prints only the index.md "
+            "path, the matches of --symbol, or the path of the --diff file."
         ),
     )
     parser.add_argument("--version", action="version", version=f"pyinspect {tool_version()}")
@@ -73,6 +75,16 @@ def build_parser() -> argparse.ArgumentParser:
             "PATH:START-END: SIGNATURE lines, instead of the index path. Takes a name or "
             "a dotted path (Session.get, requests.Session). Case-sensitive. Runs no "
             "package code. Cannot be combined with --import."
+        ),
+    )
+    parser.add_argument(
+        "--diff",
+        metavar="VERSION",
+        help=(
+            "Compare with this version of the same package and print the path of a "
+            "Markdown file: requirements, files, and public names that were added, "
+            "removed, or changed, always from the older version to the newer one. "
+            "Runs no package code. Cannot be combined with --import or --symbol."
         ),
     )
     parser.add_argument(
@@ -118,6 +130,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             do_import=args.do_import,
             module=args.module,
             symbol=args.symbol,
+            diff=args.diff,
             refresh=args.refresh,
             output_dir=get_output_dir(),
             max_bytes=max_bytes,

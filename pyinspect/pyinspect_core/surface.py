@@ -598,6 +598,15 @@ class SourceTree:
             found.extend(self._lookup(_module_name(root), parts))
         return found
 
+    def describe(self, target: Target) -> str:
+        """What the name is, uncut and without its location, to compare two versions."""
+        source = self._parsed.get(target.path)
+        if target.definition is not None and source is not None:
+            # Every definition: an overload can change while the first one stays.
+            bindings = source.bindings[target.definition.name]
+            return "; ".join(b.signature() for b in bindings if isinstance(b, Definition))
+        return f"external, {target.detail}" if target.kind == "external" else target.kind
+
     def surface(self, root: Root) -> Surface:
         module = _module_name(root)
         entry = root.entry.relative_to(self.tree_root).as_posix()
@@ -737,7 +746,7 @@ def _owner_notes(tree: SourceTree, parts: tuple[str, ...], prefix: str) -> list[
 
 
 @contextmanager
-def _gc_paused() -> Iterator[None]:
+def gc_paused() -> Iterator[None]:
     """Parsing many files creates millions of live objects; rescanning them takes 40% of the time."""
     was_enabled = gc.isenabled()
     gc.disable()
@@ -748,7 +757,7 @@ def _gc_paused() -> Iterator[None]:
             gc.enable()
 
 
-@_gc_paused()
+@gc_paused()
 def search_symbol(tree_root: Path, parts: tuple[str, ...], *, prefix: str = "") -> SymbolSearch:
     tree = SourceTree(tree_root)
     matches = sorted(tree.find(parts), key=lambda match: _match_order(match, tree))
