@@ -466,3 +466,44 @@ def test_frontmatter_round_trips_through_yaml(env, capsys) -> None:
     text = saved.read_text(encoding="utf-8")
     block = text.split("---\n")[1]
     assert yaml.safe_load(block)["title"] == "1.0"
+
+
+# --- templates --------------------------------------------------------------
+
+
+def test_template_feedback_records_and_compares_versions(
+    template_project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = template_project
+    root = project.tmp_path / "fb"
+    monkeypatch.setenv("SKILL_TOOLS_FB_DIR", str(root))
+    assert project.templates("install", "plans")[0] == 0
+    project.release("plans", "1.1.0")
+    assert project.templates("install", "plans", "--to", "other")[0] == 0
+
+    code, out, _ = project.run("feedback", "add", "plans", "--text", "unclear")
+    assert code == 0
+    saved = Path(out.strip())
+    assert saved.parent == (root / "templates" / "plans").resolve()
+    data, _ = _frontmatter(saved)
+    assert (data["kind"], data["target"], data["version"]) == ("template", "plans", "1.1.0")
+    assert set(data["installed_version"].split(", ")) == {"1.0.0", "1.1.0"}
+
+    project.release("plans", "1.2.0")
+    _, out, _ = project.run("feedback", "list", "--kind", "template", "--json")
+    (row,) = json.loads(out)
+    assert (row["version"], row["current_version"]) == ("1.1.0", "1.2.0")
+    argv = ["feedback", "resolve", str(saved), "--as", "fixed", "--fixed-in", "1.2.0"]
+    assert project.run(*argv)[0] == 0
+    assert _frontmatter(saved)[0]["fixed_in"] == "1.2.0"
+
+
+def test_feedback_on_a_template_that_is_not_installed(template_project, monkeypatch) -> None:
+    project = template_project
+    monkeypatch.setenv("SKILL_TOOLS_FB_DIR", str(project.tmp_path / "fb"))
+    argv = ["feedback", "add", "threads", "--kind", "template", "--text", "x"]
+    code, out, _ = project.run(*argv)
+    assert code == 0
+    data, _ = _frontmatter(Path(out.strip()))
+    assert (data["version"], data["installed_version"]) == ("1.0.0", None)
+    assert project.run("feedback", "add", "nothing", "--kind", "template", "--text", "x")[0] == 2

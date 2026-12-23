@@ -79,6 +79,18 @@ class FileDifference:
     note: str = ""
 
 
+@dataclass(frozen=True)
+class TemplateOperation:
+    """One template that the project gained, moved to another version, or no longer holds."""
+
+    operation: str
+    """``install`` / ``update`` / ``remove``."""
+    name: str
+    version: str
+    """The version now in place (the removed one for ``remove``)."""
+    source: Mapping[str, str]
+
+
 @dataclass
 class TemplateChangeSet:
     """What a templates command did (or would do with --dry-run)."""
@@ -92,6 +104,8 @@ class TemplateChangeSet:
     held: list[tuple[str, str]] = field(default_factory=list)
     """``(template name, migration steps)`` of major updates that were not applied."""
     warnings: list[str] = field(default_factory=list)
+    operations: list[TemplateOperation] = field(default_factory=list)
+    """For the event record: at most one per operation and template, whatever the destinations."""
     changed: bool = False
     created_state: bool = False
 
@@ -214,8 +228,10 @@ class TemplatePlanner:
             pending.extend(child_keys(self.entries, item))
         for item in pending:
             self._remove(self.entries[item])
-        for item in pending:
-            del self.entries[item]
+        removed = [self.entries.pop(item) for item in pending]
+        for entry in removed:
+            if not self._holds(entry["name"]):
+                self._operation("remove", entry)
 
     def check_resolutions(self) -> None:
         unused = sorted(self.resolutions.paths - self.visited)
@@ -259,6 +275,8 @@ class TemplatePlanner:
                 "conflicts": [],
             }
             self._action("install", template.name, f"{to} ({template.version})")
+            if not self._holds(template.name):
+                self._operation("install", entry)
             self.entries[key] = self._merge(template, entry, fresh=True)
         self._place_includes(template, to)
 
@@ -322,6 +340,7 @@ class TemplatePlanner:
         self.entries[key] = merged
         wrote = any(verb not in PASSIVE_VERBS for verb, _, _ in self.result.actions[position:])
         if old != new:
+            self._operation("update", merged)
             line = ("update", name, f"{to} ({old} -> {new})")
             text = "\n\n".join(self._releases(template, old))
             if text:
@@ -601,6 +620,16 @@ class TemplatePlanner:
 
     def _action(self, verb: str, name: str, detail: str) -> None:
         self.result.actions.append((verb, name, detail))
+
+    def _holds(self, name: str) -> bool:
+        return any(key[1] == name for key in self.entries)
+
+    def _operation(self, operation: str, entry: Mapping[str, Any]) -> None:
+        done = {(item.operation, item.name) for item in self.result.operations}
+        if (operation, entry["name"]) not in done:
+            self.result.operations.append(
+                TemplateOperation(operation, entry["name"], entry["version"], entry["source"])
+            )
 
     def _choice(self, path: str) -> str | None:
         for choice in ("theirs", "ours", "local"):

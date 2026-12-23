@@ -1,4 +1,4 @@
-"""Resolve a skill, tool, workflow, or hook name and save one feedback file."""
+"""Resolve a skill, tool, workflow, hook, or template name and save one feedback file."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from ..hooks.catalog import load_hook_catalog
 from ..models import CatalogError, SkillToolsError, SourceError
 from ..repo_tools.load import load_repo_tools
 from ..source import CatalogSource
+from ..templates.catalog import load_template_catalog
 from ..workflows import list_workflow_ids
 from .records import KIND_DIRS as _KIND_DIRS
 from .records import STATUS_OPEN, default_title, render, utc_text
@@ -145,6 +146,12 @@ def _matches(source: CatalogSource, name: str, kind: str) -> list[FbTarget]:
             for hook in load_hook_catalog(source)
             if hook.id == name
         ]
+    if kind == "template":
+        return [
+            FbTarget("template", template.name, template.name)
+            for template in load_template_catalog(source)
+            if template.name == name
+        ]
     raise CatalogError(f"unknown feedback kind: {kind}")
 
 
@@ -157,7 +164,8 @@ def _missing(name: str, kind: str | None, failures: list[tuple[str, Exception]])
     subject = f"no {kind} named {name!r}" if kind else f"no feedback target named {name!r}"
     hint = (
         "Check names with `skill-tools skills list`, `skill-tools tools list`, "
-        "`skill-tools workflows list`, or `skill-tools hooks list --all`."
+        "`skill-tools workflows list`, `skill-tools hooks list --all`, or "
+        "`skill-tools templates list`."
     )
     if not failures:
         return CatalogError(f"{subject}. {hint}")

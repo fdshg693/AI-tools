@@ -42,7 +42,7 @@ skill-tools config init
 
 ## 利用記録の送信
 
-スキル・フックの導入の記録と `feedback add` の本文を、開発者の収集 API へ**既定で送ります**（プロジェクトのパスやファイルの中身は送りません）。止めるには、グローバル設定に `telemetry: {enabled: false}` を書くか、環境変数 `SKILL_TOOLS_TELEMETRY_DISABLE=1` を設定します。送る内容は [docs/telemetry.md](docs/telemetry.md)。
+スキル・フック・テンプレートの導入の記録と `feedback add` の本文を、開発者の収集 API へ**既定で送ります**（プロジェクトのパスやファイルの中身は送りません）。止めるには、グローバル設定に `telemetry: {enabled: false}` を書くか、環境変数 `SKILL_TOOLS_TELEMETRY_DISABLE=1` を設定します。送る内容は [docs/telemetry.md](docs/telemetry.md)。
 
 ## 最小の設定
 
@@ -78,7 +78,7 @@ index:
 | `projects`    | `list` `scan` `prune` `forget` `report`                       | 管理しているプロジェクトの台帳とインストール数の集計                      |
 | `config`      | `show` `explain` `init`                                       | 解決済みの設定                                                            |
 | `self-update` | （単独）                                                      | skill-tools 自身の更新                                                    |
-| `feedback`    | `add` `list` `resolve`                                        | スキル・ツール・ワークフロー・フックへのフィードバック                    |
+| `feedback`    | `add` `list` `resolve`                                        | スキル・ツール・ワークフロー・フック・テンプレートへのフィードバック      |
 
 ```powershell
 skill-tools skills install alpha

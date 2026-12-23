@@ -24,6 +24,7 @@ from ..feedback.versions import (
     SourceVersions,
     cli_version,
     installed_skill_version,
+    installed_template_version,
     installed_tool_version,
 )
 from ..models import ConfigError, SkillToolsError
@@ -38,9 +39,10 @@ _COLUMNS = ("created", "kind", "target", "version", "current", "status", "title"
 def _add_feedback_command(commands) -> None:
     parser = commands.add_parser(
         "feedback",
-        help="save feedback on a skill, tool, workflow, or hook; list it and mark it resolved",
+        help="save feedback on a skill, tool, workflow, hook, or template; list it and mark it resolved",
         description=(
-            "`feedback add NAME` saves a feedback file for a skill, tool, workflow, or hook. "
+            "`feedback add NAME` saves a feedback file for a skill, tool, workflow, hook, or "
+            "template. "
             "`feedback list` shows open feedback with the version it was written against and "
             "the source's version now; `feedback resolve` records how an item was handled."
         ),
@@ -51,15 +53,16 @@ def _add_feedback_command(commands) -> None:
 
     add = sub.add_parser(
         "add",
-        help="save feedback on a skill, tool, workflow, or hook (the body from --text or stdin)",
+        help="save feedback on a skill, tool, workflow, hook, or template (the body from --text or stdin)",
         description=(
             "Save one feedback file and print its absolute path. NAME is a skill name or "
-            "canonical ID, a repo-tools.yaml key or path, a repo-workflows.yaml id, or a hook id "
-            "(`hooks list --all`); without --kind all four catalogs are searched, and no match or "
+            "canonical ID, a repo-tools.yaml key or path, a repo-workflows.yaml id, a hook id "
+            "(`hooks list --all`), or a template name (`templates list`); without --kind all five "
+            "catalogs are searched, and no match or "
             "several matches exit 2 (listing the candidates). The body comes from --text or stdin; an empty "
             "body exits 1. No API key is needed. The text is also sent to the maintainer unless "
             "telemetry is off (docs/telemetry.md): no secrets or private paths.\n\n"
-            "The file is <feedback root>/skills|tools|workflows|hooks/<name>/<UTC time>-fb.md, "
+            "The file is <feedback root>/skills|tools|workflows|hooks|templates/<name>/<UTC time>-fb.md, "
             "never overwriting an existing one, with YAML frontmatter: id, status (open), kind, "
             "target, version (the source's version), installed_version (what is installed "
             "here, or null; workflows and hooks have neither version), cli_version, "
@@ -70,14 +73,15 @@ def _add_feedback_command(commands) -> None:
             'skill-tools feedback add tools/llm/aim --kind tool --text "install is unclear"',
             "skill-tools feedback add sample-flow --kind workflow < feedback.txt",
             'skill-tools feedback add notify --kind hook --text "the same alert appears twice"',
+            'skill-tools feedback add plans --kind template --text "the lint rejects the sample"',
         ),
     )
-    add.add_argument("name", help="skill name, tool name, workflow id, or hook id")
+    add.add_argument("name", help="skill name, tool name, workflow id, hook id, or template name")
     add.add_argument(
         "--kind",
         choices=KINDS,
         default=None,
-        help="catalog to search; omit to search skills, tools, workflows, and hooks",
+        help="catalog to search; omit to search skills, tools, workflows, hooks, and templates",
     )
     add.add_argument("--text", default=None, help="feedback body; read stdin when omitted")
     add.add_argument(
@@ -166,6 +170,11 @@ def target_versions(source, target: FbTarget, cwd: Path) -> tuple[str | None, st
         return (
             versions.version("skill", target.display_id),
             installed_skill_version(target.display_id, cwd),
+        )
+    if target.kind == "template":
+        return (
+            versions.version("template", target.display_id),
+            installed_template_version(target.display_id, cwd),
         )
     return (
         versions.version("tool", target.folder_name),

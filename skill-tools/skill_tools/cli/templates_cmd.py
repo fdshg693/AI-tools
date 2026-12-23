@@ -42,7 +42,7 @@ from .arguments import (
     _load_runtime_config,
     _source_description,
 )
-from .recording import touch_scope
+from .recording import record_template_changes, touch_scope
 
 CONFLICT_EXIT_CODE = 4
 
@@ -397,6 +397,7 @@ def _finish(scope: InstallScope, result: TemplateChangeSet, *, dry_run: bool) ->
     code = _print_changes(result, dry_run=dry_run)
     if not dry_run:
         touch_scope(scope)
+        record_template_changes(scope, result.operations)
     return code
 
 

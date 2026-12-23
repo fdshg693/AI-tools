@@ -1,13 +1,13 @@
 # プロジェクト台帳
 
-[README](../README.md) に戻る。skill-tools がこの PC のどこで動いたかの記録（台帳 `projects.json`）と、スキル・フックの操作の記録（`events.jsonl`）、それを扱う `projects` コマンド。
+[README](../README.md) に戻る。skill-tools がこの PC のどこで動いたかの記録（台帳 `projects.json`）と、スキル・フック・テンプレートの操作の記録（`events.jsonl`）、それを扱う `projects` コマンド。
 
 ## 置き場所と中身
 
 どちらも状態ディレクトリにあります。`SKILL_TOOLS_HOME`、無ければ Windows は `%LOCALAPPDATA%\skill-tools`、それ以外は `$XDG_STATE_HOME/skill-tools`（既定 `~/.local/state/skill-tools`）です。`global/`・`store/` と同じく、キャッシュ領域には置きません（キャッシュを消しても記録は残ります）。
 
 - `projects.json` — skill-tools が管理するスコープの一覧です。プロジェクトはルートの絶対パス、`--global` は `global` として 1 件ずつ持ち、最初と最後に確認した時刻だけを記録します。**何が入っているかは記録しません**。`projects list` が毎回各スコープの manifest を読みます（manifest が正本）。
-- `events.jsonl` — スキル・フックの `install` / `reinstall` / `update` / `remove`（スキルは `adopt` も）を 1 行 1 件の JSON で追記します。時刻・種別（`skill` / `hook`）・スキルの canonical ID かフック ID・スキルの版（`meta.version`。0.20.0 から）・スコープ（`project` / `global` / `store`）・プロジェクトのルート・方式（`copy` / `link`）・フックのエージェント・source（local は `local` とだけ、GitHub は `owner/repository`）を持ちます。ファイルの中身や local source のパスは記録しません。行は追記するだけで、`projects prune` / `forget` でも消さず、圧縮もしません（累計の回数が失われるため）。追記の間は同じフォルダの `events.lock` を取ります（台帳の `projects.lock` とは別）。他のプロセスが 2 秒ほど持ったままなら、その 1 件は記録せず警告だけを出します。
+- `events.jsonl` — スキル・フックの `install` / `reinstall` / `update` / `remove`（スキルは `adopt` も）と、テンプレートの `install` / `update` / `remove` を 1 行 1 件の JSON で追記します。時刻・種別（`skill` / `hook` / `template`）・スキルの canonical ID かフック ID かテンプレート名・版（スキルの `meta.version` は 0.20.0 から。テンプレートの版。フックには無い）・スコープ（`project` / `global` / `store`）・プロジェクトのルート・方式（`copy` / `link`）・フックのエージェント・source（local は `local` とだけ、GitHub は `owner/repository`）を持ちます。ファイルの中身や local source のパスは記録しません。行は追記するだけで、`projects prune` / `forget` でも消さず、圧縮もしません（累計の回数が失われるため）。追記の間は同じフォルダの `events.lock` を取ります（台帳の `projects.lock` とは別）。他のプロセスが 2 秒ほど持ったままなら、その 1 件は記録せず警告だけを出します。
 
 ## 自動で記録するもの
 
@@ -16,8 +16,11 @@
 - `remove` は、そのスコープの manifest からスキル（canonical ID）が無くなったときだけ記録します。複数の target に入れたスキルの一部の target だけを外したときは記録しません（追加の target への install が `reinstall` なのと対になります）。配置先が無く manifest から外しただけのとき（`forget ... (directory missing)`）も、同じ規則で `remove` です。
 - `skills adopt`（配置先に手で置いた・旧版で入れた、カタログと同一のスキルを manifest に記録する）は `adopt` で、新しく入れた操作ではないので `install` の回数には数えません。
 - `store update` はストアの操作として 1 件（スコープ `store`）だけ記録し、リンクしている各プロジェクトの `update` にはしません。
-- テンプレートの操作（`templates install|installed|update|remove`）は、台帳に載せて最終確認時刻を更新するだけで、イベントはまだ記録しません。
-- `skills installed` / `hooks installed` も、成功すれば台帳の最終確認時刻を更新します（イベントは記録しません）。最終確認時刻は「成功した操作の時刻」で、途中で失敗したコマンドでは進みません。
+- `templates install|update|remove`（0.26.0 から）は、テンプレートごとに 1 件記録します。一緒に導入・更新・削除したテンプレート（`includes`）も別の 1 件です。
+  - `update` は版が変わったときだけです。衝突が残って終了コード `4` で終わった更新も 1 件と数え、そのあと衝突を片付けるだけの実行は記録しません。
+  - 同じテンプレートをプロジェクトの複数の場所に入れていても 1 件です。2 か所目への導入と、ほかの場所に残っているうちの削除は記録しません。
+  - 0.25.x 以前の `projects report` は、`template` の行を読めない行として飛ばし、件数を警告に出します。
+- `skills installed` / `hooks installed` / `templates installed` も、成功すれば台帳の最終確認時刻を更新します（イベントは記録しません）。最終確認時刻は「成功した操作の時刻」で、途中で失敗したコマンドでは進みません。
 - 記録しないもの: `--dry-run`、失敗したコマンド、ホームやその祖先での操作（0.6.0 より前の skill-tools がホームに残した manifest を `skills installed` / `skills remove` で片付けるとき。台帳にも載せずイベントも記録しません）、スキルが実際に呼ばれたか（呼び出しのトラッキングはしません）。
 - 古い skill-tools がホームを台帳に載せていたときは、その行を `projects report`・`status --all-projects`・`skills installed --unmanaged --all-projects`・変更系の `--all-projects` のどれもが `home` として飛ばします（`projects report` は数えません）。自動では台帳から消さないので、`projects forget <ホーム>` で外します。
 
@@ -52,14 +55,14 @@
 
 ## インストール数の集計（`projects report`）
 
-`skill-tools projects report` は、台帳・各スコープの manifest・`events.jsonl` から、スキル（`--kind hook` ならフック）ごとの数を出します。どのスキルがよく入れられているか・入れられていないかのラフな指標で、**スキルが実際に呼ばれた回数ではありません**（呼び出しは記録しません）。範囲は**この PC だけ**です。
+`skill-tools projects report` は、台帳・各スコープの manifest・`events.jsonl` から、スキル（`--kind hook` ならフック、`--kind template` ならテンプレート）ごとの数を出します。どのスキルがよく入れられているか・入れられていないかのラフな指標で、**スキルが実際に呼ばれた回数ではありません**（呼び出しは記録しません）。範囲は**この PC だけ**です。
 
-- `current`（`project` / `global`）— 今そのスキルを管理しているスコープの数。毎回 manifest から数え、イベントから逆算しません（イベントは台帳ができる前の導入や手作業の削除を含まないため）。同じスコープで複数の target（フックなら複数のエージェント）に入れていても 1 と数えます。
+- `current`（`project` / `global`）— 今そのスキルを管理しているスコープの数。毎回 manifest から数え、イベントから逆算しません（イベントは台帳ができる前の導入や手作業の削除を含まないため）。同じスコープで複数の target（フックなら複数のエージェント、テンプレートなら複数の場所）に入れていても 1 と数えます。テンプレートは manifest の代わりに `skill-tools.templates.lock` から数え、`--global` は対象にしません。手でコピーしただけのものは数えません。
 - `unmanaged` — そのスキルの管理外のコピーを持つスコープの数。`skills installed --unmanaged` の判定で `identical`、または同名のカタログスキルが 1 つだけの `modified` になったものです（同名が複数ある `modified` はどのスキルか決まらないので数えません）。1 スコープ 1 と数えます。manifest を持たないディレクトリは台帳に無いので数えません。スキルだけで、`--offline` では数えません。
 - `installs` / `removes` / `updates` — スコープ `project` / `global` の `install` / `remove` / `update` イベントの件数。`reinstall`・`adopt`・スコープ `store`（`store update`）は数えません。フックはエージェントごとに 1 件です。`--since YYYY-MM-DD` はその日のローカル時刻 0 時以降のイベントだけを数えます（`current` は常に今の値）。
   - `updates` は更新の操作の回数で、そのスキルにリンクしているプロジェクトの数ではありません。リンクの entry はストアの entry を 1 回更新すれば全プロジェクトに効くので、`skills update --all-projects` でも `update` を記録するのは最初に更新したプロジェクトだけです。
 - 未導入 — カタログにあって上の数がすべて 0 のスキルも行として出します（`catalog` 列 `yes`）。逆に、manifest やイベントにあってカタログに無い ID は `catalog` 列 `no` です。`--offline` ではカタログを読まないので、未導入の行は出ず `catalog` 列は `-` です。フックは `distributable: false` のものをカタログに含めません。
-- 単位は canonical ID（フックはフック ID）です。canonical ID が変わったスキル（スキルの移動・再編）は、旧 ID と新 ID を別のスキルとして数えます。
+- 単位は canonical ID（フックはフック ID、テンプレートは名前）です。canonical ID が変わったスキル（スキルの移動・再編）は、旧 ID と新 ID を別のスキルとして数えます。
 
 台帳のスコープのうち、ディレクトリが無い（`missing`）・manifest が無い（`no-manifest`）・manifest が読めない（`unreadable`）・ホームやその祖先（`home`）のものは数えず、外した件数を stderr に `warning:` で出します。`events.jsonl` の壊れた行も飛ばして件数を stderr に出し、集計は止めません。管理外のコピーの照合に失敗したスコープ（source が読めないなど）も、件数と理由を stderr に出して続けます。台帳や `events.jsonl` 自体が読めないときは終了コード `2`、カタログの source が読めないときは `3` です。
 

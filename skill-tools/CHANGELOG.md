@@ -8,6 +8,18 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.26.0 - 2026-12-23
+
+### Added
+
+- `feedback add` がテンプレートを受け付ける（`--kind template`）。source の版と、このプロジェクトに入っている版を記録する。`feedback list` は今の版と並べる。
+- `projects report --kind template`: テンプレートごとの今の導入数と、導入・更新・削除の累計回数。
+
+### Changed
+
+- **`templates install` / `update` / `remove` を `events.jsonl` に記録し、既定で収集 API へ送る**。送るのは操作・テンプレート名・版・プロジェクトのハッシュなどで、ファイル名や衝突の有無は送らない。止め方は今までと同じ（[docs/telemetry.md](docs/telemetry.md)）。
+- `--kind` を付けない `feedback add` がテンプレートも探す。同じ名前のスキルやツールがあれば、候補を出して止まる。
+
 ## 0.25.0 - 2026-12-23
 
 ### Added

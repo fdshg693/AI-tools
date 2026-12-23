@@ -170,7 +170,8 @@ def test_unknown_name_exits_2(
     assert captured.out == ""
     assert (
         "Check names with `skill-tools skills list`, `skill-tools tools list`, "
-        "`skill-tools workflows list`, or `skill-tools hooks list --all`."
+        "`skill-tools workflows list`, `skill-tools hooks list --all`, or "
+        "`skill-tools templates list`."
     ) in captured.err
     assert not fb_dir.exists()
 

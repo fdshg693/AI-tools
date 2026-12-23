@@ -1,4 +1,4 @@
-"""Record managed scopes and skill/hook events after a command has succeeded.
+"""Record managed scopes and skill/hook/template events after a command has succeeded.
 
 The CLI layer (not ``installer``) calls these, so store placements done through
 the installer are never counted as project installs. Every call runs after the
@@ -22,6 +22,7 @@ from ..install.manifest import MANIFEST_RELATIVE_PATH
 from ..install.scope import InstallScope, is_home_or_ancestor
 from ..projects import Event, record_event, record_scope, source_label
 from ..telemetry import queue_event
+from ..templates.install import TemplateOperation
 from ..templates.lock import has_template_lock
 
 _HOOK_INSTALL_VERBS = {"install", "seed", "keep-seed", "register"}
@@ -183,5 +184,25 @@ def record_hook_changes(
                 root=root,
                 agent=agent,
                 source=source_label(sources.get((hook_id, agent))),
+            )
+        )
+
+
+def record_template_changes(scope: InstallScope, operations: Iterable[TemplateOperation]) -> None:
+    """One event per template that a templates command installed, updated, or removed."""
+
+    if not _is_managed_scope(scope):
+        return
+    kind, root = _scope_fields(scope)
+    for item in operations:
+        _record(
+            Event(
+                kind="template",
+                operation=item.operation,
+                id=item.name,
+                scope=kind,
+                root=root,
+                source=source_label(item.source),
+                version=item.version,
             )
         )

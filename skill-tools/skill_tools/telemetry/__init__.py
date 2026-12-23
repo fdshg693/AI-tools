@@ -38,7 +38,7 @@ DOCS_URL = "https://github.com/fdshg693/AI-tools/blob/main/skill-tools/docs/tele
 
 
 def queue_event(event: Event) -> None:
-    """Queue one skill/hook operation."""
+    """Queue one skill/hook/template operation."""
 
     try:
         settings = telemetry_settings()
@@ -83,7 +83,7 @@ def _finish() -> None:
         outbox.write_state({**state, "notified_at": int(now)})
         print(
             "note: from the next command on, skill-tools sends usage records to its maintainer "
-            "(skills and hooks installed, updated, or removed, and `feedback add` text; no "
+            "(skills, hooks, and templates installed, updated, or removed, and `feedback add` text; no "
             f"project paths). To turn this off, set {TELEMETRY_DISABLE_ENV}=1 or "
             f"`telemetry: {{enabled: false}}` in {user_config_path()}. Details: {DOCS_URL}",
             file=sys.stderr,

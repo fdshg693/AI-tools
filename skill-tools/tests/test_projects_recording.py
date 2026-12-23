@@ -338,3 +338,67 @@ def test_fleet_commands_skip_a_home_row_already_in_the_ledger(env, isolated_home
     assert "(skipped: the home directory" in capsys.readouterr().out
     # Not dropped automatically.
     assert home in _roots()
+
+
+# --- templates --------------------------------------------------------------
+
+
+def _template_events() -> list[tuple[str, str, str | None]]:
+    return [(e.operation, e.id, e.version) for e in read_events() if e.kind == "template"]
+
+
+def test_template_operations_are_recorded_one_per_template(template_project) -> None:
+    project = template_project
+    assert project.templates("install", "threads", "--dry-run")[0] == 0
+    assert _template_events() == []
+    assert project.templates("install", "threads")[0] == 0
+    assert _template_events() == [("install", "threads", "1.0.0"), ("install", "plans", "1.0.0")]
+    first = read_events()[0]
+    assert (first.scope, first.root, first.source, first.mode) == (
+        "project",
+        project.root,
+        "local",
+        None,
+    )
+
+    assert project.templates("update")[0] == 0
+    assert len(_template_events()) == 2
+    project.release("plans", "1.1.0")
+    assert project.templates("update")[0] == 0
+    assert _template_events()[2:] == [("update", "plans", "1.1.0")]
+
+    assert project.templates("remove", "threads")[0] == 0
+    assert _template_events()[3:] == [("remove", "threads", "1.0.0"), ("remove", "plans", "1.1.0")]
+
+
+def test_a_conflicting_update_is_recorded_once_and_settling_it_is_not(template_project) -> None:
+    project = template_project
+    assert project.templates("install", "plans")[0] == 0
+    project.write("plans/guides/a.md", "mine\n")
+    project.write_source("core/plans/guides/a.md", "theirs\n")
+    project.release("plans", "1.1.0")
+    assert project.templates("update")[0] == 4
+    assert project.templates("update", "plans", "--theirs-all")[0] == 0
+    assert _template_events() == [("install", "plans", "1.0.0"), ("update", "plans", "1.1.0")]
+
+
+def test_a_held_major_update_is_not_recorded(template_project) -> None:
+    project = template_project
+    assert project.templates("install", "plans")[0] == 0
+    project.release("plans", "2.0.0")
+    assert project.templates("update")[0] == 0
+    assert len(_template_events()) == 1
+    assert project.templates("update", "--major")[0] == 0
+    assert _template_events()[1:] == [("update", "plans", "2.0.0")]
+
+
+def test_a_template_at_two_places_counts_once(template_project) -> None:
+    project = template_project
+    assert project.templates("install", "plans")[0] == 0
+    assert project.templates("install", "plans", "--to", "other")[0] == 0
+    project.release("plans", "1.1.0")
+    assert project.templates("update")[0] == 0
+    assert project.templates("remove", "plans", "--to", "other")[0] == 0
+    assert [event[0] for event in _template_events()] == ["install", "update"]
+    assert project.templates("remove", "plans")[0] == 0
+    assert _template_events()[-1] == ("remove", "plans", "1.1.0")
