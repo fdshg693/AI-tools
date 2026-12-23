@@ -202,7 +202,7 @@ meta:
 - inspecting-python-libraries
 ---
 name: inspecting-python-libraries
-description: "Downloads a PyPI wheel and writes a local file-tree index so the agent can read a Python library's distribution as a primary source. Use when you need to inspect shipped files, public module surface, or implementation — not docs. Triggers: wheel をダウンロードする, 配布物の中身を読む, inspect a published package, read the actual source of a PyPI library. Prefer `use-context` for official docs, setup, and migration guides; `grep-app` for how other repos use the library."
+description: "Downloads a PyPI distribution (wheel, or sdist when there is no wheel) and writes a local index of its files, public names, and signatures so the agent can read a Python library as a primary source. Also locates one definition by name and compares two versions. Use when you need to inspect shipped files, public module surface, signatures, implementation, or what changed between versions — not docs. Triggers: wheel をダウンロードする, 配布物の中身を読む, inspect a published package, read the actual source of a PyPI library. Prefer `use-context` for official docs, setup, and migration guides; `grep-app` for how other repos use the library."
 
 # 前提条件: `pyinspect` が PATH 上にインストール済み
 # (`uv tool install --editable tools/pyinspect`)であること。このスキルはインストール・
@@ -220,7 +220,7 @@ meta:
   requires_skills: none
   status: experimental
   description: no description
-  version: 1.0.6
+  version: 1.0.7
 ---
 
 - interactive-cli-wrapper
