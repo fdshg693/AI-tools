@@ -7,8 +7,11 @@ separate distribution and is deliberately not imported: the glob rules and the
 "never distributed" files below must stay the same as there, or a file that
 passed the check would not be delivered.
 
-Only problems that would make an install wrong are errors here. Authoring checks
-(a glob that matches nothing, CHANGELOG, section headings) stay in that checker.
+Only problems that would make an install wrong are errors here. An unknown
+top-level key is a warning, so a later release can add one without stopping this
+one; a change that older releases must not ignore raises ``schema`` instead.
+Authoring checks (a typo in a key, a glob that matches nothing, CHANGELOG,
+section headings) stay in that checker.
 Listing reads one file per template; the distributed files come from the file
 listing alone, so a GitHub source needs no extra request for them.
 """
@@ -16,6 +19,7 @@ listing alone, so a GitHub source needs no extra request for them.
 from __future__ import annotations
 
 import re
+import sys
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import PurePosixPath
@@ -95,7 +99,12 @@ def matches(path: str, patterns: Iterable[str]) -> bool:
 
 def _check_declaration(data: Mapping[str, Any], label: str) -> None:
     unknown = sorted(data.keys() - _KNOWN_KEYS)
-    _require(not unknown, f"{label} contains unknown keys: {', '.join(unknown)}")
+    if unknown:
+        print(
+            f"warning: {label}: ignoring unknown keys: {', '.join(unknown)}; "
+            "a newer skill-tools may support them",
+            file=sys.stderr,
+        )
     missing = [key for key in _REQUIRED_KEYS if key not in data]
     _require(not missing, f"{label} is missing keys: {', '.join(missing)}")
     for key in _STRING_KEYS:

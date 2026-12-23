@@ -8,6 +8,12 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.26.1 - 2026-12-24
+
+### Changed
+
+- `template.toml` に知らないキーがあっても、警告を stderr に出して無視する。以前は 1 件あるだけで、すべてのテンプレートが使えなくなった。`schema` が `1` 以外のときは、これまでどおりエラーになる。
+
 ## 0.26.0 - 2026-12-23
 
 ### Added

@@ -148,7 +148,6 @@ def test_glob_rules(pattern: str, path: str, expected: bool) -> None:
         ({"registry": "a: [\n"}, "invalid YAML"),
         ({"plans": "schema =\n"}, "plans/template.toml is not valid UTF-8 TOML"),
         ({"plans": PLANS.replace("schema = 1", "schema = 2\nnew = 1")}, "unsupported schema 2"),
-        ({"plans": PLANS.replace("schema = 1", "seeds = []\nschema = 1")}, "unknown keys: seeds"),
         ({"plans": PLANS.replace('install_to = "plans"\n', "")}, "missing keys: install_to"),
         ({"plans": PLANS.replace("1.2.0", "1.2.0-beta")}, "must be X.Y.Z"),
         ({"plans": PLANS.replace('"Write plans"', '" "')}, "description must be a non-empty"),
@@ -167,6 +166,22 @@ def test_glob_rules(pattern: str, path: str, expected: bool) -> None:
 def test_validation_is_strict(tmp_path: Path, changes: dict[str, str], message: str) -> None:
     with pytest.raises(CatalogError, match=message):
         load_template_catalog(LocalSource(write_templates(tmp_path, **changes)))
+
+
+def test_unknown_keys_are_ignored_with_a_warning(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = LocalSource(write_templates(tmp_path))
+    expected = load_template_catalog(source)
+    assert capsys.readouterr().err == ""
+
+    # A value and a table, as a later release may add them.
+    newer = PLANS.replace("schema = 1", 'schema = 1\nnotes = ["x"]') + '\n[[parts]]\nname = "a"\n'
+    write_templates(tmp_path, plans=newer)
+
+    assert load_template_catalog(source) == expected
+    err = capsys.readouterr().err
+    assert "warning: templates/core/plans/template.toml: ignoring unknown keys: notes, parts" in err
 
 
 def test_github_source_reads_submodule_templates_with_one_request_each(
