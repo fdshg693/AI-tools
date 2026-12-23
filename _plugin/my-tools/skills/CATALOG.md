@@ -209,7 +209,7 @@ description: "Downloads a PyPI distribution (wheel, or sdist when there is no wh
 # セットアップは一切行わない。API キー不要。`PYINSPECT_MAX_BYTES` は任意上書き
 # （未設定でも動く。requires_env には書かない）。
 # このスキルの設計意図・前提条件の背景は同階層の README.md 参照（人間のメンテナ向け）。
-allowed-tools: "Bash(pyinspect *)"
+allowed-tools: "Bash(pyinspect *) PowerShell(pyinspect *)"
 meta:
   tag: []
   requires_repo_tools: pyinspect
@@ -220,14 +220,14 @@ meta:
   requires_skills: none
   status: experimental
   description: no description
-  version: 1.0.8
+  version: 1.0.9
 ---
 
 - interactive-cli-wrapper
 ---
 name: interactive-cli-wrapper
 description: Drive an interactive (TTY-only, REPL-style) CLI process from an AI agent one Bash-tool call per turn — start it as a background session, send one line of input, wait for the turn to settle, get the accumulated output back. Use when a CLI has no non-interactive/print flag and must be operated as a live REPL (e.g. Cursor CLI's `agent` run without `-p`). Not for one-shot non-interactive delegation to Cursor CLI (use cursor-cli-use for `agent -p`) and not for CLIs that already support a scriptable non-interactive mode.
-allowed-tools: Bash(icw *), Bash(agent *)
+allowed-tools: Bash(icw *), Bash(agent *), PowerShell(icw *), PowerShell(agent *)
 disable-model-invocation: true
 # 前提条件: `icw`コマンドがPATH上にインストール済み（`uv tool install --editable tools/interactive-cli-wrapper`）であること。
 # このスキルはインストール・セットアップは一切行わない。実体は tools/interactive-cli-wrapper/ を参照。
@@ -245,7 +245,7 @@ meta:
   requires_skills: none
   status: stable
   description: no description
-  version: 1.1.2
+  version: 1.1.3
 ---
 
 - linear-cli

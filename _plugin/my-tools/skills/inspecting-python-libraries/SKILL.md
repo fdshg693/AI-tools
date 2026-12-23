@@ -7,7 +7,7 @@ description: "Downloads a PyPI distribution (wheel, or sdist when there is no wh
 # セットアップは一切行わない。API キー不要。`PYINSPECT_MAX_BYTES` は任意上書き
 # （未設定でも動く。requires_env には書かない）。
 # このスキルの設計意図・前提条件の背景は同階層の README.md 参照（人間のメンテナ向け）。
-allowed-tools: "Bash(pyinspect *)"
+allowed-tools: "Bash(pyinspect *) PowerShell(pyinspect *)"
 meta:
   tag: []
   requires_repo_tools: pyinspect
@@ -18,7 +18,7 @@ meta:
   requires_skills: none
   status: experimental
   description: no description
-  version: 1.0.8
+  version: 1.0.9
 ---
 
 ## エントリポイント: `pyinspect` コマンド

@@ -1,7 +1,7 @@
 ---
 name: interactive-cli-wrapper
 description: Drive an interactive (TTY-only, REPL-style) CLI process from an AI agent one Bash-tool call per turn — start it as a background session, send one line of input, wait for the turn to settle, get the accumulated output back. Use when a CLI has no non-interactive/print flag and must be operated as a live REPL (e.g. Cursor CLI's `agent` run without `-p`). Not for one-shot non-interactive delegation to Cursor CLI (use cursor-cli-use for `agent -p`) and not for CLIs that already support a scriptable non-interactive mode.
-allowed-tools: Bash(icw *), Bash(agent *)
+allowed-tools: Bash(icw *), Bash(agent *), PowerShell(icw *), PowerShell(agent *)
 disable-model-invocation: true
 # 前提条件: `icw`コマンドがPATH上にインストール済み（`uv tool install --editable tools/interactive-cli-wrapper`）であること。
 # このスキルはインストール・セットアップは一切行わない。実体は tools/interactive-cli-wrapper/ を参照。
@@ -19,7 +19,7 @@ meta:
   requires_skills: none
   status: stable
   description: no description
-  version: 1.1.2
+  version: 1.1.3
 ---
 
 # interactive-cli-wrapper (`icw`) の使い方
