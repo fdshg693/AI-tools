@@ -12,7 +12,6 @@ from .manifest_entries import make_entry
 from .manifest_verify import installation_missing, verify_entry, verify_managed_entry
 from .plan import InstallPlan, _validate_plan_target
 from .state import (
-    _journal_path,
     _project_install_lock,
     _safe_project_entry_path,
     load_project_manifest,
@@ -21,9 +20,8 @@ from .state import (
 )
 from .transaction import (
     LINK_TRANSACTION_SCHEMA_VERSION,
-    _remove_directory,
     _tree_hashes,
-    _write_journal,
+    journaled_transaction,
     recover_transaction,
 )
 from ..models import InstallError, SkillBundle
@@ -223,71 +221,17 @@ def execute_remove_locked(
         ]
         if len(current) != len(selected_paths):
             raise InstallError("managed manifest changed before remove; refusing changes")
-        forget = {path.casefold() for path in missing}
-        operations: list[dict] = []
-        moved: list[dict] = []
-        for entry in current:
-            if keep_files:
-                if entry["mode"] == "link":
-                    raise InstallError(
-                        f"--keep-files cannot be used with a link entry: {entry['installPath']}"
-                    )
-                continue
-            if entry["installPath"].casefold() in forget:
-                if not installation_missing(root, entry):
-                    raise InstallError(
-                        "managed installation reappeared after it was found missing; "
-                        f"refusing changes: {entry['installPath']}"
-                    )
-                continue
-            target = verify_managed_entry(root, entry, force=force)
-            moved.append(entry)
-            if entry["mode"] == "link":
-                operations.append(
-                    {
-                        "kind": "link",
-                        "target": target.relative_to(root).as_posix(),
-                        "backup": (
-                            target.parent / f".{target.name}.skill-tools-backup-{uuid.uuid4().hex}"
-                        )
-                        .relative_to(root)
-                        .as_posix(),
-                        "linkTarget": str(link_target(target)),
-                        "hadTarget": True,
-                        "replaced": False,
-                    }
-                )
-                continue
-            operations.append(
-                {
-                    "target": target.relative_to(root).as_posix(),
-                    "incoming": (target.parent / f".{target.name}.unused-{uuid.uuid4().hex}")
-                    .relative_to(root)
-                    .as_posix(),
-                    "backup": (
-                        target.parent / f".{target.name}.skill-tools-backup-{uuid.uuid4().hex}"
-                    )
-                    .relative_to(root)
-                    .as_posix(),
-                    "hadTarget": True,
-                    "replaced": False,
-                    "newFiles": {},
-                }
-            )
-        path = manifest_path(root, state_dir=state_dir)
-        before = path.read_text(encoding="utf-8") if path.exists() else None
-        journal_file = _journal_path(root, state_dir=state_dir)
-        journal = {
-            "schemaVersion": LINK_TRANSACTION_SCHEMA_VERSION
-            if any(operation.get("kind") == "link" for operation in operations)
-            else 1,
-            "phase": "applying",
-            "manifestBefore": before,
-            "operations": operations,
-        }
-        _write_journal(journal_file, journal)
-        try:
-            for entry, operation in zip(moved, operations, strict=True):
+        moved = _select_removals(root, current, force=force, missing=missing, keep_files=keep_files)
+        operations = [_removal_operation(root, entry, target) for entry, target in moved]
+        has_link = any(operation.get("kind") == "link" for operation in operations)
+        with journaled_transaction(
+            root,
+            operations,
+            schema_version=LINK_TRANSACTION_SCHEMA_VERSION if has_link else 1,
+            os_error_message="could not remove managed skill directory",
+            state_dir=state_dir,
+        ) as record:
+            for (entry, _), operation in zip(moved, operations, strict=True):
                 target = _safe_project_entry_path(root, operation["target"])
                 backup = _safe_project_entry_path(root, operation["backup"])
                 # Re-check after the lock and immediately before moving the directory
@@ -295,32 +239,80 @@ def execute_remove_locked(
                 verify_managed_entry(root, entry, force=force)
                 target.rename(backup)
                 operation["replaced"] = True
-                _write_journal(journal_file, journal)
+                record()
             retained = [
                 entry
                 for entry in manifest["entries"]
                 if entry["installPath"].casefold() not in selected_paths
             ]
-            write_manifest(path, validate_manifest({**manifest, "entries": retained}))
-            journal["phase"] = "committed"
-            _write_journal(journal_file, journal)
-            for operation in operations:
-                _remove_directory(_safe_project_entry_path(root, operation["backup"]))
-            journal_file.unlink(missing_ok=True)
-        except Exception as exc:
-            try:
-                recover_transaction(root, state_dir=state_dir)
-            except Exception as recovery_exc:
-                raise InstallError(f"{exc}; transaction recovery stopped: {recovery_exc}") from exc
-            if isinstance(exc, InstallError):
-                raise
-            if isinstance(exc, OSError):
-                raise InstallError(f"could not remove managed skill directory: {exc}") from exc
-            raise
+            write_manifest(
+                manifest_path(root, state_dir=state_dir),
+                validate_manifest({**manifest, "entries": retained}),
+            )
     except InstallError:
         raise
     except OSError as exc:
         raise InstallError(f"could not remove managed skill directory: {exc}") from exc
+
+
+def _select_removals(
+    root: Path,
+    entries: list[dict],
+    *,
+    force: bool,
+    missing: Collection[str],
+    keep_files: bool,
+) -> list[tuple[dict, Path]]:
+    """The entries whose files must go, with their verified install paths.
+
+    Entries left out are only dropped from the manifest (``keep_files``, or
+    planned as ``missing`` and still absent).
+    """
+
+    forget = {path.casefold() for path in missing}
+    selected: list[tuple[dict, Path]] = []
+    for entry in entries:
+        if keep_files:
+            if entry["mode"] == "link":
+                raise InstallError(
+                    f"--keep-files cannot be used with a link entry: {entry['installPath']}"
+                )
+            continue
+        if entry["installPath"].casefold() in forget:
+            if not installation_missing(root, entry):
+                raise InstallError(
+                    "managed installation reappeared after it was found missing; "
+                    f"refusing changes: {entry['installPath']}"
+                )
+            continue
+        selected.append((entry, verify_managed_entry(root, entry, force=force)))
+    return selected
+
+
+def _removal_operation(root: Path, entry: dict, target: Path) -> dict:
+    """The journal operation that moves one installed skill to its backup."""
+
+    def sibling(label: str) -> str:
+        path = target.parent / f".{target.name}.{label}-{uuid.uuid4().hex}"
+        return path.relative_to(root).as_posix()
+
+    if entry["mode"] == "link":
+        return {
+            "kind": "link",
+            "target": target.relative_to(root).as_posix(),
+            "backup": sibling("skill-tools-backup"),
+            "linkTarget": str(link_target(target)),
+            "hadTarget": True,
+            "replaced": False,
+        }
+    return {
+        "target": target.relative_to(root).as_posix(),
+        "incoming": sibling("unused"),
+        "backup": sibling("skill-tools-backup"),
+        "hadTarget": True,
+        "replaced": False,
+        "newFiles": {},
+    }
 
 
 def _execute_install_locked(
@@ -334,10 +326,6 @@ def _execute_install_locked(
     root = cwd.resolve()
     manifest_file = manifest_path(root, state_dir=state_dir)
     manifest = load_project_manifest(root, state_dir=state_dir)
-    previous_manifest = (
-        manifest_file.read_text(encoding="utf-8") if manifest_file.exists() else None
-    )
-    journal_file = _journal_path(root, state_dir=state_dir)
     operations: list[dict] = []
     for item in plan:
         item.target.parent.mkdir(parents=True, exist_ok=True)
@@ -355,14 +343,13 @@ def _execute_install_locked(
                 "newFiles": {},
             }
         )
-    journal = {
-        "schemaVersion": 1,
-        "phase": "applying",
-        "manifestBefore": previous_manifest,
-        "operations": operations,
-    }
-    _write_journal(journal_file, journal)
-    try:
+    with journaled_transaction(
+        root,
+        operations,
+        schema_version=1,
+        os_error_message="could not replace skill directory",
+        state_dir=state_dir,
+    ) as record:
         for item, operation in zip(plan, operations, strict=True):
             incoming = _safe_project_entry_path(root, operation["incoming"])
             incoming.mkdir()
@@ -373,7 +360,7 @@ def _execute_install_locked(
                     f"staged skill bundle contains an unsupported symlink: {incoming}"
                 )
             operation["newFiles"] = hashes
-            _write_journal(journal_file, journal)
+            record()
 
         for item, operation in zip(plan, operations, strict=True):
             _validate_plan_target(item, root, overwrite)
@@ -385,7 +372,7 @@ def _execute_install_locked(
             target.parent.mkdir(parents=True, exist_ok=True)
             incoming.rename(target)
             operation["replaced"] = True
-            _write_journal(journal_file, journal)
+            record()
 
         entries = list(manifest["entries"])
         for item in plan:
@@ -410,18 +397,3 @@ def _execute_install_locked(
             ]
             entries.append(entry)
         write_manifest(manifest_file, validate_manifest({**manifest, "entries": entries}))
-        journal["phase"] = "committed"
-        _write_journal(journal_file, journal)
-        for operation in operations:
-            _remove_directory(_safe_project_entry_path(root, operation["backup"]))
-        journal_file.unlink(missing_ok=True)
-    except Exception as exc:
-        try:
-            recover_transaction(root, state_dir=state_dir)
-        except Exception as recovery_exc:
-            raise InstallError(f"{exc}; transaction recovery stopped: {recovery_exc}") from exc
-        if isinstance(exc, InstallError):
-            raise
-        if isinstance(exc, OSError):
-            raise InstallError(f"could not replace skill directory: {exc}") from exc
-        raise

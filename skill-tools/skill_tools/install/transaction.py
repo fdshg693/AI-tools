@@ -7,7 +7,8 @@ import json
 import os
 import shutil
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
 from .manifest import validate_manifest, write_manifest
@@ -132,6 +133,74 @@ def _recover_link_operation(project: Path, operation: dict) -> None:
         raise InstallError(f"interrupted transaction backup is missing; refusing cleanup: {target}")
 
 
+def _finish_committed(
+    project: Path, state_directory: Path, journal: dict, journal_path: Path
+) -> None:
+    """Drop the backups of a committed transaction, then its journal."""
+
+    for operation in journal["operations"]:
+        backup = operation.get("backup")
+        if isinstance(backup, str):
+            if operation.get("kind") == "file":
+                _remove_path(_file_backup_path(project, state_directory, journal, backup))
+            else:
+                _remove_directory(_safe_project_entry_path(project, backup))
+    journal_path.unlink(missing_ok=True)
+
+
+@contextmanager
+def journaled_transaction(
+    project: Path,
+    operations: list[dict],
+    *,
+    schema_version: int,
+    os_error_message: str,
+    state_dir: Path | None = None,
+) -> Iterator[Callable[[], None]]:
+    """Journal ``operations`` around the body that applies them.
+
+    The body applies the operations, calls the yielded function to rewrite the
+    journal whenever it has updated one of them (when to record is part of each
+    operation's recovery contract), and writes the new manifest last. Leaving
+    the body commits and drops the backups. Any ``Exception`` runs
+    ``recover_transaction``, which decides from the journal on disk whether to
+    roll back or to finish the cleanup; an ``OSError`` is then reported as an
+    ``InstallError`` starting with ``os_error_message``. An interrupt
+    (``KeyboardInterrupt``) leaves the journal for the next managed operation.
+    The caller must hold the project lock and have run ``recover_transaction``.
+    """
+
+    root = project.resolve()
+    manifest_file = manifest_path(root, state_dir=state_dir)
+    journal_file = _journal_path(root, state_dir=state_dir)
+    journal = {
+        "schemaVersion": schema_version,
+        "phase": "applying",
+        "manifestBefore": manifest_file.read_text(encoding="utf-8")
+        if manifest_file.exists()
+        else None,
+        "operations": operations,
+    }
+
+    def record() -> None:
+        _write_journal(journal_file, journal)
+
+    record()  # nothing has changed yet, so a failure here needs no recovery
+    try:
+        yield record
+        journal["phase"] = "committed"
+        record()
+        _finish_committed(root, manifest_file.parent, journal, journal_file)
+    except Exception as exc:
+        try:
+            recover_transaction(root, state_dir=state_dir)
+        except Exception as recovery_exc:
+            raise InstallError(f"{exc}; transaction recovery stopped: {recovery_exc}") from exc
+        if isinstance(exc, OSError):
+            raise InstallError(f"{os_error_message}: {exc}") from exc
+        raise
+
+
 def recover_transaction(project: Path, *, state_dir: Path | None = None) -> None:
     """Roll back an interrupted transaction or finish cleanup after commit."""
 
@@ -168,14 +237,7 @@ def recover_transaction(project: Path, *, state_dir: Path | None = None) -> None
 
     state_directory = _state_directory(project, state_dir)
     if journal["phase"] == "committed":
-        for operation in journal["operations"]:
-            backup = operation.get("backup")
-            if isinstance(backup, str):
-                if operation.get("kind") == "file":
-                    _remove_path(_file_backup_path(project, state_directory, journal, backup))
-                else:
-                    _remove_directory(_safe_project_entry_path(project, backup))
-        journal_path.unlink(missing_ok=True)
+        _finish_committed(project, state_directory, journal, journal_path)
         return
 
     for operation in reversed(journal["operations"]):
@@ -293,17 +355,13 @@ def execute_file_transaction(
                 "applied": False,
             }
         )
-    journal_file = _journal_path(root, state_dir=state_dir)
-    journal = {
-        "schemaVersion": FILE_TRANSACTION_SCHEMA_VERSION,
-        "phase": "applying",
-        "manifestBefore": manifest_file.read_text(encoding="utf-8")
-        if manifest_file.exists()
-        else None,
-        "operations": operations,
-    }
-    _write_journal(journal_file, journal)
-    try:
+    with journaled_transaction(
+        root,
+        operations,
+        schema_version=FILE_TRANSACTION_SCHEMA_VERSION,
+        os_error_message="could not update managed hook files",
+        state_dir=state_dir,
+    ) as record:
         for (_, content), operation in zip(changes, operations, strict=True):
             target = _safe_project_path(root, operation["target"])
             if operation["backup"] is not None:
@@ -318,21 +376,5 @@ def execute_file_transaction(
             elif operation["backup"] is None:
                 target.unlink(missing_ok=True)
             operation["applied"] = True
-            _write_journal(journal_file, journal)
+            record()
         write_manifest(manifest_file, validated)
-        journal["phase"] = "committed"
-        _write_journal(journal_file, journal)
-        for operation in operations:
-            if operation["backup"] is not None:
-                _remove_path(_safe_state_path(state_directory, operation["backup"]))
-        journal_file.unlink(missing_ok=True)
-    except Exception as exc:
-        try:
-            recover_transaction(root, state_dir=state_dir)
-        except Exception as recovery_exc:
-            raise InstallError(f"{exc}; transaction recovery stopped: {recovery_exc}") from exc
-        if isinstance(exc, InstallError):
-            raise
-        if isinstance(exc, OSError):
-            raise InstallError(f"could not update managed hook files: {exc}") from exc
-        raise
