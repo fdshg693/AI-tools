@@ -91,12 +91,8 @@ def resolve_link(raw: str, source_path: str, files: Collection[str]) -> Resolved
     index = as_file_index(files)
     source_dir = _parent(source_path)
 
-    hit = _lookup_cascade(path_part, source_dir, index)
-    if hit is not None:
-        return ResolvedLink(resolved=hit, confidence=EXACT, anchor=anchor)
-
-    if not PurePosixPath(path_part).suffix:
-        hit = _lookup_cascade(f"{path_part}.md", source_dir, index)
+    for variant in written_variants(path_part):
+        hit = _lookup_cascade(variant, source_dir, index)
         if hit is not None:
             return ResolvedLink(resolved=hit, confidence=EXACT, anchor=anchor)
 
@@ -127,6 +123,16 @@ def directories_of(files: Collection[str]) -> frozenset[str]:
                 break
             parent = _parent(parent)
     return frozenset(dirs)
+
+
+def written_variants(path_part: str) -> list[str]:
+    """The written path forms to try, in order.
+
+    Shared by the resolver and the on-disk check of ``check``.
+    """
+    if not PurePosixPath(path_part).suffix:
+        return [path_part, f"{path_part}.md"]
+    return [path_part]
 
 
 def _lookup_cascade(path_part: str, source_dir: str, index: FileIndex) -> str | None:

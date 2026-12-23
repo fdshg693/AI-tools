@@ -23,6 +23,7 @@ from .resolve import (
     fallback_candidates,
     narrow_candidates,
     resolve_link,
+    written_variants,
 )
 from .scan import is_script_file, list_git_files, read_source_text, stored_links_from_text
 from .store import StoredEdge, GraphStore
@@ -133,9 +134,8 @@ def _finding_for_edge(
 def _exists_on_disk(root: Path, raw: str, source: str) -> bool:
     """Whether the written path names a file or directory on disk.
 
-    Mirrors the exact steps of the resolver (source-relative, then
-    root-relative, each also with ``.md`` appended when there is no
-    extension), but joins OS paths so ``..`` may leave the root.
+    Tries the resolver's ``written_variants``, source-relative and then
+    root-relative, but joins OS paths so ``..`` may leave the root.
     """
     path_part, _anchor = _split_target(raw)
     rel_parts = [part for part in path_part.split("/") if part]
@@ -146,9 +146,7 @@ def _exists_on_disk(root: Path, raw: str, source: str) -> bool:
         source_dir = _parent(source)
         bases.append(_abs(root, source_dir) if source_dir else root)
     bases.append(root)
-    variants = [rel_parts]
-    if not PurePosixPath(path_part).suffix:
-        variants.append([*rel_parts[:-1], f"{rel_parts[-1]}.md"])
+    variants = [variant.split("/") for variant in written_variants("/".join(rel_parts))]
     for base in bases:
         for parts in variants:
             try:
