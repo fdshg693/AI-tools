@@ -47,6 +47,7 @@
 - [azspeech](azspeech/README.md) — Azure AI Speech の音声合成（将来は音声認識も）
 - [interactive-cli-wrapper](interactive-cli-wrapper/README.md) — `repo-tools.yaml` のキーは `icw`
 - [linear-cli](linear-cli/README.md)
+- [npminspect](npminspect/README.md) — npm パッケージの取得と索引（PyPI 版が `pyinspect`）
 - [pyinspect](pyinspect/README.md)
 - [skill-tools](skill-tools/README.md)
 - [textgraph](textgraph/README.md)
