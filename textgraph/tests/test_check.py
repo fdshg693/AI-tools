@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from textgraph.check import RenameDestinations, git_rename_destinations
+from textgraph.check import RenameDestinations, _exists_on_disk, git_rename_destinations
 from textgraph.cli import main
 
 
@@ -888,6 +889,90 @@ def test_check_json_counts_external_and_lists_it_with_flag(
     shown = json.loads(capsys.readouterr().out)
     assert shown["external"] == hidden["external"]
     assert sum(f["status"] == "external" for f in shown["findings"]) == shown["external"]
+
+
+@pytest.mark.parametrize(
+    ("existing", "raw", "source", "expected"),
+    [
+        # Source-relative, then root-relative.
+        ("docs/a.md", "a.md", "docs/x.md", True),
+        ("a.md", "a.md", "docs/x.md", True),
+        ("a.md", "a.md", "x.md", True),
+        ("other/a.md", "a.md", "docs/x.md", False),
+        # A leading "/" is root-relative only.
+        ("a.md", "/a.md", "docs/x.md", True),
+        ("docs/a.md", "/a.md", "docs/x.md", False),
+        # ".md" is appended to the last non-empty part without an extension.
+        ("docs/g.md", "g", "docs/x.md", True),
+        ("g.md", "g#part", "docs/x.md", True),
+        ("foo.md", "foo/", "x.md", True),
+        ("a/b.md", "a//b", "x.md", True),
+        (".cfg.md", ".cfg", "x.md", True),
+        ("a.txt.md", "a.txt", "x.md", False),
+        # ".." may leave the root.
+        ("../outside.md", "../outside.md", "x.md", True),
+        ("../outside.md", "../outside", "x.md", True),
+        # ".." is normalized away even through a directory that is absent.
+        ("a.md", "absent/../a.md", "x.md", True),
+    ],
+)
+def test_exists_on_disk(
+    tmp_path: Path, write, existing: str, raw: str, source: str, expected: bool
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    write(root, existing, "x\n")
+    assert _exists_on_disk(root, raw, source) is expected
+
+
+@pytest.mark.parametrize("raw", ["", "#anchor", "/", "//"])
+def test_exists_on_disk_is_false_for_empty_path(tmp_path: Path, raw: str) -> None:
+    assert _exists_on_disk(tmp_path, raw, "docs/x.md") is False
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("g", ["docs/g", "docs/g.md", "g", "g.md"]),
+        ("/g", ["g", "g.md"]),
+        ("foo/", ["docs/foo", "docs/foo.md", "foo", "foo.md"]),
+        ("g.txt", ["docs/g.txt", "g.txt"]),
+        ("", []),
+    ],
+)
+def test_exists_on_disk_probe_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raw: str, expected: list[str]
+) -> None:
+    probed: list[str] = []
+
+    def missing(path: str) -> bool:
+        probed.append(Path(path).relative_to(tmp_path).as_posix())
+        return False
+
+    monkeypatch.setattr(os.path, "exists", missing)
+    result = _exists_on_disk(tmp_path, raw, "docs/x.md")
+    monkeypatch.undo()
+    assert result is False
+    assert probed == expected
+
+
+@pytest.mark.parametrize("error", [OSError, ValueError])
+def test_exists_on_disk_tries_next_candidate_after_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: type[Exception]
+) -> None:
+    probed: list[str] = []
+
+    def failing_first(path: str) -> bool:
+        probed.append(path)
+        if len(probed) == 1:
+            raise error("boom")
+        return True
+
+    monkeypatch.setattr(os.path, "exists", failing_first)
+    result = _exists_on_disk(tmp_path, "g", "docs/x.md")
+    monkeypatch.undo()
+    assert result is True
+    assert len(probed) == 2
 
 
 def test_check_clean_repo_json_is_empty(
