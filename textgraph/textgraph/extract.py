@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 _INLINE = re.compile(
@@ -37,35 +38,10 @@ def extract_links(text: str) -> list[ExtractedLink]:
     occupied: list[tuple[int, int]] = []
     found: list[tuple[int, ExtractedLink]] = []
 
-    for match in _INLINE.finditer(masked):
-        dest = _clean_dest(match.group("dest"))
-        if dest is None:
-            continue
-        kind = "image" if match.group("img") else "markdown"
+    for match, kind, dest in _bracket_links(masked):
         occupied.append(match.span())
         found.append(
             (match.start(), ExtractedLink(raw=dest, kind=kind, line=_line_at(text, match.start())))
-        )
-
-    for match in _REF.finditer(masked):
-        dest = _clean_dest(match.group("dest"))
-        if dest is None:
-            continue
-        occupied.append(match.span())
-        found.append(
-            (match.start(), ExtractedLink(raw=dest, kind="ref", line=_line_at(text, match.start())))
-        )
-
-    for match in _WIKI.finditer(masked):
-        dest = _clean_dest(match.group("dest"))
-        if dest is None:
-            continue
-        occupied.append(match.span())
-        found.append(
-            (
-                match.start(),
-                ExtractedLink(raw=dest, kind="wiki", line=_line_at(text, match.start())),
-            )
         )
 
     for match in _AT.finditer(masked):
@@ -80,6 +56,17 @@ def extract_links(text: str) -> list[ExtractedLink]:
 
     found.sort(key=lambda item: item[0])
     return [link for _, link in found]
+
+
+def _bracket_links(masked: str) -> Iterator[tuple[re.Match[str], str, str]]:
+    """Yield (match, kind, dest) for local `[...]` links: inline, image, ref, wiki."""
+    for pattern, plain_kind in ((_INLINE, "markdown"), (_REF, "ref"), (_WIKI, "wiki")):
+        for match in pattern.finditer(masked):
+            dest = _clean_dest(match.group("dest"))
+            if dest is None:
+                continue
+            kind = "image" if match.groupdict().get("img") else plain_kind
+            yield match, kind, dest
 
 
 def _line_at(text: str, offset: int) -> int:
