@@ -39,13 +39,16 @@ from pyinspect_core.importer import (
     run_isolated_import,
 )
 from pyinspect_core.index import (
+    collapse_tests,
     extract_wheel,
     format_file_tree,
+    format_large_files,
     iter_tree_entries,
     recommended_paths,
     render_index,
     upsert_import_section,
 )
+from pyinspect_core.layout import find_roots, typed_summary
 from pyinspect_core.pypi import (
     ProjectRelease,
     UsageError,
@@ -165,12 +168,18 @@ def _write_index_file(
     import_lines: list[str] | None,
 ) -> None:
     tree_root = directory / TREE_DIRNAME
-    entries = iter_tree_entries(tree_root, directory)
+    roots = find_roots(tree_root)
+    # Collapse before the tree limit applies, so tests cannot use up the entries.
+    entries = collapse_tests(
+        iter_tree_entries(tree_root, directory), roots, prefix=f"{TREE_DIRNAME}/"
+    )
     text = render_index(
         release,
         state=state,
         reason=reason,
+        typed=typed_summary(tree_root, roots),
         tree_lines=format_file_tree(entries),
+        large_lines=format_large_files(entries),
         recommended=recommended_paths(tree_root, directory),
         import_lines=import_lines,
     )

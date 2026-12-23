@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pyinspect_core.config import IMPORT_TIMEOUT_SECONDS
+from pyinspect_core.layout import find_roots
 
 # Importing a third-party wheel can run arbitrary code (sitecustomize, C
 # extensions, import-time side effects). Cap the wait so a hang cannot pin
@@ -37,7 +38,7 @@ class ImportResult:
 
 
 def infer_modules(tree_root: Path) -> list[str]:
-    """``*.dist-info/top_level.txt``, then top-level packages. Deterministic order."""
+    """``*.dist-info/top_level.txt``, then the detected roots. Deterministic order."""
     names: list[str] = []
     if tree_root.is_dir():
         for top_level in sorted(tree_root.glob("*.dist-info/top_level.txt")):
@@ -48,15 +49,7 @@ def infer_modules(tree_root: Path) -> list[str]:
     if names:
         return names
 
-    if tree_root.is_dir():
-        for path in sorted(tree_root.iterdir()):
-            if not path.is_dir():
-                continue
-            if path.name.endswith(".dist-info") or path.name.endswith(".data"):
-                continue
-            if (path / "__init__.py").is_file() and path.name not in names:
-                names.append(path.name)
-    return names
+    return [root.name for root in find_roots(tree_root) if root.is_importable]
 
 
 def resolve_module(tree_root: Path, module: str | None) -> tuple[str | None, str]:

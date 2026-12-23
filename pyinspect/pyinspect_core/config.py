@@ -26,4 +26,8 @@ IMPORT_TIMEOUT_SECONDS = 60
 TREE_ENTRY_LIMIT = 2000
 RECOMMENDED_PATH_LIMIT = 8
 
+# Source files worth searching instead of reading in full.
+LARGE_FILE_BYTES = 50_000
+LARGE_FILE_LIMIT = 10
+
 PYPI_JSON_BASE = "https://pypi.org/pypi"

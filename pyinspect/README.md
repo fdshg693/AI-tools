@@ -47,8 +47,12 @@ pyinspect beautifulsoup4 --import --module bs4
 - stdout: `index.md` のパス 1 行だけ（Windows でも `/` 区切り）。本文は出さない
 - キャッシュ: `temp/py-inspect/<pep503-name>/<version>/`（相対パスは cwd 基準）
 - 自動削除なし
-- `index.md` の必須節: Metadata / Status / File tree / Recommended paths。`--import` 時だけ Import
-- 推奨パスは決定的に最大 8 件: 配布物直下の `README*`、中身がある `py.typed`、トップレベルパッケージの `__init__.py`（`_` 始まりより通常名を先に、空き枠があれば複数）、`*.dist-info/METADATA`
+- `index.md` の必須節: Metadata / Status / File tree / Large files / Recommended paths。`--import` 時だけ Import
+- パッケージのルートは、上から辿って最初に `__init__.py` か `__init__.pyi` があるディレクトリ（`google/cloud/storage` のような名前空間パッケージや `*-stubs` も拾う）と、直下の `.py`・`.pyi`。`_` 始まりと `tests`・`test` は、ほかにルートが無いときだけ選ぶ
+- 推奨パスは決定的に最大 8 件: 配布物直下の `README*`、ルートの入口のファイル（`.py` と `.pyi` の両方があれば `.py`）、`*.dist-info/METADATA`（1 枠を確保）
+- Metadata の `Typed`: `py.typed` があれば `yes`、中身が `partial` なら `partial`、無ければ `no`。`*-stubs` は `py.typed` が無くても `yes`。ルートごとに違えば `<名前>: <値>` を並べる。実体が無ければ `(unknown)`
+- File tree では、`tests`・`test` という名前のディレクトリを、件数と合計バイト数の 1 行に畳む（ルートとして選んだものは畳まない。`testing` も畳まない）。畳んだ後の 2,000 件で打ち切る。ファイル自体は `tree/` に残る
+- Large files: 50,000 バイト以上の `.py`・`.pyi` を大きい順に最大 10 件。畳んだテストは除く
 
 完了の印は `index.md` と同階層の `.complete`。書き込みは `<version>.tmp-<pid>/` に行ってから置換する。印が無い／壊れているキャッシュはミスとして消して取り直す。
 
@@ -97,6 +101,7 @@ tools/pyinspect/
 │   ├── environment.py
 │   ├── pypi.py               ← specifier / JSON / wheel 選択 / GET
 │   ├── cache.py
+│   ├── layout.py             ← パッケージのルート・型の有無・テストの検出
 │   ├── index.py
 │   ├── importer.py
 │   └── inspect.py

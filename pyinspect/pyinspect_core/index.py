@@ -1,13 +1,26 @@
-"""Build ``index.md``: metadata, status, file tree, recommended paths, import."""
+"""Build ``index.md``: metadata, status, file tree, large files, recommended paths, import."""
 
 from __future__ import annotations
 
 import zipfile
 from collections.abc import Iterable
 from pathlib import Path
+from typing import NamedTuple
 
-from pyinspect_core.config import RECOMMENDED_PATH_LIMIT, TREE_ENTRY_LIMIT
+from pyinspect_core.config import (
+    LARGE_FILE_BYTES,
+    LARGE_FILE_LIMIT,
+    RECOMMENDED_PATH_LIMIT,
+    TREE_ENTRY_LIMIT,
+)
+from pyinspect_core.layout import Root, collapsible_test_dir, find_roots
 from pyinspect_core.pypi import ProjectRelease
+
+
+class TreeEntry(NamedTuple):
+    name: str
+    size: int
+    collapsed_files: int = 0  # > 0: a folded directory; ``size`` is its total
 
 
 def extract_wheel(wheel_path: Path, dest: Path) -> None:
@@ -21,25 +34,64 @@ def _posix_rel(path: Path, root: Path) -> str:
     return path.relative_to(root).as_posix()
 
 
-def iter_tree_entries(tree_root: Path, cache_root: Path) -> list[tuple[str, int]]:
+def iter_tree_entries(tree_root: Path, cache_root: Path) -> list[TreeEntry]:
     if not tree_root.is_dir():
         return []
-    entries: list[tuple[str, int]] = []
+    entries: list[TreeEntry] = []
     for path in sorted(tree_root.rglob("*")):
         if not path.is_file():
             continue
-        entries.append((_posix_rel(path, cache_root), path.stat().st_size))
+        entries.append(TreeEntry(_posix_rel(path, cache_root), path.stat().st_size))
     return entries
 
 
-def format_file_tree(entries: list[tuple[str, int]], *, limit: int = TREE_ENTRY_LIMIT) -> list[str]:
+def collapse_tests(
+    entries: list[TreeEntry], roots: list[Root], *, prefix: str = ""
+) -> list[TreeEntry]:
+    """Fold each test directory into one entry, at the position of its first file.
+
+    ``prefix`` is the part of every name that precedes the tree-relative path.
+    """
+    folded: dict[str, TreeEntry] = {}
+    for entry in entries:
+        parts = tuple(entry.name.removeprefix(prefix).split("/"))
+        test_dir = collapsible_test_dir(parts, roots)
+        if test_dir is None:
+            folded[entry.name] = entry
+            continue
+        name = f"{prefix}{'/'.join(test_dir)}/"
+        previous = folded.get(name, TreeEntry(name, 0))
+        folded[name] = TreeEntry(name, previous.size + entry.size, previous.collapsed_files + 1)
+    return list(folded.values())
+
+
+def format_file_tree(entries: list[TreeEntry], *, limit: int = TREE_ENTRY_LIMIT) -> list[str]:
     if not entries:
         return ["- (none)"]
-    shown = entries[:limit]
-    lines = [f"- {name} ({size} bytes)" for name, size in shown]
+    lines = [
+        f"- {entry.name} (collapsed: {entry.collapsed_files} files, {entry.size} bytes)"
+        if entry.collapsed_files
+        else f"- {entry.name} ({entry.size} bytes)"
+        for entry in entries[:limit]
+    ]
     if len(entries) > limit:
         lines.append(f"- (truncated: showing {limit} of {len(entries)} entries)")
     return lines
+
+
+def format_large_files(entries: list[TreeEntry]) -> list[str]:
+    """Largest Python sources first. Pass collapsed entries so tests stay out."""
+    large = [
+        entry
+        for entry in entries
+        if not entry.collapsed_files
+        and entry.size >= LARGE_FILE_BYTES
+        and entry.name.endswith((".py", ".pyi"))
+    ]
+    large.sort(key=lambda entry: (-entry.size, entry.name))
+    return [f"- {entry.name} ({entry.size} bytes)" for entry in large[:LARGE_FILE_LIMIT]] or [
+        "- (none)"
+    ]
 
 
 def recommended_paths(tree_root: Path, cache_root: Path) -> list[str]:
@@ -54,21 +106,7 @@ def recommended_paths(tree_root: Path, cache_root: Path) -> list[str]:
     )
     found.extend(readmes)
 
-    typed = sorted(p for p in tree_root.rglob("py.typed") if p.is_file() and p.stat().st_size > 0)
-    found.extend(typed)
-
-    top_packages = [
-        p
-        for p in tree_root.iterdir()
-        if p.is_dir()
-        and not p.name.endswith(".dist-info")
-        and not p.name.endswith(".data")
-        and (p / "__init__.py").is_file()
-    ]
-    regular = sorted(p for p in top_packages if not p.name.startswith("_"))
-    private = sorted(p for p in top_packages if p.name.startswith("_"))
-    packages = regular if regular else private
-    inits = [p / "__init__.py" for p in packages]
+    inits = [root.entry for root in find_roots(tree_root)]
 
     metas = sorted(tree_root.glob("*.dist-info/METADATA"))
     reserved = 1 if metas else 0
@@ -95,7 +133,9 @@ def render_index(
     *,
     state: str,
     reason: str,
+    typed: str,
     tree_lines: Iterable[str],
+    large_lines: Iterable[str],
     recommended: Iterable[str],
     import_lines: Iterable[str] | None = None,
 ) -> str:
@@ -125,6 +165,7 @@ def render_index(
         f"- Requires-Dist:{dist_field}",
         f"- Home-page: {release.home_page or '(none)'}",
         yanked_line,
+        f"- Typed: {typed}",
         "",
         "## Status",
         "",
@@ -134,6 +175,10 @@ def render_index(
         "## File tree",
         "",
         *tree_lines,
+        "",
+        "## Large files",
+        "",
+        *large_lines,
         "",
         "## Recommended paths",
         "",
