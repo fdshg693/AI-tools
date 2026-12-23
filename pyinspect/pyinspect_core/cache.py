@@ -33,6 +33,7 @@ class CacheState:
     import_wheel: str | None
     import_done: bool
     import_ok: bool
+    import_module: str | None = None  # also None in caches from older versions
 
     def to_json(self) -> str:
         return (
@@ -45,6 +46,7 @@ class CacheState:
                     "import_wheel": self.import_wheel,
                     "import_done": self.import_done,
                     "import_ok": self.import_ok,
+                    "import_module": self.import_module,
                 },
                 ensure_ascii=False,
                 indent=2,
@@ -62,6 +64,7 @@ class CacheState:
             import_wheel=data.get("import_wheel") or None,
             import_done=bool(data.get("import_done")),
             import_ok=bool(data.get("import_ok")),
+            import_module=data.get("import_module") or None,
         )
 
 

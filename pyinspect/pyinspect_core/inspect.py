@@ -243,6 +243,7 @@ def _apply_import(
         )
     state.import_done = True
     state.import_ok = result.ok
+    state.import_module = result.module
     write_state(directory, state)
 
 
@@ -290,8 +291,9 @@ def run_inspect(
                     reason=reason,
                     import_lines=_import_lines_from_index(index_path),
                 )
-                retry_import = do_import and not (existing.import_done and existing.import_ok)
-                if retry_import:
+                requested, _error = resolve_module(final / TREE_DIRNAME, module)
+                reusable = existing.import_ok and existing.import_module == requested
+                if do_import and not reusable:
                     wheel_path = None
                     if import_wheel is not None:
                         wheel_path = _ensure_wheel(
@@ -306,11 +308,6 @@ def run_inspect(
                     _apply_import(final, snap_release, existing, result)
                     code = EXIT_SUCCESS if result.ok else EXIT_IMPORT_FAILED
                     return InspectOutcome(code, index_path)
-                if do_import:
-                    return InspectOutcome(
-                        EXIT_SUCCESS if existing.import_ok else EXIT_IMPORT_FAILED,
-                        index_path,
-                    )
                 return InspectOutcome(EXIT_SUCCESS, index_path)
 
         if existing is not None and existing.status == "metadata-only" and not fetch:
@@ -371,6 +368,7 @@ def run_inspect(
                     import_wheel=stored_import,
                     import_done=bool(do_import),
                     import_ok=bool(import_result is not None and import_result.ok),
+                    import_module=import_result.module if import_result is not None else None,
                 ),
             )
             atomic_replace(staging, final)

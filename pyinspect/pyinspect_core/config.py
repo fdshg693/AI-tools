@@ -19,9 +19,13 @@ DEFAULT_MAX_BYTES = 50_000_000
 
 DEFAULT_HTTP_TIMEOUT = 30.0
 
-# Isolated `--import` runs arbitrary package code in an ephemeral venv.
-# A hung import should not keep the CLI process alive.
+# `--import` installs the dependencies too, so downloads can take minutes. The import
+# itself runs arbitrary code; a hang should not keep the CLI process alive.
+INSTALL_TIMEOUT_SECONDS = 300
 IMPORT_TIMEOUT_SECONDS = 60
+# Skip dependency releases younger than this (maintenance/docs/dependency-policy.md).
+DEPENDENCY_COOLDOWN_DAYS = 7
+IMPORT_REASON_LIMIT = 500
 
 TREE_ENTRY_LIMIT = 2000
 RECOMMENDED_PATH_LIMIT = 8

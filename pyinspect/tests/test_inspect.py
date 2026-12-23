@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 
 from pyinspect_core.config import (
@@ -300,3 +301,73 @@ def test_import_size_exceeded_skips_entity(tmp_path: Path) -> None:
     )
     assert outcome.exit_code == EXIT_METADATA_ONLY
     assert not any(u.startswith("https://files.example.test/") for u in session.calls)
+
+
+class _RecordingImporter:
+    def __init__(self) -> None:
+        self.modules: list[str] = []
+
+    def __call__(self, _wheel: Path, module: str) -> ImportResult:
+        self.modules.append(module)
+        return ImportResult(True, module, [f"FROM_{module}"], "")
+
+
+def test_other_module_is_imported_again(tmp_path: Path) -> None:
+    session, _ = _session_for(wheel=build_wheel_bytes(modules=["alpha", "beta"]))
+    importer = _RecordingImporter()
+
+    def inspect(module: str | None):
+        return run_inspect(
+            "demo",
+            do_import=True,
+            module=module,
+            output_dir=tmp_path,
+            session=session,
+            import_runner=importer,
+        )
+
+    for module in ("alpha", "beta", "beta"):
+        outcome = inspect(module)
+        assert outcome.exit_code == EXIT_SUCCESS
+        text = outcome.index_path.read_text(encoding="utf-8")
+        assert text.count("## Import\n") == 1
+        assert f"FROM_{module}" in text
+    assert importer.modules == ["alpha", "beta"]
+
+    # Without --module the name is still ambiguous, whatever was imported before.
+    assert inspect(None).exit_code == EXIT_IMPORT_FAILED
+
+
+def test_inferred_and_explicit_module_share_the_result(tmp_path: Path) -> None:
+    session, _ = _session_for()
+    importer = _RecordingImporter()
+    for module in (None, "demo", None):
+        outcome = run_inspect(
+            "demo",
+            do_import=True,
+            module=module,
+            output_dir=tmp_path,
+            session=session,
+            import_runner=importer,
+        )
+        assert outcome.exit_code == EXIT_SUCCESS
+    assert importer.modules == ["demo"]
+
+
+def test_import_without_a_recorded_module_is_redone(tmp_path: Path) -> None:
+    session, _ = _session_for()
+    importer = _RecordingImporter()
+    kwargs = {
+        "do_import": True,
+        "output_dir": tmp_path,
+        "session": session,
+        "import_runner": importer,
+    }
+    first = run_inspect("demo", **kwargs)
+    marker = first.index_path.parent / ".complete"
+    state = json.loads(marker.read_text(encoding="utf-8"))
+    del state["import_module"]
+    marker.write_text(json.dumps(state), encoding="utf-8")
+
+    assert run_inspect("demo", **kwargs).exit_code == EXIT_SUCCESS
+    assert importer.modules == ["demo", "demo"]

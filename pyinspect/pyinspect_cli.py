@@ -52,8 +52,10 @@ def build_parser() -> argparse.ArgumentParser:
         dest="do_import",
         action="store_true",
         help=(
-            "Also install the selected wheel into an ephemeral venv (no deps) "
-            "and list public names. Off by default."
+            "Also install the wheel and its dependencies (wheels only, released at "
+            "least 7 days ago) into an ephemeral venv, import it, and list public "
+            "names. This runs code from the package and its dependencies with your "
+            "OS permissions. Off by default."
         ),
     )
     parser.add_argument(

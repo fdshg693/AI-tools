@@ -15,7 +15,7 @@ pyinspect --help
 - Python 3.11+ / uv
 - `requests` / `packaging` / `python-dotenv`（下記インストールで入る）
 - API キー不要（PyPI JSON と files.pythonhosted.org は公開）
-- `--import` を使うときだけ、PATH 上の `uv`（隔離 venv の作成と `uv pip install`）
+- `--import` を使うときだけ、PATH 上の `uv`（隔離 venv の作成と `uv pip install`）と、依存を取るための PyPI への接続
 
 ## インストール
 
@@ -36,11 +36,15 @@ pyinspect requests
 # 版ピン
 pyinspect requests==2.32.3
 
-# 隔離 venv で公開名だけ列挙（既定では走らない）
+# 隔離 venv に依存ごと入れて import し、公開名を列挙（既定では走らない）
 pyinspect beautifulsoup4 --import --module bs4
 ```
 
 `--module` は `--import` 必須。推定（`*.dist-info/top_level.txt`）が 0 件または 2 件以上のときも `--module` が要る。
+
+`--import` は、対象のパッケージに加えて**依存のコードも実行する**。隔離されるのは Python の環境だけで、ファイルやネットワークへの権限は実行したユーザーと同じ。公開名・シグネチャは Public surface（静的解析）で足りることが多いので、実行時に決まる名前を知りたいときだけ付ける。
+
+成功した結果はキャッシュし、同じモジュール名なら再利用する。別の `--module` を渡したときと、前回失敗したときは import し直す。
 
 ## 出力契約
 
@@ -77,10 +81,10 @@ pyinspect beautifulsoup4 --import --module bs4
 
 任意。`tools/pyinspect/.env.example` をコピーして `.env` を置ける（必須キーは無い）。
 
-| 変数                   | 既定              | 意味                                          |
-| ---------------------- | ----------------- | --------------------------------------------- |
-| `PYINSPECT_OUTPUT_DIR` | `temp/py-inspect` | キャッシュルート。相対パスは cwd 基準         |
-| `PYINSPECT_MAX_BYTES`  | `50000000`        | ダウンロード前に `urls[].size` と比較する上限 |
+| 変数                   | 既定              | 意味                                                                               |
+| ---------------------- | ----------------- | ---------------------------------------------------------------------------------- |
+| `PYINSPECT_OUTPUT_DIR` | `temp/py-inspect` | キャッシュルート。相対パスは cwd 基準                                              |
+| `PYINSPECT_MAX_BYTES`  | `50000000`        | ダウンロード前に `urls[].size` と比較する上限。`--import` で入れる依存には効かない |
 
 ## 取得の方針
 
@@ -89,20 +93,25 @@ pyinspect beautifulsoup4 --import --module bs4
 3. 読む用: `py3-none-any`（または `py2.py3-none-any`）の次に現行 interpreter タグに合う wheel、その次に他プラットフォーム。`--import` 用は現行 interpreter タグだけ
 4. `urls[].size` が上限超なら HTTP GET しない（metadata-only）
 5. 展開は zip。`setup.py` は実行しない
-6. `--import` は選んだ `.whl` だけ `uv pip install --no-deps --no-index`。依存は入れない。終わったら venv を消す
+6. `--import` は、選んだ `.whl` と依存を隔離 venv に入れて import し、終わったら venv を消す
+   - venv には pyinspect 自身と同じ Python を使う
+   - 依存は wheel だけを入れる（`--only-binary :all:`）。sdist のビルドで任意のコードが動くのを防ぐため
+   - 公開から 7 日未満の依存は入れない（`--exclude-newer`）。対象のパッケージ自身には効かない。同時に公開される組（boto3 と botocore など）の最新版は、このために失敗することがある
+   - uv の設定ファイルは読まない（`--no-config`）
+   - 制限時間は、venv の作成と導入がそれぞれ 300 秒、import が 60 秒
 
 版省略で latest が yanked なら実体を取らない。版ピンの yanked は取り、索引に記録する。
 
 ## 終了コード
 
-| code | 意味                                                                      |
-| ---- | ------------------------------------------------------------------------- |
-| 0    | 実体取得まで成功（`--import` なし、または import も成功）                 |
-| 1    | 実行時（ネットワーク・JSON 破損など）                                     |
-| 2    | 使い方（`--module` のみ、範囲指定など）                                   |
-| 3    | パッケージまたは版が PyPI で 404。パスは出さない                          |
-| 4    | metadata-only（wheel 無し・サイズ超過・yanked-latest）。`index.md` は書く |
-| 5    | 実体はあるが `--import` が失敗。パスは出す                                |
+| code | 意味                                                                                                                      |
+| ---- | ------------------------------------------------------------------------------------------------------------------------- |
+| 0    | 実体取得まで成功（`--import` なし、または import も成功）                                                                 |
+| 1    | 実行時（ネットワーク・JSON 破損など）                                                                                     |
+| 2    | 使い方（`--module` のみ、範囲指定など）                                                                                   |
+| 3    | パッケージまたは版が PyPI で 404。パスは出さない                                                                          |
+| 4    | metadata-only（wheel 無し・サイズ超過・yanked-latest）。`index.md` は書く                                                 |
+| 5    | 実体はあるが `--import` が失敗（依存の導入・import・モジュール名の推定）。理由は索引の Import 節に 1 行で書く。パスは出す |
 
 4 と 5 は非 0 でも stdout にパスを出す。呼び出し側はパスを Read してよい。
 
