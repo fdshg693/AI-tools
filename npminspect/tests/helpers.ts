@@ -67,6 +67,8 @@ export interface FakePackage {
 /** An npm registry in memory. It records the requested URLs. */
 export class FakeRegistry {
   readonly requests: string[] = [];
+  /** What the registry has for `@types/<name>`: a manifest, or undefined for nothing. */
+  types: Record<string, unknown> | undefined;
   offline = false;
   /** Runs before a tarball is sent. */
   onDownload: () => Promise<void> = async () => undefined;
@@ -87,6 +89,10 @@ export class FakeRegistry {
       await this.onDownload();
       const headers = this.sendLength ? { 'content-length': String(data.length) } : undefined;
       return new Response(new Uint8Array(data), headers ? { headers } : {});
+    }
+    const types = `@types/${name.replace(/^@/, '').replace('/', '__')}`;
+    if (this.types && url === `https://registry.npmjs.org/${types.replace('/', '%2f')}/latest`) {
+      return Response.json({ name: types, version: '1.0.0', ...this.types });
     }
     const base = `https://registry.npmjs.org/${name.replace('/', '%2f')}/`;
     if (!url.startsWith(base)) return Response.json('Not Found', { status: 404 });

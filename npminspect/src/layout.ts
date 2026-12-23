@@ -27,7 +27,7 @@ export interface TreeFile {
 }
 
 const VIRTUAL_ROOT = '/v';
-const TS_LIB_DIR = '/ts-lib';
+export const TS_LIB_DIR = '/ts-lib';
 const TYPE_EXTENSION = /\.(?:[cm]?ts|tsx)$/;
 const TEST_DIR_NAMES = new Set(['test', 'tests', '__tests__']);
 const BUNDLED_DIR_NAME = 'node_modules';
@@ -78,7 +78,8 @@ export class PackageHost implements ts.ModuleResolutionHost {
     }
     const libDir = path.dirname(ts.getDefaultLibFilePath({}));
     for (const lib of readdirSync(libDir)) {
-      if (/^lib\..*d\.ts$/.test(lib)) this.files.set(`${TS_LIB_DIR}/${lib}`, path.join(libDir, lib));
+      if (/^lib\..*d\.ts$/.test(lib))
+        this.files.set(`${TS_LIB_DIR}/${lib}`, path.join(libDir, lib));
     }
     this.dirs = directoriesOf(this.files.keys());
   }

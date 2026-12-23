@@ -10,6 +10,7 @@ export const INDEX_NAME = 'index.md';
 export const TREE_DIRNAME = 'tree';
 export const TARBALL_NAME = 'package.tgz';
 const RELEASE_NAME = 'registry.json';
+const TYPES_PACKAGE_NAME = 'types-package.json';
 /** Written last, so it also marks the directory as complete. */
 const STATE_NAME = '.complete';
 
@@ -128,6 +129,16 @@ async function writeAtomic(file: string, content: string): Promise<void> {
 
 export async function writeRelease(dir: string, release: Release): Promise<void> {
   await writeAtomic(path.join(dir, RELEASE_NAME), `${JSON.stringify(release, null, 2)}\n`);
+}
+
+/** Whether `@types/<name>` exists; undefined when nobody asked yet. */
+export function readTypesPackage(dir: string): boolean | undefined {
+  const found = readJson(path.join(dir, TYPES_PACKAGE_NAME))?.found;
+  return typeof found === 'boolean' ? found : undefined;
+}
+
+export async function writeTypesPackage(dir: string, found: boolean): Promise<void> {
+  await writeAtomic(path.join(dir, TYPES_PACKAGE_NAME), `${JSON.stringify({ found })}\n`);
 }
 
 export async function writeState(dir: string, state: CacheState): Promise<void> {

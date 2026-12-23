@@ -2,7 +2,7 @@
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { TREE_DIRNAME, isFetched, type CacheEntry } from './cache';
+import { TREE_DIRNAME, type CacheEntry } from './cache';
 import {
   LARGE_FILE_BYTES,
   LARGE_FILE_LIMIT,
@@ -13,7 +13,7 @@ import {
   TREE_ENTRY_LIMIT,
   oneLine,
 } from './config';
-import { findLayout, foldableDir, listTree, type Layout, type TreeFile } from './layout';
+import { foldableDir, type Layout, type TreeFile } from './layout';
 import { isObject, type JsonObject } from './registry';
 
 /** A file, or a folded directory with its totals. */
@@ -235,10 +235,18 @@ function metadataLines({ release }: CacheEntry, layout: Layout | undefined): str
   ];
 }
 
-export function renderIndex(entry: CacheEntry): string {
+/** What was read from the unpacked files. */
+export interface Contents {
+  files: TreeFile[];
+  layout: Layout;
+  /** Lines of the public surface section. */
+  surface: string[];
+}
+
+/** `contents` is undefined when there are no files. */
+export function renderIndex(entry: CacheEntry, contents: Contents | undefined): string {
   const treeDir = path.join(entry.dir, TREE_DIRNAME);
-  const files = isFetched(entry) ? listTree(treeDir) : [];
-  const layout = isFetched(entry) ? findLayout(entry.release.name, treeDir, files) : undefined;
+  const { files = [], layout, surface = [`- ${NONE}`] } = contents ?? {};
   // Fold before the tree limit applies, so that tests cannot use up the entries.
   const entries = layout ? foldTree(files, layout) : [];
   const recommended = layout ? recommendedPaths(files, layout) : [];
@@ -256,7 +264,7 @@ export function renderIndex(entry: CacheEntry): string {
       'Recommended paths',
       recommended.length ? recommended.map((name) => `- ${oneLine(PREFIX + name)}`) : [`- ${NONE}`],
     ],
-    ['Public surface', ['- (not supported yet)']],
+    ['Public surface', surface],
     ['Large files', formatLargeFiles(entries, treeDir)],
     ['File tree', formatTree(entries)],
   ];

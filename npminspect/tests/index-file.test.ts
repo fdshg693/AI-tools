@@ -8,7 +8,7 @@ import {
   recommendedPaths,
   renderIndex,
 } from '../src/index-file';
-import type { Layout } from '../src/layout';
+import { findLayout, listTree, type Layout } from '../src/layout';
 import { tempDir, writeFiles } from './helpers';
 
 const NO_ENTRIES: Layout = { entryPoints: [], unresolved: [] };
@@ -95,12 +95,19 @@ it('recommends the entry point before others, up to 8 paths', () => {
 });
 
 describe('renderIndex', () => {
-  const render = (dir: string, manifest: Record<string, unknown>) =>
-    renderIndex({
-      dir,
-      state: { status: 'fetched', reason: 'pkg.tgz' },
-      release: { checkedAt: '2026-01-01T00:00:00.000Z', name: '@s/pkg', version: '1.0.0', manifest },
-    });
+  const render = (dir: string, manifest: Record<string, unknown>) => {
+    const treeDir = path.join(dir, 'tree');
+    const files = listTree(treeDir);
+    const checkedAt = '2026-01-01T00:00:00.000Z';
+    return renderIndex(
+      {
+        dir,
+        state: { status: 'fetched', reason: 'pkg.tgz' },
+        release: { checkedAt, name: '@s/pkg', version: '1.0.0', manifest },
+      },
+      { files, layout: findLayout('@s/pkg', treeDir, files), surface: ['- a: b'] },
+    );
+  };
 
   it('has the sections in a fixed order', (t) => {
     const dir = tempDir(t);
@@ -115,6 +122,7 @@ describe('renderIndex', () => {
       '## File tree',
     ]);
     assert.match(markdown, /- Registry checked: 2026-01-01T00:00:00\.000Z/);
+    assert.match(markdown, /## Public surface\n\n- a: b\n/);
   });
 
   it('shows the metadata, whatever its types are', (t) => {

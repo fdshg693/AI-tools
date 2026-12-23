@@ -74,6 +74,15 @@ export const LARGE_FILE_LIMIT = 10;
 /** Above this average line length, a file cannot be read by line ranges. */
 export const MINIFIED_BYTES_PER_LINE = 300;
 
+/** Modules shown in the public surface, names of each, and characters of a line. */
+export const SURFACE_MODULE_LIMIT = 8;
+export const SURFACE_NAME_LIMIT = 200;
+export const SURFACE_LINE_LIMIT = 160;
+/** Names on one line: globals, modules that are not shown, and other names of a module. */
+export const SURFACE_LIST_LIMIT = 100;
+export const SURFACE_TIMEOUT_MS = 60_000;
+export const SURFACE_MEMORY_MB = 2048;
+
 export const PROJECT_CONFIG_NAME = '.npminspect.toml';
 const GLOBAL_CONFIG_NAME = 'config.toml';
 const CONFIG_HOME_ENV = 'NPMINSPECT_CONFIG_HOME';
@@ -176,7 +185,9 @@ function parseMaxBytes({ value, source }: Resolved): number {
   }
   const number = typeof value === 'string' && !/^\s*\d+\s*$/.test(value) ? NaN : Number(value);
   if (!Number.isSafeInteger(number) || number <= 0) {
-    throw new UsageError(`max_bytes must be a positive integer, got "${String(value)}" (${source})`);
+    throw new UsageError(
+      `max_bytes must be a positive integer, got "${String(value)}" (${source})`,
+    );
   }
   return number;
 }

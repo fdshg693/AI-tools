@@ -27,7 +27,10 @@ function setUp(t: TestContext, pkg: Partial<FakePackage> = {}) {
   };
 }
 
-describe('inspect', () => {
+// Each run starts a worker thread, and each test has its own directory.
+const PARALLEL = { concurrency: 4 };
+
+describe('inspect', PARALLEL, () => {
   it('stores the package and writes the index', async (t) => {
     const box = setUp(t);
     const outcome = await box.run('pkg');
@@ -40,6 +43,7 @@ describe('inspect', () => {
       'package.tgz',
       'registry.json',
       'tree',
+      'types-package.json',
     ]);
     assert.match(box.index(), /- State: fetched\n- Reason: pkg-1\.0\.0\.tgz \(\d+ bytes\)/);
   });
@@ -47,7 +51,10 @@ describe('inspect', () => {
   it('keeps a scope as its own directory', async (t) => {
     const box = setUp(t, { name: '@s/pkg' });
     const { indexPath } = await box.run('@s/pkg');
-    assert.equal(path.relative(box.outputDir, indexPath), path.join('@s', 'pkg', '1.0.0', 'index.md'));
+    assert.equal(
+      path.relative(box.outputDir, indexPath),
+      path.join('@s', 'pkg', '1.0.0', 'index.md'),
+    );
   });
 
   it('sends nothing for a cached version, and builds the index again', async (t) => {
@@ -68,7 +75,8 @@ describe('inspect', () => {
     await box.run('pkg');
     await box.run('pkg');
     await box.run('pkg@latest');
-    assert.equal(box.registry.requests.length, 4);
+    // Three lookups, the tarball, and one question for @types/pkg.
+    assert.equal(box.registry.requests.length, 5);
     assert.equal(box.registry.downloads, 1);
   });
 
@@ -150,6 +158,63 @@ describe('inspect', () => {
     assert.equal((await box.run('pkg')).exitCode, 0);
     assert.equal(existsSync(path.join(box.dir, 'tree', 'marker')), true);
     assert.deepEqual(readdirSync(path.join(box.outputDir, 'pkg')), ['1.0.0']);
+  });
+});
+
+describe('types package', PARALLEL, () => {
+  const line = (box: ReturnType<typeof setUp>) =>
+    /^- No type definitions.*$/m.exec(box.index())?.[0];
+
+  it('names the package with the types, and remembers it', async (t) => {
+    const box = setUp(t, { name: '@s/pkg' });
+    box.registry.types = {};
+    await box.run('@s/pkg');
+    assert.match(line(box)!, /Types: `npminspect @types\/s__pkg`$/);
+    box.registry.offline = true;
+    await box.run('@s/pkg@1.0.0');
+    assert.match(line(box)!, /Types: /);
+  });
+
+  it('does not name a deprecated stub or a missing package', async (t) => {
+    for (const types of [{ deprecated: 'has its own types' }, undefined]) {
+      const box = setUp(t);
+      box.registry.types = types;
+      await box.run('pkg');
+      assert.doesNotMatch(line(box)!, /@types/);
+    }
+  });
+
+  it('says so when it was never checked, until --refresh', async (t) => {
+    const box = setUp(t);
+    box.registry.types = {};
+    await box.run('pkg');
+    rmSync(path.join(box.dir, 'types-package.json'));
+    const before = box.registry.requests.length;
+    await box.run('pkg@1.0.0');
+    assert.equal(box.registry.requests.length, before);
+    assert.match(line(box)!, /`@types\/pkg` was not checked/);
+    await box.run('pkg@1.0.0', { refresh: true });
+    assert.match(line(box)!, /Types: /);
+  });
+
+  it('writes the index when the question fails', async (t) => {
+    const box = setUp(t);
+    const { fetch } = box.registry;
+    box.registry.fetch = (url, init) =>
+      url.includes('@types') ? Promise.reject(new TypeError('no')) : fetch(url, init);
+    assert.equal(
+      (await inspect('pkg', { ...box, maxBytes: 1e5, fetcher: box.registry.fetch })).exitCode,
+      0,
+    );
+    assert.match(line(box)!, /was not checked/);
+  });
+
+  it('does not ask for a package with type definitions', async (t) => {
+    const box = setUp(t, { data: tarball({ 'index.d.ts': 'export const a: 1;' }) });
+    await box.run('pkg');
+    assert.equal(box.registry.requests.length, 2);
+    assert.equal(line(box), undefined);
+    assert.match(box.index(), /- a: tree\/index\.d\.ts:1-1 const a: 1\n/);
   });
 });
 

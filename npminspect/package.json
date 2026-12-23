@@ -2,7 +2,7 @@
   "name": "npminspect",
   "version": "0.1.0",
   "private": true,
-  "description": "Download one npm package tarball and write a local index of its metadata, files, and entry points for reading",
+  "description": "Download one npm package tarball and write a local index of its metadata, files, entry points, and public names for reading",
   "type": "module",
   "engines": {
     "node": ">=22"

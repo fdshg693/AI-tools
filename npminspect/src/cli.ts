@@ -2,7 +2,7 @@
  * Entry point of `npminspect`: fetch one npm package and write an index.
  *
  * stdout is only the path of `index.md`. The index is an inventory (metadata, status, files,
- * paths to read first), not a summary of the package.
+ * public names, paths to read first), not a summary of the package.
  */
 
 import { readFileSync } from 'node:fs';
@@ -12,8 +12,9 @@ import { CliError, EXIT, describeSettings, errorText, loadSettings, processHost 
 
 const HELP = `Usage: npminspect <name>[@<version or dist-tag>] [options]
 
-Download one npm package tarball and write a local index of its metadata, entry points, and
-files. Prints only the path of index.md. Runs no package code and no install scripts.
+Download one npm package tarball and write a local index of its metadata, entry points,
+public names with signatures, and files. Prints only the path of index.md. Runs no package
+code and no install scripts.
 
 Arguments:
   <name>           npm package name. Without a version, the dist-tag "latest".

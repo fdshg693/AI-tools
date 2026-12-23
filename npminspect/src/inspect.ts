@@ -11,15 +11,18 @@ import {
   isFetched,
   loadEntry,
   placeEntry,
+  readTypesPackage,
   stagingDir,
   writeIndex,
   writeRelease,
   writeState,
+  writeTypesPackage,
   type CacheEntry,
   type CacheState,
 } from './cache';
-import { EXIT, RuntimeError, UNPACK_RATIO, errorText } from './config';
-import { deprecation, renderIndex } from './index-file';
+import { EXIT, NotFoundError, RuntimeError, UNPACK_RATIO, errorText } from './config';
+import { deprecation, renderIndex, type Contents } from './index-file';
+import { findLayout, listTree } from './layout';
 import {
   downloadTarball,
   fetchRelease,
@@ -31,6 +34,7 @@ import {
   type Release,
   type Specifier,
 } from './registry';
+import { formatSurface, readSurface, type TypesPackage } from './surface';
 
 export interface InspectOptions {
   outputDir: string;
@@ -128,15 +132,56 @@ async function store(release: Release, options: InspectOptions): Promise<CacheEn
   return entry;
 }
 
-async function finish(entry: CacheEntry): Promise<InspectOutcome> {
+/**
+ * Look for `@types/<name>`, once for each cached version. Without `fetcher`, only say what is
+ * known. A failed request must not stop the index.
+ */
+async function findTypesPackage(
+  { dir, release }: CacheEntry,
+  fetcher: Fetch | undefined,
+): Promise<TypesPackage> {
+  if (release.name.startsWith('@types/')) return { state: 'none' };
+  const name = `@types/${release.name.replace(/^@/, '').replace('/', '__')}`;
+  let found = readTypesPackage(dir);
+  if (found === undefined && fetcher) {
+    try {
+      // A deprecated one is an empty stub: the package has its own types by now.
+      const types = await fetchRelease({ name, tag: 'latest' }, fetcher);
+      found = !deprecation(types.manifest);
+    } catch (error) {
+      if (error instanceof NotFoundError) found = false;
+      else if (!(error instanceof RuntimeError)) throw error;
+    }
+    if (found !== undefined) await writeTypesPackage(dir, found);
+  }
+  if (found === undefined) return { state: 'unchecked', name };
+  return found ? { state: 'found', name } : { state: 'none' };
+}
+
+async function readContents(entry: CacheEntry, fetcher: Fetch | undefined): Promise<Contents> {
+  const { name } = entry.release;
+  const treeDir = path.join(entry.dir, TREE_DIRNAME);
+  const files = listTree(treeDir);
+  const layout = findLayout(name, treeDir, files);
+  const isTyped = layout.entryPoints.some((point) => point.types !== undefined);
+  const [surface, typesPackage] = await Promise.all([
+    readSurface({ name, treeDir, files, entryPoints: layout.entryPoints }),
+    isTyped ? undefined : findTypesPackage(entry, fetcher),
+  ]);
+  return { files, layout, surface: formatSurface(surface, typesPackage) };
+}
+
+/** `fetcher` is undefined when the command promises to send no requests. */
+async function finish(entry: CacheEntry, fetcher?: Fetch): Promise<InspectOutcome> {
   const { release, state, dir } = entry;
   const notes: string[] = [];
   const message = deprecation(release.manifest);
   if (message) notes.push(`${release.name}@${release.version} is deprecated: ${message}`);
   if (!isFetched(entry)) notes.push(`${state.status}: ${state.reason}`);
+  const contents = isFetched(entry) ? await readContents(entry, fetcher) : undefined;
   return {
     exitCode: isFetched(entry) ? EXIT.success : EXIT.metadataOnly,
-    indexPath: await writeIndex(dir, renderIndex(entry)),
+    indexPath: await writeIndex(dir, renderIndex(entry, contents)),
     notes,
   };
 }
@@ -149,8 +194,9 @@ export async function inspect(raw: string, options: InspectOptions): Promise<Ins
       const cached = loadEntry(cacheDir(root, spec.name, spec.version), spec.name);
       if (cached !== undefined && isFetched(cached)) return await finish(cached);
     }
-    const release = await lookUp(spec, root, options.fetcher ?? fetch);
-    return await finish(await store(release, options));
+    const fetcher = options.fetcher ?? fetch;
+    const release = await lookUp(spec, root, fetcher);
+    return await finish(await store(release, options), fetcher);
   } catch (error) {
     // A full disk or a missing permission; there is nothing more to say than the message.
     if (error instanceof Error && 'syscall' in error) throw new RuntimeError(errorText(error));

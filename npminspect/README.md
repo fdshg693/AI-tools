@@ -1,10 +1,8 @@
 # npminspect — npm パッケージの取得と索引
 
-npm で公開されているパッケージの **tarball を取得・展開**し、メタデータ・入口・ファイルツリー・先に読むパスを `index.md` に残す CLI。ドキュメントでは足りないときに、配布物の中身を一次ソースとして読むために使う。PyPI 版は [pyinspect](../pyinspect/README.md)。
+npm で公開されているパッケージの **tarball を取得・展開**し、メタデータ・入口・公開名とシグネチャ・ファイルツリー・先に読むパスを `index.md` に残す CLI。ドキュメントでは足りないときに、配布物の中身を一次ソースとして読むために使う。PyPI 版は [pyinspect](../pyinspect/README.md)。
 
 解釈・要約はしない。パッケージのコードもライフサイクルスクリプトも実行しない。stdout には `index.md` のパスだけを出し、中身はエージェントが Read する。
-
-公開名とシグネチャの一覧（Public surface）は未対応で、索引にはその旨だけを書く。
 
 ## 前提条件
 
@@ -50,19 +48,20 @@ npminspect --show-config
 - stderr: 失敗の理由、`deprecated` のメッセージ、metadata-only になった理由
 - キャッシュ: `temp/npm-inspect/<name>/<version>/`（既定では git ルートの下。スコープ付きは `@scope/name` の 2 段）。自動では削除しない
 
-| ファイル        | 内容                                                             |
-| --------------- | ---------------------------------------------------------------- |
-| `index.md`      | 索引。実行のたびに、下のファイルから作り直す                     |
-| `tree/`         | 展開したファイル                                                 |
-| `package.tgz`   | 検証済みの tarball                                               |
-| `registry.json` | レジストリの応答と取得日時                                       |
-| `.complete`     | 状態。完了の印を兼ねる。無いか壊れていれば、キャッシュを取り直す |
+| ファイル             | 内容                                                             |
+| -------------------- | ---------------------------------------------------------------- |
+| `index.md`           | 索引。実行のたびに、下のファイルから作り直す                     |
+| `tree/`              | 展開したファイル                                                 |
+| `package.tgz`        | 検証済みの tarball                                               |
+| `registry.json`      | レジストリの応答と取得日時                                       |
+| `types-package.json` | `@types/<name>` があるか。型定義の無いパッケージだけ             |
+| `.complete`          | 状態。完了の印を兼ねる。無いか壊れていれば、キャッシュを取り直す |
 
 ### 索引
 
 節は Metadata / Status / Recommended paths / Public surface / Large files / File tree の順。
 
-- Metadata の `Type definitions`: `bundled`（同梱）、`none`（無し）、一部の入口だけにあれば `bundled for 1 of 3 entry points`。`@types/<name>` があるかは調べない
+- Metadata の `Type definitions`: `bundled`（同梱）、`none`（無し）、一部の入口だけにあれば `bundled for 1 of 3 entry points`。`@types/<name>` は Public surface に書く
 - Metadata の `Entry points`: `exports` のキー（最大 30 件）。無ければ `.` だけ。`null` で塞がれたものは出ない
 - Metadata の `Install scripts`: `preinstall`・`install`・`postinstall` のうち、あるもの。実行はしない
 - Status の `State`: `fetched`、`metadata-only:over-size`、`metadata-only:unextractable`。`Reason` は使ったファイルとサイズか、実体が無い理由。`Registry checked` はレジストリの情報を取得した日時（UTC）
@@ -72,6 +71,30 @@ npminspect --show-config
   - `*` を含むパターン、`/` で終わるもの、`.json` は解決しない
 - Large files: 50,000 バイト以上の `.js`・`.cjs`・`.mjs`・`.ts`・`.cts`・`.mts` を大きい順に最大 10 件。1 行が平均 300 バイトを超えるものには `minified` と付く。行の範囲では読めない
 - File tree では、`test`・`tests`・`__tests__`（入口を含むものを除く）と、同梱の `node_modules` を、件数と合計バイト数の 1 行に畳む。25,000 バイトを超えるときは深いディレクトリから畳み、それでも収まらなければ打ち切って、その旨を書く。一覧に無いファイルも `tree/` にはある
+
+### Public surface
+
+入口（サブパス）ごとに、公開名・定義の場所（`パス:開始行-終了行`）・シグネチャを 1 行ずつ書く。TypeScript の型チェッカーで読むだけで、パッケージのコードは実行しない。
+
+- 型定義があればそれを読み、無ければ JavaScript（ES モジュールと CommonJS）を読む。`Entry` が読んだファイル
+- 再 export は、同じパッケージの中なら定義まで追う。値を先に、型だけの名前を後に並べる
+- シグネチャは宣言の本文から作る。コメントと関数・クラスの本体は省く。推論した型は書かない（依存が無いので `any` に化けるため）
+- `(type only)`: クラスや関数だが、`export type` で公開されているので値としては使えない。`interface` と `type` には付けない
+- `(N definitions)`: オーバーロードか、同じ名前の宣言の結合。種類が混ざるときは `(2 definitions: value, interface)` のように書き、値の宣言の場所を出す
+- `export =`: `export =` か `module.exports =` の値そのもの。その値のプロパティも公開名に数える
+- `external: <指定子>`: 依存からの再 export。依存は取得しないので、中身は分からない。`external: global` は標準ライブラリの型
+- `definition not found`: 定義の行が無い。`Record<…>` などから計算で作られた名前か、同梱されていないファイルからの再 export
+- `module`: 名前空間としての再 export（`export * as ns`）で、ファイル全体を指す
+- `Partial: <理由>`: 一覧が確実ではないという印。依存への `export *`（`vue` など）、実行しないと決まらない export（`lodash` など）、読めるファイルが無い入口に付く
+- `Same as`: 公開名と定義がすべて同じ入口。1 つにまとめる
+- 入口の型定義がモジュールでないとき（`@types/node`）は、`declare module "fs"` の名前ごとに並べる
+- `Globals`: 型定義がグローバルに足す名前。`Syntax errors`: 構文エラーのあるファイル。続きは読めているが、名前が欠けることがある
+- 上限は、入口 8 件、入口ごとに 200 件、1 行 160 文字。出なかった入口は名前だけを書く。長い関数は型を省いて `(types omitted)` と書き、それでも長ければ切る
+- 型定義が無ければ、`@types/<name>` の有無を 1 度だけレジストリに聞き、あればコマンドを書く。キャッシュだけで済む実行では聞かず、未確認と書く。`deprecated` のもの（中身の無いスタブ）は書かない
+
+解析は 60 秒・約 2 GB まで。超えたら `Not available` と理由を書き、索引のほかの節は作る。
+
+型定義に書かれていない名前（内部の API など）は出ない。逆に、型定義にあっても実行時には無い名前が出ることがある。
 
 ## 設定
 
@@ -128,7 +151,7 @@ pnpm typecheck
 pnpm build       # dist/
 ```
 
-- `typescript` は実行時にも使うので `dependencies` に置き、6.0 系に留める。7 系の解析 API は、OS ごとの実行ファイルを別プロセスで動かす別物のため
+- `typescript` は実行時にも使うので `dependencies` に置き、6.0 系に留める。7 系の解析 API は、OS ごとの実行ファイルを別プロセスで動かす別物のため。`program.ts` は型定義に無い内部の API も使うので、版を上げたら実際のパッケージで出力を確かめる
 - 実際のレジストリでの確認は、ビルド後に手で行う
 
 ```text
@@ -143,6 +166,10 @@ tools/npminspect/
 │   ├── archive.ts      # tarball の安全な展開
 │   ├── cache.ts        # キャッシュの配置・完了の印・置換
 │   ├── layout.ts       # 入口の解決・畳むディレクトリの判定
+│   ├── program.ts      # TypeScript のプログラムと、公開名の列挙・定義の追跡
+│   ├── signature.ts    # 宣言から 1 行のシグネチャを作る
+│   ├── surface-worker.ts # 解析の Worker のエントリ
+│   ├── surface.ts      # Worker の起動と、Public surface の書式
 │   └── index-file.ts   # index.md の組み立て
 └── tests/
 ```
