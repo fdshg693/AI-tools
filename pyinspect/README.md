@@ -61,13 +61,14 @@ pyinspect beautifulsoup4 --import --module bs4
 - キャッシュ: `temp/py-inspect/<pep503-name>/<version>/`（相対パスは cwd 基準）
 - 自動削除なし
 - Status の `Reason` は、使ったファイル名とサイズ（実体が無いときはその理由）。`PyPI checked` は、PyPI の情報を取得した日時（UTC）。日時の無い古いキャッシュでは `(unknown)`
-- `index.md` の必須節: Metadata / Status / File tree / Large files / Recommended paths / Public surface。`--import` 時だけ Import
+- `index.md` の必須節: Metadata / Status / Recommended paths / Public surface / Large files / File tree（この順）。`--import` 時だけ、最後に Import
 - パッケージのルートは、上から辿って最初に `__init__.py` か `__init__.pyi` があるディレクトリ（`google/cloud/storage` のような名前空間パッケージや `*-stubs` も拾う）と、直下の `.py`・`.pyi`。`_` 始まりと `tests`・`test` は、ほかにルートが無いときだけ選ぶ
 - sdist では、パッケージが `src/` の下にあればそこをルートの起点にする（`tree/src/demo/` の名前は `demo`）。`docs`・`examples`・`tests` などのディレクトリと、`setup.py`・`conftest.py`・`noxfile.py`・`test_*.py` などは、ほかに何も無くてもルートに選ばない。`lib/` など `src/` 以外の置き場所は判別しないので、名前が `lib.demo` のようになる
 - 推奨パスは決定的に最大 8 件: 配布物直下の `README*`、ルートの入口のファイル（`.py` と `.pyi` の両方があれば `.py`）、`*.dist-info/METADATA`（sdist では `PKG-INFO`。1 枠を確保）
 - Metadata の `Typed`: `py.typed` があれば `yes`、中身が `partial` なら `partial`、無ければ `no`。`*-stubs` は `py.typed` が無くても `yes`。ルートごとに違えば `<名前>: <値>` を並べる。実体が無ければ `(unknown)`
-- File tree では、`tests`・`test` という名前のディレクトリを、件数と合計バイト数の 1 行に畳む（ルートとして選んだものは畳まない。`testing` も畳まない）。畳んだ後の 2,000 件で打ち切る。ファイル自体は `tree/` に残る
-- Large files: 50,000 バイト以上の `.py`・`.pyi` を大きい順に最大 10 件。畳んだテストは除く
+- File tree では、`tests`・`test` という名前のディレクトリを、件数と合計バイト数の 1 行に畳む（ルートとして選んだものは畳まない。`testing` も畳まない）。ファイル自体は `tree/` に残る
+- File tree の節が 25,000 バイト（UTF-8）を超えるときは、上限に収まる最も深い段まで、深いディレクトリから同じ形の 1 行に畳み、節の先頭にその旨を書く。最も浅くしても収まらなければ、上限に収まる行まで（最大 2,000 件）で打ち切り、`(truncated: showing N of M entries)` を付ける。一覧に無いファイルは `tree/` を直接探す
+- Large files: 50,000 バイト以上の `.py`・`.pyi` を大きい順に最大 10 件。畳んだテストは除く。深さで畳んだディレクトリの中のファイルは含む
 - Public surface: 下の節
 
 ### Public surface

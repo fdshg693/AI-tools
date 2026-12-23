@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
+from pyinspect_core.config import TREE_BYTE_LIMIT
 from pyinspect_core.index import (
     TreeEntry,
     collapse_tests,
@@ -121,6 +123,74 @@ def test_file_tree_truncates() -> None:
     assert "showing 3 of 5" in lines[-1]
 
 
+def _sizes(lines: list[str]) -> int:
+    return len("\n".join([*lines, ""]).encode("utf-8"))
+
+
+def _totals(lines: list[str]) -> tuple[int, int]:
+    """Total files and bytes that the listed rows stand for."""
+    files = size = 0
+    for line in lines:
+        if found := re.search(r"\(collapsed: (\d+) files, (\d+) bytes\)$", line):
+            files += int(found[1])
+            size += int(found[2])
+        elif found := re.search(r"\((\d+) bytes\)$", line):
+            files += 1
+            size += int(found[1])
+    return files, size
+
+
+def _deep_entries() -> list[TreeEntry]:
+    return [
+        TreeEntry("tree/demo/__init__.py", 1),
+        *(TreeEntry(f"tree/demo/a/b/f{i}.py", 10) for i in range(20)),
+        TreeEntry("tree/demo/a/b/tests/", 500, 7),
+        *(TreeEntry(f"tree/demo/a/g{i}.py", 100) for i in range(3)),
+    ]
+
+
+def test_file_tree_within_byte_limit_is_not_folded() -> None:
+    entries = _deep_entries()
+    full = format_file_tree(entries, prefix="tree/", byte_limit=100_000)
+    assert len(full) == len(entries)
+    assert format_file_tree(entries, prefix="tree/", byte_limit=_sizes(full)) == full
+    assert format_file_tree(entries, prefix="tree/", byte_limit=_sizes(full) - 1) != full
+
+
+def test_file_tree_folds_to_deepest_level_that_fits() -> None:
+    entries = _deep_entries()
+    lines = format_file_tree(entries, prefix="tree/", byte_limit=400)
+    assert "collapsed" in lines[0] and "`tree/`" in lines[0]
+    assert lines[1:] == [
+        "- tree/demo/__init__.py (1 bytes)",
+        "- tree/demo/a/b/ (collapsed: 27 files, 700 bytes)",
+        "- tree/demo/a/g0.py (100 bytes)",
+        "- tree/demo/a/g1.py (100 bytes)",
+        "- tree/demo/a/g2.py (100 bytes)",
+    ]
+    assert _sizes(lines) <= 400
+
+
+def test_file_tree_folding_keeps_totals() -> None:
+    entries = _deep_entries()
+    expected = (31, 1001)
+    for byte_limit in (100_000, 400, 250, 180):
+        lines = format_file_tree(entries, prefix="tree/", byte_limit=byte_limit)
+        assert "truncated" not in lines[-1]
+        assert _totals(lines) == expected
+    assert lines[1:] == ["- tree/demo/ (collapsed: 31 files, 1001 bytes)"]
+
+
+def test_file_tree_cuts_at_byte_limit_when_top_level_is_too_large() -> None:
+    entries = [TreeEntry(f"tree/モジュール{i:04}.py", i) for i in range(1500)]
+    lines = format_file_tree(entries, prefix="tree/")
+    assert _sizes(lines) <= TREE_BYTE_LIMIT
+    # Nothing was folded, so there is no note; one more row would not fit.
+    assert lines[0] == "- tree/モジュール0000.py (0 bytes)"
+    assert lines[-1] == f"- (truncated: showing {len(lines) - 1} of 1500 entries)"
+    assert _sizes(lines) > TREE_BYTE_LIMIT - 60
+
+
 def test_collapse_tests_keeps_testing_and_frees_tree_limit(tmp_path: Path) -> None:
     tree = tmp_path / "tree"
     _pkg(tree, "demo")
@@ -162,12 +232,14 @@ def test_render_index_has_required_sections() -> None:
         recommended=["tree/demo/__init__.py"],
         surface_lines=["- (none)"],
     )
-    assert "## Metadata" in text
-    assert "## Status" in text
-    assert "## File tree" in text
-    assert "## Large files" in text
-    assert "## Recommended paths" in text
-    assert "## Public surface" in text
+    assert re.findall(r"^## (.+)$", text, re.MULTILINE) == [
+        "Metadata",
+        "Status",
+        "Recommended paths",
+        "Public surface",
+        "Large files",
+        "File tree",
+    ]
     assert "- Typed: partial" in text
     assert "## Import" not in text
     assert "Requires-Dist:" in text

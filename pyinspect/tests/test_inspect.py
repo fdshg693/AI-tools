@@ -205,6 +205,27 @@ def test_later_import_skips_redownload(tmp_path: Path) -> None:
     assert downloads_after == downloads
 
 
+def test_large_tree_keeps_import_result_and_deep_large_file(tmp_path: Path) -> None:
+    extra = {f"demo/api/types/module_{i:04}.py": "" for i in range(800)}
+    extra["demo/api/types/huge.py"] = "#" * 60_000
+    session, _ = _session_for(wheel=build_wheel_bytes(extra_files=extra))
+    run_inspect(
+        "demo",
+        do_import=True,
+        output_dir=tmp_path,
+        session=session,
+        import_runner=_ok_importer,
+    )
+    # The second run rebuilds the index from the cache.
+    outcome = run_inspect("demo", output_dir=tmp_path, session=session)
+    text = outcome.index_path.read_text(encoding="utf-8")
+    assert "- tree/demo/api/types/ (collapsed: 801 files, 60000 bytes)" in text
+    assert "- tree/demo/api/types/huge.py (60000 bytes)" in text
+    assert text.index("## File tree") < text.index("## Import")
+    assert text.count("## Import\n") == 1
+    assert "Public names: VALUE" in text
+
+
 def test_module_required_when_ambiguous(tmp_path: Path) -> None:
     content = build_wheel_bytes(modules=["alpha", "beta"])
     session, _ = _session_for(wheel=content)

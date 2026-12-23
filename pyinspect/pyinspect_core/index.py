@@ -11,6 +11,7 @@ from pyinspect_core.config import (
     LARGE_FILE_BYTES,
     LARGE_FILE_LIMIT,
     RECOMMENDED_PATH_LIMIT,
+    TREE_BYTE_LIMIT,
     TREE_ENTRY_LIMIT,
 )
 from pyinspect_core.layout import Root, collapsible_test_dir, find_roots
@@ -68,18 +69,74 @@ def collapse_tests(
     return list(folded.values())
 
 
-def format_file_tree(entries: list[TreeEntry], *, limit: int = TREE_ENTRY_LIMIT) -> list[str]:
+def _collapse_depth(entries: list[TreeEntry], depth: int, *, prefix: str) -> list[TreeEntry]:
+    """Fold everything below ``depth`` path components (after ``prefix``) into its directory."""
+    folded: dict[str, TreeEntry] = {}
+    for entry in entries:
+        parts = entry.name.removeprefix(prefix).rstrip("/").split("/")
+        if len(parts) <= depth:
+            folded[entry.name] = entry
+            continue
+        name = f"{prefix}{'/'.join(parts[:depth])}/"
+        previous = folded.get(name, TreeEntry(name, 0))
+        # An already folded test directory counts as the files it stands for.
+        files = previous.collapsed_files + (entry.collapsed_files or 1)
+        folded[name] = TreeEntry(name, previous.size + entry.size, files)
+    return list(folded.values())
+
+
+def _tree_line(entry: TreeEntry) -> str:
+    if entry.collapsed_files:
+        return f"- {entry.name} (collapsed: {entry.collapsed_files} files, {entry.size} bytes)"
+    return f"- {entry.name} ({entry.size} bytes)"
+
+
+def _byte_size(lines: Iterable[str]) -> int:
+    return sum(len(line.encode("utf-8")) + 1 for line in lines)
+
+
+def format_file_tree(
+    entries: list[TreeEntry],
+    *,
+    prefix: str = "",
+    limit: int = TREE_ENTRY_LIMIT,
+    byte_limit: int = TREE_BYTE_LIMIT,
+) -> list[str]:
+    """List the entries, folded at the deepest level that fits ``byte_limit``.
+
+    If even the top level does not fit, cut the list there.
+    """
     if not entries:
         return ["- (none)"]
-    lines = [
-        f"- {entry.name} (collapsed: {entry.collapsed_files} files, {entry.size} bytes)"
-        if entry.collapsed_files
-        else f"- {entry.name} ({entry.size} bytes)"
-        for entry in entries[:limit]
-    ]
-    if len(entries) > limit:
-        lines.append(f"- (truncated: showing {limit} of {len(entries)} entries)")
-    return lines
+    notes: list[str] = []
+    shown = entries
+    lines = [_tree_line(entry) for entry in shown]
+    depth = max(entry.name.removeprefix(prefix).rstrip("/").count("/") + 1 for entry in entries)
+    while _byte_size(notes + lines) > byte_limit and depth > 1:
+        depth -= 1
+        shown = _collapse_depth(entries, depth, prefix=prefix)
+        lines = [_tree_line(entry) for entry in shown]
+        notes = [
+            f"- (directories collapsed to keep this list within {byte_limit} bytes; "
+            f"search `{prefix or './'}` directly for files not listed)"
+        ]
+
+    total = len(lines)
+    if total <= limit and _byte_size(notes + lines) <= byte_limit:
+        return notes + lines
+
+    def truncated(count: int) -> str:
+        return f"- (truncated: showing {count} of {total} entries)"
+
+    # Reserve the longest possible truncation line, so the whole list fits.
+    room = byte_limit - _byte_size([*notes, truncated(total)])
+    kept: list[str] = []
+    for line in lines[:limit]:
+        room -= _byte_size([line])
+        if room < 0:
+            break
+        kept.append(line)
+    return [*notes, *kept, truncated(len(kept))]
 
 
 def format_large_files(entries: list[TreeEntry]) -> list[str]:
@@ -179,14 +236,6 @@ def render_index(
         f"- Reason: {reason}",
         f"- PyPI checked: {release.checked_at or '(unknown)'}",
         "",
-        "## File tree",
-        "",
-        *tree_lines,
-        "",
-        "## Large files",
-        "",
-        *large_lines,
-        "",
         "## Recommended paths",
         "",
         *rec_lines,
@@ -194,6 +243,14 @@ def render_index(
         "## Public surface",
         "",
         *surface_lines,
+        "",
+        "## Large files",
+        "",
+        *large_lines,
+        "",
+        "## File tree",
+        "",
+        *tree_lines,
         "",
     ]
     if import_lines is not None:

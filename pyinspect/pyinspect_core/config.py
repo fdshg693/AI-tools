@@ -31,6 +31,8 @@ DEPENDENCY_COOLDOWN_DAYS = 7
 IMPORT_REASON_LIMIT = 500
 
 TREE_ENTRY_LIMIT = 2000
+# UTF-8 size of the file tree section. A larger tree is folded by depth.
+TREE_BYTE_LIMIT = 25_000
 RECOMMENDED_PATH_LIMIT = 8
 
 # Source files worth searching instead of reading in full.

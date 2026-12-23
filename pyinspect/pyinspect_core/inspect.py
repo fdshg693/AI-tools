@@ -201,7 +201,7 @@ def _write_index_file(
         state=state,
         reason=reason,
         typed=typed_summary(tree_root, roots),
-        tree_lines=format_file_tree(entries),
+        tree_lines=format_file_tree(entries, prefix=f"{TREE_DIRNAME}/"),
         large_lines=format_large_files(entries),
         recommended=recommended_paths(tree_root, directory),
         surface_lines=format_surface(tree_root, roots, prefix=f"{TREE_DIRNAME}/"),
