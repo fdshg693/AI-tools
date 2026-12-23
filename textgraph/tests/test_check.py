@@ -7,7 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from textgraph.check import RenameDestinations, _exists_on_disk, git_rename_destinations
+from textgraph.check import (
+    Finding,
+    RenameDestinations,
+    _exists_on_disk,
+    apply_findings,
+    git_rename_destinations,
+    preview_hunks,
+    replace_raw_in_line,
+)
 from textgraph.cli import main
 
 
@@ -973,6 +981,73 @@ def test_exists_on_disk_tries_next_candidate_after_error(
     monkeypatch.undo()
     assert result is True
     assert len(probed) == 2
+
+
+@pytest.mark.parametrize(
+    ("kind", "line", "expected"),
+    [
+        # markdown / image: "](raw", then "](<raw>", then the bare raw.
+        ("markdown", "p.md [a](p.md)", "p.md [a](n.md)"),
+        ("markdown", "[a](<p.md>) [b](p.md)", "[a](<p.md>) [b](n.md)"),
+        ("markdown", "p.md [a](<p.md>)", "p.md [a](<n.md>)"),
+        ("markdown", "see p.md and p.md", "see n.md and p.md"),
+        ("markdown", "[a](p.md) [b](p.md)", "[a](n.md) [b](p.md)"),
+        ("image", "p.md ![a](p.md)", "p.md ![a](n.md)"),
+        ("image", "![a](<p.md>) ![b](p.md)", "![a](<p.md>) ![b](n.md)"),
+        ("image", "p.md ![a](<p.md>)", "p.md ![a](<n.md>)"),
+        # wiki: "[[raw", then the bare raw.
+        ("wiki", "p.md [[p.md]]", "p.md [[n.md]]"),
+        ("wiki", "see p.md and p.md", "see n.md and p.md"),
+        # at: "@raw", then the bare raw.
+        ("at", "p.md @p.md", "p.md @n.md"),
+        ("at", "see p.md and p.md", "see n.md and p.md"),
+        # ref: "]: raw", "]:raw", "]: <raw>", then the bare raw.
+        ("ref", "p.md [a]: p.md", "p.md [a]: n.md"),
+        ("ref", "[a]:p.md [b]: p.md", "[a]:p.md [b]: n.md"),
+        ("ref", "p.md [a]:p.md", "p.md [a]:n.md"),
+        ("ref", "[a]: <p.md> [b]:p.md", "[a]: <p.md> [b]:n.md"),
+        ("ref", "p.md [a]: <p.md>", "p.md [a]: <n.md>"),
+        # "]:<raw>" without a space is not tried on its own.
+        ("ref", "p.md [a]:<p.md>", "n.md [a]:<p.md>"),
+        ("ref", "see p.md and p.md", "see n.md and p.md"),
+        # Any other kind only replaces the bare raw.
+        ("other", "p.md [a](p.md) @p.md", "n.md [a](p.md) @p.md"),
+    ],
+)
+def test_replace_raw_in_line_needle_priority(kind: str, line: str, expected: str) -> None:
+    assert replace_raw_in_line(line, "p.md", "n.md", kind) == expected
+
+
+@pytest.mark.parametrize("ending", ["\r\n", "\n", "\r", ""])
+def test_replace_raw_in_line_keeps_ending(ending: str) -> None:
+    line = f"[a](p.md){ending}"
+    assert replace_raw_in_line(line, "p.md", "n.md", "markdown") == f"[a](n.md){ending}"
+
+
+@pytest.mark.parametrize("kind", ["markdown", "image", "wiki", "at", "ref", "other"])
+@pytest.mark.parametrize("line", ["", "\n", "nothing here\r\n"])
+def test_replace_raw_in_line_returns_none_without_match(kind: str, line: str) -> None:
+    assert replace_raw_in_line(line, "p.md", "n.md", kind) is None
+
+
+def test_unmatched_finding_is_skipped_by_preview_and_failed_by_apply(tmp_path: Path, write) -> None:
+    write(tmp_path, "a.md", "nothing here\n[b](p.md)\n")
+    missed, found = (
+        Finding(
+            source="a.md",
+            raw="p.md",
+            kind="markdown",
+            line=line,
+            status="suggested",
+            confidence="unique-suffix",
+            suggested=("n.md",),
+            replacement="n.md",
+        )
+        for line in (1, 2)
+    )
+    assert preview_hunks(tmp_path, [missed, found]) == ["--- a.md:2\n- [b](p.md)\n+ [b](n.md)"]
+    assert apply_findings(tmp_path, [missed, found]) == [missed]
+    assert (tmp_path / "a.md").read_text(encoding="utf-8") == "nothing here\n[b](n.md)\n"
 
 
 def test_check_clean_repo_json_is_empty(
