@@ -184,21 +184,6 @@ def test_command_version_parses_output_and_survives_failures(tmp_path: Path) -> 
         os.environ["PATH"] = path
 
 
-def test_workflow_feedback_has_no_versions(env, capsys) -> None:
-    (env["source"] / "repo-workflows.yaml").write_text(
-        "version: 1\nworkflows:\n  - id: sample-flow\n    title: Sample\n    purpose: x\n"
-        "    steps:\n      - id: read\n        skill: plugins/one/skills/alpha/SKILL.md\n",
-        encoding="utf-8",
-    )
-
-    saved = _save(env, capsys, "sample-flow", "--text", "flow")
-
-    data, _body = _frontmatter(saved)
-    assert data["kind"] == "workflow"
-    assert data["version"] is None
-    assert data["installed_version"] is None
-
-
 def test_hook_feedback_lists_without_versions_and_resolves(env, capsys, make_hook_repo) -> None:
     make_hook_repo(env["source"])
     config = ["--config", str(env["config"])]

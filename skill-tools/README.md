@@ -6,9 +6,9 @@
 
 > 詳細は [docs/](docs/)（GitHub: <https://github.com/fdshg693/AI-tools/tree/main/skill-tools/docs>）。新しいコマンド・設定の説明は該当する docs/ のページに書き、この README には代表例だけを足す。
 
-`skill-tools` は、`ai-tools.yaml` に登録された Agent Skill の一覧・配置・検索を一つの CLI にまとめたツールです。検索は、配布するエージェントフック、`repo-tools.yaml` の CLI ツール、テンプレートも対象にします。`maintenance/plugin/` のような未登録領域は対象にしません。目的別の組み合わせは `repo-workflows.yaml` の read-only catalog で確認できます。スキルの取得元（ローカル clone または GitHub）と CLI 専用インデックスの場所は、実行時の CWD から推測せず、設定ファイルで明示します。
+`skill-tools` は、`ai-tools.yaml` に登録された Agent Skill の一覧・配置・検索を一つの CLI にまとめたツールです。検索は、配布するエージェントフック、`repo-tools.yaml` の CLI ツール、テンプレートも対象にします。`maintenance/plugin/` のような未登録領域は対象にしません。スキルの取得元（ローカル clone または GitHub）と CLI 専用インデックスの場所は、実行時の CWD から推測せず、設定ファイルで明示します。
 
-source の SSOT yaml（`ai-tools.yaml`・`repo-tools.yaml`・`repo-workflows.yaml`・`repo-hooks.yaml`・`repo-templates.yaml`・`device-setup.yaml`）は `registry/<name>` を先に探し、無ければ source ルートの `<name>` を読みます。yaml 内のパスはどちらでもリポジトリルート相対です。
+source の SSOT yaml（`ai-tools.yaml`・`repo-tools.yaml`・`repo-hooks.yaml`・`repo-templates.yaml`・`device-setup.yaml`）は `registry/<name>` を先に探し、無ければ source ルートの `<name>` を読みます。yaml 内のパスはどちらでもリポジトリルート相対です。
 
 同じ source（設定中の `source`）の `repo-tools.yaml` に登録された `tools/` 配下の first-class CLI ツールも、`tools list` で列挙し `tools install` でインストールコマンドを実行できます。`release` の値はここでは参照しません（タグ+GitHub Release の対象判定は別の関心事で、全エントリが列挙・インストール対象です）。
 
@@ -71,14 +71,13 @@ index:
 | `store`       | `list` `update` `gc`                                          | `--mode link` の共有ストア                                                |
 | `tools`       | `list` `install`                                              | `repo-tools.yaml` のツール                                                |
 | `templates`   | `list` `install` `installed` `update` `diff` `remove`         | `repo-templates.yaml` が指すテンプレート                                  |
-| `workflows`   | `list` `show`                                                 | `repo-workflows.yaml` のワークフロー                                      |
 | `index`       | `build` `search`                                              | スキル・フック・ツール・テンプレートを横断する CLI 専用の検索インデックス |
 | `status`      | （単独）                                                      | 管理下のスキル・フック・テンプレートが最新か                              |
 | `doctor`      | （単独）                                                      | この端末に足りない設定                                                    |
 | `projects`    | `list` `scan` `prune` `forget` `report`                       | 管理しているプロジェクトの台帳とインストール数の集計                      |
 | `config`      | `show` `explain` `init`                                       | 解決済みの設定                                                            |
 | `self-update` | （単独）                                                      | skill-tools 自身の更新                                                    |
-| `feedback`    | `add` `list` `resolve`                                        | スキル・ツール・ワークフロー・フック・テンプレートへのフィードバック      |
+| `feedback`    | `add` `list` `resolve`                                        | スキル・ツール・フック・テンプレートへのフィードバック                    |
 
 ```powershell
 skill-tools skills install alpha

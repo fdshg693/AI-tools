@@ -8,6 +8,13 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.27.0 - 2026-12-24
+
+### Removed
+
+- **`skill-tools workflows list` / `workflows show`** と、それが読む `repo-workflows.yaml`。載っていた手順は `ms-learn`・`tav-cli` スキルにある。
+- `feedback` の種別 `workflow`（`--kind workflow`）。フィードバック置き場の `workflows/` に残っている過去の記録は消さないが、`feedback list` には出ず、`feedback resolve` でも扱えない。
+
 ## 0.26.1 - 2026-12-24
 
 ### Changed

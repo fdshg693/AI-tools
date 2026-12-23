@@ -14,17 +14,6 @@ from skill_tools.feedback.records import split_frontmatter
 
 FIXED_NOW = datetime(2026, 9, 13, 12, 34, 56, tzinfo=timezone.utc)
 
-WORKFLOW = """\
-version: 1
-workflows:
-  - id: sample-flow
-    title: Sample
-    purpose: Exercise feedback lookup
-    steps:
-      - id: read
-        skill: plugins/one/skills/alpha/SKILL.md
-"""
-
 
 class _FrozenDateTime:
     @classmethod
@@ -40,7 +29,6 @@ def _prepare(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_repo, write_config
 ) -> tuple[Path, Path, Path]:
     source = make_repo(tmp_path / "source")
-    (source / "repo-workflows.yaml").write_text(WORKFLOW, encoding="utf-8")
     config = write_config(tmp_path / "cfg.yaml", source, tmp_path / "index.json")
     fb_dir = tmp_path / "fb"
     monkeypatch.setenv("SKILL_TOOLS_FB_DIR", str(fb_dir))
@@ -79,7 +67,7 @@ def test_skill_name_saves_body_after_frontmatter(
     assert _body(saved) == body
 
 
-def test_tool_and_workflow_targets(
+def test_tool_target(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, make_repo, write_config
 ) -> None:
     source, config, fb_dir = _prepare(tmp_path, monkeypatch, make_repo, write_config)
@@ -94,17 +82,6 @@ def test_tool_and_workflow_targets(
     tool_path = Path(capsys.readouterr().out.strip())
     assert tool_path.parent == fb_dir / "tools" / "alpha-tool"
     assert _body(tool_path) == "tool body"
-
-    assert (
-        main(
-            ["feedback", "add", "--config", str(config), "sample-flow", "--text", "flow body"],
-            cwd=tmp_path,
-        )
-        == 0
-    )
-    flow_path = Path(capsys.readouterr().out.strip())
-    assert flow_path.parent == fb_dir / "workflows" / "sample-flow"
-    assert _body(flow_path) == "flow body"
     assert source.is_dir()
 
 
@@ -170,8 +147,7 @@ def test_unknown_name_exits_2(
     assert captured.out == ""
     assert (
         "Check names with `skill-tools skills list`, `skill-tools tools list`, "
-        "`skill-tools workflows list`, `skill-tools hooks list --all`, or "
-        "`skill-tools templates list`."
+        "`skill-tools hooks list --all`, or `skill-tools templates list`."
     ) in captured.err
     assert not fb_dir.exists()
 
@@ -238,7 +214,6 @@ def test_fb_root_priority_is_env_then_config_then_default(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, make_repo, write_config
 ) -> None:
     source = make_repo(tmp_path / "source")
-    (source / "repo-workflows.yaml").write_text(WORKFLOW, encoding="utf-8")
     _freeze_now(monkeypatch)
     default_root = tmp_path / "default-fb"
     monkeypatch.setattr("skill_tools.config.defaults.default_fb_path", lambda: default_root)
@@ -300,11 +275,11 @@ def test_unsafe_resolved_name_is_not_saved(
     assert not (tmp_path / "escape").exists()
 
 
-def test_broken_workflows_file_still_saves_skill_feedback(
+def test_broken_hooks_file_still_saves_skill_feedback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, make_repo, write_config
 ) -> None:
     source, config, fb_dir = _prepare(tmp_path, monkeypatch, make_repo, write_config)
-    (source / "repo-workflows.yaml").write_text("workflows: [\n", encoding="utf-8")
+    (source / "repo-hooks.yaml").write_text("catalog: [\n", encoding="utf-8")
 
     code = main(
         ["feedback", "add", "--config", str(config), "alpha", "--text", "still saved"],

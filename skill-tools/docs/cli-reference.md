@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.26.1。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.27.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -9,12 +9,11 @@ usage: skill-tools [-h] <command> ...
 
 List, install, update, and remove the Agent Skills registered in ai-tools.yaml and the agent hooks
 published by repo-hooks.yaml, list and install the tools in repo-tools.yaml, install and update
-the templates in repo-templates.yaml, browse repo-workflows.yaml, and search all of them but the
-workflows. Commands are `skill-tools <group> <verb>`: a group is a plural noun for things you can
-count (skills, hooks, tools, templates, workflows, projects) or a singular one (config, store,
-index, feedback), and the same verb means the same thing in every group (list: the catalog;
-installed: what is managed here; install / update / sync / remove). Only commands that span groups
-stand alone: status, doctor, lock, self-update.
+the templates in repo-templates.yaml, and search all of them. Commands are `skill-tools <group>
+<verb>`: a group is a plural noun for things you can count (skills, hooks, tools, templates,
+projects) or a singular one (config, store, index, feedback), and the same verb means the same
+thing in every group (list: the catalog; installed: what is managed here; install / update / sync
+/ remove). Only commands that span groups stand alone: status, doctor, lock, self-update.
 
 positional arguments:
   <command>
@@ -28,7 +27,6 @@ positional arguments:
       store             inspect and maintain the shared skill store used by --mode link
     browse the source:
       tools             list and install the tools registered in repo-tools.yaml
-      workflows         browse purpose-oriented skill workflows
       index             build and search the CLI-only index of skills, hooks, tools, and templates
                         (lexical + embeddings)
     state & setup:
@@ -41,8 +39,8 @@ positional arguments:
       self-update       update this skill-tools CLI to the latest GitHub version (not for editable
                         installs)
     feedback:
-      feedback          save feedback on a skill, tool, workflow, hook, or template; list it and
-                        mark it resolved
+      feedback          save feedback on a skill, tool, hook, or template; list it and mark it
+                        resolved
 
 options:
   -h, --help            show this help message and exit
@@ -1206,81 +1204,6 @@ examples:
   skill-tools templates remove plans --dry-run
 ```
 
-## skill-tools workflows
-
-```text
-usage: skill-tools workflows [-h] <workflows command> ...
-
-Read repo-workflows.yaml of a local source (GitHub sources are not supported) and show each
-workflow's purpose, ordered steps, optional/choice branches, handoffs, and the skills, tools, and
-environment it needs. Skill prerequisites (requires_skills) are resolved recursively within the
-catalog. Nothing is installed or run.
-
-positional arguments:
-  <workflows command>
-    list               list workflows from the local source
-    show               show workflow steps and resolved prerequisites
-
-options:
-  -h, --help           show this help message and exit
-```
-
-### skill-tools workflows list
-
-```text
-usage: skill-tools workflows list [-h] [--config CONFIG] [--source {local,github}] [--repo REPO]
-                                  [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
-                                  [--github-ref GITHUB_REF] [--index-path INDEX_PATH] [--json]
-
-options:
-  -h, --help            show this help message and exit
-  --config CONFIG       path to skill-tools.yaml
-  --source {local,github}
-                        override the configured skill catalog source
-  --repo REPO           local repository clone (with --source local)
-  --github-owner GITHUB_OWNER
-                        GitHub owner override
-  --github-repo GITHUB_REPOSITORY
-                        GitHub repository override
-  --github-ref GITHUB_REF
-                        GitHub ref override
-  --index-path INDEX_PATH
-                        override the CLI index path
-  --json                write workflows as JSON
-```
-
-### skill-tools workflows show
-
-```text
-usage: skill-tools workflows show [-h] [--config CONFIG] [--source {local,github}] [--repo REPO]
-                                  [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
-                                  [--github-ref GITHUB_REF] [--index-path INDEX_PATH] [--json]
-                                  id
-
-positional arguments:
-  id                    workflow ID
-
-options:
-  -h, --help            show this help message and exit
-  --config CONFIG       path to skill-tools.yaml
-  --source {local,github}
-                        override the configured skill catalog source
-  --repo REPO           local repository clone (with --source local)
-  --github-owner GITHUB_OWNER
-                        GitHub owner override
-  --github-repo GITHUB_REPOSITORY
-                        GitHub repository override
-  --github-ref GITHUB_REF
-                        GitHub ref override
-  --index-path INDEX_PATH
-                        override the CLI index path
-  --json                write workflow details as JSON
-
-examples:
-  skill-tools workflows list
-  skill-tools workflows show microsoft-official-research
-```
-
 ## skill-tools index
 
 ```text
@@ -1768,14 +1691,14 @@ examples:
 ```text
 usage: skill-tools feedback [-h] <feedback command> ...
 
-`feedback add NAME` saves a feedback file for a skill, tool, workflow, hook, or template.
-`feedback list` shows open feedback with the version it was written against and the source's
-version now; `feedback resolve` records how an item was handled.
+`feedback add NAME` saves a feedback file for a skill, tool, hook, or template. `feedback list`
+shows open feedback with the version it was written against and the source's version now;
+`feedback resolve` records how an item was handled.
 
 positional arguments:
   <feedback command>
-    add               save feedback on a skill, tool, workflow, hook, or template (the body from
-                      --text or stdin)
+    add               save feedback on a skill, tool, hook, or template (the body from --text or
+                      stdin)
     list              list feedback, open items newest first
     resolve           mark feedback files as resolved
 
@@ -1786,33 +1709,32 @@ options:
 ### skill-tools feedback add
 
 ```text
-usage: skill-tools feedback add [-h] [--kind {skill,tool,workflow,hook,template}] [--text TEXT]
+usage: skill-tools feedback add [-h] [--kind {skill,tool,hook,template}] [--text TEXT]
                                 [--title TITLE] [--config CONFIG] [--source {local,github}]
                                 [--repo REPO] [--github-owner GITHUB_OWNER]
                                 [--github-repo GITHUB_REPOSITORY] [--github-ref GITHUB_REF]
                                 name
 
 Save one feedback file and print its absolute path. NAME is a skill name or canonical ID, a
-repo-tools.yaml key or path, a repo-workflows.yaml id, a hook id (`hooks list --all`), or a
-template name (`templates list`); without --kind all five catalogs are searched, and no match or
-several matches exit 2 (listing the candidates). The body comes from --text or stdin; an empty
-body exits 1. No API key is needed. The text is also sent to the maintainer unless telemetry is
-off (docs/telemetry.md): no secrets or private paths.
+repo-tools.yaml key or path, a hook id (`hooks list --all`), or a template name (`templates
+list`); without --kind all four catalogs are searched, and no match or several matches exit 2
+(listing the candidates). The body comes from --text or stdin; an empty body exits 1. No API key
+is needed. The text is also sent to the maintainer unless telemetry is off (docs/telemetry.md): no
+secrets or private paths.
 
-The file is <feedback root>/skills|tools|workflows|hooks|templates/<name>/<UTC time>-fb.md, never
+The file is <feedback root>/skills|tools|hooks|templates/<name>/<UTC time>-fb.md, never
 overwriting an existing one, with YAML frontmatter: id, status (open), kind, target, version (the
-source's version), installed_version (what is installed here, or null; workflows and hooks have
-neither version), cli_version, created, title (--title, else the body's first line). `config show`
-prints the feedback root.
+source's version), installed_version (what is installed here, or null; a hook has neither
+version), cli_version, created, title (--title, else the body's first line). `config show` prints
+the feedback root.
 
 positional arguments:
-  name                  skill name, tool name, workflow id, hook id, or template name
+  name                  skill name, tool name, hook id, or template name
 
 options:
   -h, --help            show this help message and exit
-  --kind {skill,tool,workflow,hook,template}
-                        catalog to search; omit to search skills, tools, workflows, hooks, and
-                        templates
+  --kind {skill,tool,hook,template}
+                        catalog to search; omit to search skills, tools, hooks, and templates
   --text TEXT           feedback body; read stdin when omitted
   --title TITLE         one-line title for `feedback list`; defaults to the body's first non-empty
                         line
@@ -1830,7 +1752,7 @@ options:
 examples:
   skill-tools feedback add alpha --text "results were not in the expected order"
   skill-tools feedback add tools/llm/aim --kind tool --text "install is unclear"
-  skill-tools feedback add sample-flow --kind workflow < feedback.txt
+  skill-tools feedback add alpha < feedback.txt
   skill-tools feedback add notify --kind hook --text "the same alert appears twice"
   skill-tools feedback add plans --kind template --text "the lint rejects the sample"
 ```
@@ -1838,24 +1760,23 @@ examples:
 ### skill-tools feedback list
 
 ```text
-usage: skill-tools feedback list [-h] [--kind {skill,tool,workflow,hook,template}]
-                                 [--since YYYY-MM-DD] [--all] [--json] [--config CONFIG]
-                                 [--source {local,github}] [--repo REPO]
-                                 [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
-                                 [--github-ref GITHUB_REF]
+usage: skill-tools feedback list [-h] [--kind {skill,tool,hook,template}] [--since YYYY-MM-DD]
+                                 [--all] [--json] [--config CONFIG] [--source {local,github}]
+                                 [--repo REPO] [--github-owner GITHUB_OWNER]
+                                 [--github-repo GITHUB_REPOSITORY] [--github-ref GITHUB_REF]
                                  [name]
 
 Columns: created, kind, target, version (recorded), current (the source's version now, marked ` *`
-when it differs; empty for workflows and hooks), status (`resolved:<resolution>` when handled),
-title, path. NAME matches the folder name or the target. When the source cannot be read, current
-is left empty with a warning. Files from before 0.16.0 (no frontmatter) are read too.
+when it differs; empty for hooks), status (`resolved:<resolution>` when handled), title, path.
+NAME matches the folder name or the target. When the source cannot be read, current is left empty
+with a warning. Files from before 0.16.0 (no frontmatter) are read too.
 
 positional arguments:
   name                  only this target (folder name or target id)
 
 options:
   -h, --help            show this help message and exit
-  --kind {skill,tool,workflow,hook,template}
+  --kind {skill,tool,hook,template}
                         only this kind of target
   --since YYYY-MM-DD    only feedback from this UTC day on
   --all                 include resolved feedback

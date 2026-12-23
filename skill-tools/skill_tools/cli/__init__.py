@@ -1,4 +1,4 @@
-"""Command-line interface for skills, repo tools, workflows, and agent hooks."""
+"""Command-line interface for skills, repo tools, templates, and agent hooks."""
 
 from __future__ import annotations
 
@@ -53,7 +53,6 @@ from .status_cmd import _add_status_command, _command_status
 from .store_cmd import STORE_COMMANDS, _add_store_command
 from .templates_cmd import TEMPLATES_COMMANDS, _add_templates_command
 from .tools_cmd import TOOLS_COMMANDS, _add_tools_command
-from .workflows_cmd import _add_workflow_command, _command_workflow
 
 
 def tool_version(command_name: str) -> str:
@@ -72,7 +71,7 @@ def maybe_print_version(argv: Sequence[str] | None, command_name: str) -> bool:
 
 COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("install & manage", ("skills", "hooks", "templates", "lock", "store")),
-    ("browse the source", ("tools", "workflows", "index")),
+    ("browse the source", ("tools", "index")),
     ("state & setup", ("status", "doctor", "projects", "config", "self-update")),
     ("feedback", ("feedback",)),
 )
@@ -108,10 +107,10 @@ def build_parser(*, prog: str = "skill-tools") -> argparse.ArgumentParser:
         description=(
             "List, install, update, and remove the Agent Skills registered in ai-tools.yaml "
             "and the agent hooks published by repo-hooks.yaml, list and install the tools in "
-            "repo-tools.yaml, install and update the templates in repo-templates.yaml, browse "
-            "repo-workflows.yaml, and search all of them but the workflows. "
+            "repo-tools.yaml, install and update the templates in repo-templates.yaml, and "
+            "search all of them. "
             "Commands are `skill-tools <group> <verb>`: a group is a plural noun for things "
-            "you can count (skills, hooks, tools, templates, workflows, projects) or a singular one "
+            "you can count (skills, hooks, tools, templates, projects) or a singular one "
             "(config, store, index, feedback), and the same verb means the same thing in "
             "every group (list: the catalog; installed: what is managed here; install / "
             "update / sync / remove). Only commands that span groups stand alone: status, "
@@ -125,7 +124,6 @@ def build_parser(*, prog: str = "skill-tools") -> argparse.ArgumentParser:
     _add_store_command(commands)
     _add_tools_command(commands)
     _add_templates_command(commands)
-    _add_workflow_command(commands)
     _add_index_command(commands)
     _add_status_command(commands)
     _add_doctor_command(commands)
@@ -155,8 +153,6 @@ _PLAIN_COMMANDS = {
     ("hooks", "list"): _command_hooks_list,
     **{("tools", name): handler for name, handler in TOOLS_COMMANDS.items()},
     **{("templates", name): handler for name, handler in TEMPLATES_COMMANDS.items()},
-    ("workflows", "list"): _command_workflow,
-    ("workflows", "show"): _command_workflow,
     **{("store", name): handler for name, handler in STORE_COMMANDS.items()},
     **{("projects", name): handler for name, handler in PROJECTS_COMMANDS.items()},
     **{("feedback", name): handler for name, handler in FEEDBACK_COMMANDS.items()},
