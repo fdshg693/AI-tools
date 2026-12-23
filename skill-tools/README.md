@@ -101,6 +101,7 @@ skill-tools skills sync --help
 - [docs/lockfile.md](docs/lockfile.md) — コミットできる lockfile `skill-tools.lock`・`skills sync --locked`・`skills installed --check-lock`
 - [docs/templates.md](docs/templates.md) — テンプレートの導入・更新・衝突の解決と、その記録 `skill-tools.templates.lock`
 - [docs/projects.md](docs/projects.md) — プロジェクト台帳（どのプロジェクトに入れたか）・操作の記録・`projects` サブコマンド・インストール数の集計（`projects report`）
+- [docs/needs.md](docs/needs.md) — スキルが必要とするスキル・フックの不足の判定と、操作ごとの扱い・`needs.skip`
 - [docs/doctor.md](docs/doctor.md) — この端末に足りない設定のチェック（`doctor`）と、導入時の警告
 - [docs/telemetry.md](docs/telemetry.md) — 利用記録の送信（送るもの・送らないもの・止め方・手元の記録）
 

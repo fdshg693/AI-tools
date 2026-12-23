@@ -1,0 +1,162 @@
+"""How a missing need is worded, and the warnings the managed commands print about it."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from ..hooks.catalog import load_hook_catalog
+from ..install.scope import InstallScope
+from ..install.state import load_project_manifest
+from ..models import SkillRecord, SkillToolsError
+from ..needs.check import (
+    HOOK,
+    InstalledSkill,
+    MissingNeed,
+    Presence,
+    installed_skills,
+    missing_needs,
+)
+from .arguments import _load_runtime_config
+
+SupportCheck = Callable[[str, str], bool]
+
+
+def fix_command(scope: InstallScope, need: MissingNeed) -> str:
+    """The command that installs what is missing into ``scope``."""
+
+    words = ["skill-tools", "hooks" if need.kind == HOOK else "skills", "install"]
+    if scope.is_global:
+        words.append("--global")
+    elif scope.explicit:
+        words += ["--project-dir", f'"{scope.root}"']
+    if need.kind == HOOK:
+        words += ["--agent", str(need.agent)]
+    elif need.target is not None:
+        words += ["--target", need.target]
+    return " ".join([*words, need.name])
+
+
+def _label(kind: str, name: str, agent: str | None) -> str:
+    return f"the {kind} {name}" + (f" ({agent})" if agent else "")
+
+
+def hook_support(read_catalog: Callable[[], Iterable[Any]]) -> SupportCheck:
+    """``supports(hook id, agent)`` from the source's hook catalog, read on first use.
+
+    A hook the source does not have, or a catalog that cannot be read, counts as
+    supported: the need is then reported rather than hidden.
+    """
+
+    cache: dict[str, Any] | None = None
+
+    def supports(hook_id: str, agent: str) -> bool:
+        nonlocal cache
+        if cache is None:
+            try:
+                cache = {hook.id: hook for hook in read_catalog()}
+            except SkillToolsError:
+                cache = {}
+        hook = cache.get(hook_id)
+        return hook is None or hook.agent(agent) is not None
+
+    return supports
+
+
+def source_hook_support(config, source, sources) -> SupportCheck:
+    if sources is None:
+        return hook_support(lambda: load_hook_catalog(source))
+    return hook_support(lambda: sources.catalog(config, "hooks", load_hook_catalog))
+
+
+def find_missing(
+    scope: InstallScope,
+    config,
+    skills: Sequence[InstalledSkill],
+    hooks: Iterable[Mapping[str, Any]],
+    supports: SupportCheck,
+) -> list[MissingNeed]:
+    """What ``skills`` lack, with the settings of ``config``; ``hooks`` are manifest entries."""
+
+    return missing_needs(
+        skills,
+        Presence(scope, skills, hooks, config=config),
+        default_agents=config.hooks.default_agents,
+        skip=config.needs_skip,
+        supports=supports,
+    )
+
+
+def warn_missing(scope: InstallScope, missing: Iterable[MissingNeed]) -> None:
+    for need in missing:
+        print(
+            f"warning: {_label(need.kind, need.name, need.agent)} is not installed but "
+            f"needed by {', '.join(need.needed_by)}; run `{fix_command(scope, need)}`",
+            file=sys.stderr,
+        )
+
+
+def warn_missing_after_update(
+    scope: InstallScope, config, source, sources, updated: Mapping[str, SkillRecord] | None = None
+) -> None:
+    """`skills update` / `hooks update`: what the installed skills lack.
+
+    ``updated`` holds the records a skills update takes, so ``--dry-run`` sees new needs.
+    """
+
+    manifest = load_project_manifest(scope.root, state_dir=scope.state_dir)
+    skills = installed_skills(scope, manifest["entries"], updated)
+    if not any(skill.needs.skills or skill.needs.hooks for skill in skills):
+        return
+    supports = source_hook_support(config, source, sources)
+    warn_missing(scope, find_missing(scope, config, skills, manifest["hooks"], supports))
+
+
+def warn_still_needed(
+    args: argparse.Namespace,
+    cwd: Path,
+    scope: InstallScope,
+    *,
+    skills: Iterable[dict] = (),
+    hooks: Iterable[dict] = (),
+    keep_files: bool = False,
+) -> None:
+    """`skills remove` / `hooks remove`: name the skills that stay and need what goes.
+
+    The removal goes on: stopping would force an order on removing several parts. It
+    works without a config, so one that cannot be read only means no ``needs.skip``.
+    """
+
+    going = {entry["installPath"] for entry in skills}
+    going_hooks = {(entry["hookId"], entry["agent"]) for entry in hooks}
+    manifest = load_project_manifest(scope.root, state_dir=scope.state_dir)
+    entries = manifest["entries"]
+    staying = installed_skills(scope, [e for e in entries if e["installPath"] not in going])
+    if not any(skill.needs.skills or skill.needs.hooks for skill in staying):
+        return
+    names = {
+        skill.name
+        for skill in installed_skills(scope, [e for e in entries if e["installPath"] in going])
+    }
+    try:
+        config = _load_runtime_config(args, cwd, scope=scope)
+    except SkillToolsError as exc:
+        print(f"warning: needs.skip was not read: {exc}", file=sys.stderr)
+        config = None
+    kept_hooks = [e for e in manifest["hooks"] if (e["hookId"], e["agent"]) not in going_hooks]
+    missing = missing_needs(
+        staying,
+        Presence(scope, staying, kept_hooks, gone=() if keep_files else going, config=config),
+        default_agents=() if config is None else config.hooks.default_agents,
+        skip=() if config is None else config.needs_skip,
+    )
+    for need in missing:
+        if (need.name, need.agent) in going_hooks or (need.agent is None and need.name in names):
+            print(
+                f"warning: {_label(need.kind, need.name, need.agent)} is still needed by "
+                f"{', '.join(need.needed_by)}",
+                file=sys.stderr,
+            )

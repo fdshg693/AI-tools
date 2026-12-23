@@ -11,7 +11,7 @@ from typing import Any
 import yaml
 
 from ..install.policy import load_bundle_policy
-from ..models import CatalogError, SkillBundle, SkillRecord, SourceError
+from ..models import CatalogError, SkillBundle, SkillNeeds, SkillRecord, SourceError
 from ..registry import registry_file
 from ..source import CatalogSource, LocalSource, display_skill_path
 
@@ -162,10 +162,24 @@ def _skill_version(meta: object) -> str | None:
     return value
 
 
-def _parse_skill_document(
-    content: bytes, display_path: str
-) -> tuple[str, str, str, str | None, str]:
-    """Return ``(name, description, status, version, body)`` from a SKILL.md."""
+def _needed_names(meta: Mapping[str, Any], key: str) -> tuple[str, ...]:
+    """A comma-separated ``meta`` value; ``none`` and a non-string (like a bad version) are empty."""
+
+    raw = meta.get(key)
+    if not isinstance(raw, str):
+        return ()
+    names = (item.strip() for item in raw.split(","))
+    return tuple(dict.fromkeys(name for name in names if name and name != "none"))
+
+
+def _skill_needs(meta: object) -> SkillNeeds:
+    if not isinstance(meta, dict):
+        return SkillNeeds()
+    return SkillNeeds(_needed_names(meta, "needs_skills"), _needed_names(meta, "needs_hooks"))
+
+
+def _frontmatter(content: bytes, display_path: str) -> tuple[dict[str, Any], str]:
+    """``(frontmatter, body)`` of a SKILL.md."""
 
     try:
         text = content.decode("utf-8")
@@ -180,6 +194,25 @@ def _parse_skill_document(
         raise CatalogError(f"{display_path}: invalid YAML frontmatter: {exc}") from exc
     if not isinstance(data, dict):
         raise CatalogError(f"{display_path}: frontmatter must be a YAML mapping")
+    return data, text[match.end() :]
+
+
+def read_skill_header(content: bytes, display_path: str) -> tuple[str, SkillNeeds]:
+    """``(name, needs)`` of an installed SKILL.md."""
+
+    data, _ = _frontmatter(content, display_path)
+    name = data.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise CatalogError(f"{display_path}: frontmatter field 'name' must be a non-empty string")
+    return name.strip(), _skill_needs(data.get("meta"))
+
+
+def _parse_skill_document(
+    content: bytes, display_path: str
+) -> tuple[str, str, str, str | None, SkillNeeds, str]:
+    """Return ``(name, description, status, version, needs, body)`` from a SKILL.md."""
+
+    data, body = _frontmatter(content, display_path)
     name = data.get("name")
     description = data.get("description")
     if not isinstance(name, str) or not name.strip():
@@ -201,7 +234,14 @@ def _parse_skill_document(
         status = status.lower() if status.lower() in _KNOWN_STATUSES else "unknown"
     else:
         raise CatalogError(f"{display_path}: frontmatter field 'meta' must be a mapping")
-    return name.strip(), description.strip(), status, _skill_version(meta), text[match.end() :]
+    return (
+        name.strip(),
+        description.strip(),
+        status,
+        _skill_version(meta),
+        _skill_needs(meta),
+        body,
+    )
 
 
 def discover_catalog(source: CatalogSource) -> tuple[SkillRecord, ...]:
@@ -257,7 +297,7 @@ def discover_catalog(source: CatalogSource) -> tuple[SkillRecord, ...]:
         bundled_files = tuple(sorted(files_by_skill[skill_dir]))
         if PurePosixPath("SKILL.md") not in bundled_files:
             raise CatalogError(f"{skill_path} did not include its SKILL.md")
-        name, description, status, version, body = _parse_skill_document(
+        name, description, status, version, needs, body = _parse_skill_document(
             source.read_file(skill_path), skill_path.as_posix()
         )
         bundle = SkillBundle(
@@ -277,6 +317,7 @@ def discover_catalog(source: CatalogSource) -> tuple[SkillRecord, ...]:
                 status=status,
                 tool=entry.tool,
                 plugin=entry.plugin,
+                needs=needs,
             )
         )
     return tuple(records)

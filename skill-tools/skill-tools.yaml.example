@@ -22,6 +22,7 @@ fb:
 self_skill: tools/_plugin/my-tools/skills/skill-tools-cli/SKILL.md
 
 # Skills that `skill-tools skills sync` installs (canonical ID, unique name, or self).
+# Skills that a listed skill needs count as listed (docs/needs.md).
 # Managed skills that are not listed are removed; managed skills already listed are
 # left as they are (`skills update`, or `skills sync --update`, refreshes them). A project skill-tools.yaml list
 # replaces the global one (lists are not concatenated).
@@ -38,6 +39,13 @@ self_skill: tools/_plugin/my-tools/skills/skill-tools-cli/SKILL.md
 # --no-update overrides it once). Older skill-tools (0.10.x and earlier) reject this key.
 # sync:
 #   update: true
+
+# Skills and hooks that an installed skill needs (its meta.needs_skills / needs_hooks) but
+# that this project does without; the reason is required. See docs/needs.md. skill-tools
+# 0.27.x and older stop on this key, so update skill-tools first.
+# needs:
+#   skip:
+#     using-playwright-cli: installed as a Claude Code plugin
 
 # How skills install places a skill when --mode is omitted: copy (default) or link.
 # link copies the skill once into the store below and puts a junction (Windows)
@@ -97,7 +105,8 @@ hooks:
       # Home-relative directory for `hooks install --global` (default .codex/hooks).
       # Defaults: claude .claude/hooks, cursor .cursor/hooks, kilo .config/kilo/plugin.
       global_destination: .codex/hooks
-  # Hook ids per agent that `hooks sync` installs; managed hooks not listed are removed.
+  # Hook ids per agent that `hooks sync` installs; managed hooks not listed are
+  # removed, except those an installed skill needs.
   # install:
   #   claude: [nested_agents_md, agent_sessions]
   #   codex: [nested_agents_md]

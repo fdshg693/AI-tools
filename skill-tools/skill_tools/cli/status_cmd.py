@@ -14,6 +14,8 @@ projects ledger (``--all-projects``), each managed entry gets one state:
   ``content changed`` when the version is the same)
 - ``up-to-date``
 - ``intact`` (``--offline`` only): files match the manifest; the source was not read
+- ``needs-missing``: a skill or hook that a managed skill needs is not installed
+  (a row of its own, named after what is missing; see docs/needs.md)
 - ``interrupted``: a transaction journal is left in the scope (or in the store a
   link points into); the entries are not judged
 
@@ -64,6 +66,7 @@ from ..models import (
     InstallError,
     SkillToolsError,
 )
+from ..needs.check import HOOK, MissingNeed, installed_skills
 from ..projects.fleet import (
     SCOPE_OK,
     FleetScope,
@@ -89,6 +92,7 @@ from .arguments import (
     _load_runtime_config,
     _source_description,
 )
+from .needs_notice import find_missing, fix_command, hook_support
 
 UP_TO_DATE = "up-to-date"
 OUTDATED = "outdated"
@@ -98,6 +102,7 @@ NOT_IN_CATALOG = "not-in-catalog"
 SOURCE_MISMATCH = "source-mismatch"
 INTACT = "intact"
 INTERRUPTED = "interrupted"
+NEEDS_MISSING = "needs-missing"
 CONFLICT = "conflict"
 CUSTOMIZED = "customized"
 UNREADABLE = "unreadable"
@@ -121,6 +126,9 @@ def _add_status_command(commands) -> None:
             "was edited); missing; not-in-catalog; source-mismatch (`skills update` skips it); "
             "intact (with --offline, which only checks files against the manifest). A scope "
             "with an interrupted transaction shows `interrupted`.\n\n"
+            "needs-missing is a row for a skill or hook that a managed skill needs but that is not "
+            "installed here or user-wide, with the command that installs it; list it under "
+            "needs.skip in the config to do without it (docs/needs.md).\n\n"
             "Templates (from skill-tools.templates.lock; the source they came from does not matter) "
             "also have: conflict (files changed on both sides are unsettled) and customized (current, "
             "with files changed here; does not need attention).\n\n"
@@ -146,7 +154,7 @@ def _add_status_command(commands) -> None:
     parser.add_argument(
         "--exit-code",
         action="store_true",
-        help=f"exit {ATTENTION_EXIT_CODE} when any entry is not up to date "
+        help=f"exit {ATTENTION_EXIT_CODE} when any entry is not up to date, something needed is missing, "
         "(or a scope has an interrupted transaction)",
     )
 
@@ -200,10 +208,14 @@ class ScopeReport:
     error_code: int = 0
     source: str | None = None
     entries: list[EntryStatus] = field(default_factory=list)
+    missing: list[tuple[MissingNeed, str]] = field(default_factory=list)
+    """What the managed skills need and lack, each with the command that installs it."""
 
     def needs_attention(self) -> bool:
-        return self.status == INTERRUPTED or any(
-            item.state not in FINE_STATES for item in self.entries
+        return (
+            self.status == INTERRUPTED
+            or bool(self.missing)
+            or any(item.state not in FINE_STATES for item in self.entries)
         )
 
     def to_json(self) -> dict[str, Any]:
@@ -216,6 +228,17 @@ class ScopeReport:
             "skills": [item.to_json() for item in self.entries if item.kind == "skill"],
             "hooks": [item.to_json() for item in self.entries if item.kind == "hook"],
             "templates": [item.to_json() for item in self.entries if item.kind == "template"],
+            "needs": [
+                {
+                    "kind": need.kind,
+                    "name": need.name,
+                    "agent": need.agent,
+                    "neededBy": list(need.needed_by),
+                    "state": NEEDS_MISSING,
+                    "fix": fix,
+                }
+                for need, fix in self.missing
+            ],
         }
 
 
@@ -279,9 +302,30 @@ class _Checker:
         for entry in templates:
             report.entries.append(self.template(scope, entry, config, source))
         report.entries.sort(key=lambda item: _KIND_ORDER.index(item.kind))
+        self.needs(scope, manifest, config, report)
         if source is not None:
             report.source = _source_description(source)
         return report
+
+    def needs(self, scope: InstallScope, manifest: dict, config, report: ScopeReport) -> None:
+        """Add what the managed skills lack; the config is read even with --offline."""
+
+        skills = installed_skills(scope, manifest["entries"])
+        if not any(skill.needs.skills or skill.needs.hooks for skill in skills):
+            return
+        if config is None:
+            config = _load_runtime_config(self.args, self.cwd, scope=scope)
+
+        def read_hooks():
+            # Offline nobody knows which agents have the hook, so it is reported for all.
+            if self.args.offline:
+                return ()
+            return self.sources.catalog(
+                config, "hooks", lambda src: {h.id: h for h in load_hook_catalog(src)}
+            ).values()
+
+        missing = find_missing(scope, config, skills, manifest["hooks"], hook_support(read_hooks))
+        report.missing = [(need, fix_command(scope, need)) for need in missing]
 
     # -- skills ---------------------------------------------------------------
 
@@ -633,6 +677,10 @@ def _print_text(reports: list[ScopeReport], *, fleet: bool) -> None:
         for item in report.entries:
             identifier = f"{item.id} ({item.agent})" if item.kind == "hook" else item.id
             rows.append([*prefix, item.kind, identifier, item.path, item.state, item.detail])
+        for need, fix in report.missing:
+            identifier = f"{need.name} ({need.agent})" if need.kind == HOOK else need.name
+            detail = f"needed by {', '.join(need.needed_by)}; run `{fix}`"
+            rows.append([*prefix, need.kind, identifier, "-", NEEDS_MISSING, detail])
     if not rows:
         print("(no managed skills, hooks, or templates)")
         return
@@ -647,6 +695,8 @@ def _summary(reports: list[ScopeReport]) -> str:
     for report in reports:
         for item in report.entries:
             counts[item.state] = counts.get(item.state, 0) + 1
+        if report.missing:
+            counts[NEEDS_MISSING] = counts.get(NEEDS_MISSING, 0) + len(report.missing)
     if not counts:
         return "no managed entries"
     return ", ".join(f"{count} {state}" for state, count in sorted(counts.items()))

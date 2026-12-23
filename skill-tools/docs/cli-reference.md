@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.27.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.28.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -269,6 +269,8 @@ none means every managed skill.
   output says how many links share it.
 - An entry whose directory is gone exits 4: --force reinstalls a copy-mode entry; reinstall a link
   with `skills install --overwrite`, or stop managing it with `skills remove`.
+- Skills and hooks that the installed skills need but lack are warned about at the end
+  (docs/needs.md).
 - --all-projects runs it in every ledger scope (docs/projects.md).
 
 positional arguments:
@@ -324,6 +326,9 @@ removed.
 - Every check (drift of skills to remove, destinations of skills to add) runs before any change;
   one failure changes nothing (exit 4).
 - A missing or empty install_skills, or a selector not in the catalog, exits 2.
+- Skills that a wanted skill needs (meta.needs_skills) count as listed: they are installed when
+  nothing provides them and never removed (`note: ... (needed by X)`). A missing hook is only
+  warned about. needs.skip leaves a part out (docs/needs.md).
 - --update (or sync.update: true) also updates the listed managed skills, like `skills update`;
   then --force also overwrites drift of the skills being updated. --no-update overrides
   sync.update once.
@@ -383,6 +388,7 @@ usage: skill-tools skills remove [-h] [--project-dir PROJECT_DIR | --global] [--
 Remove managed skills chosen by canonical ID, bundle name, or install path (none: every managed
 skill). Needs no source, catalog, or network.
 
+- A skill that another managed skill needs is removed with a warning (docs/needs.md).
 - Files edited by hand (drift) stop the removal and are listed; --force deletes them. Files the
   manifest does not record are deleted with the directory (a note says so). Directories outside
   the manifest are never searched.
@@ -490,6 +496,7 @@ positional arguments:
     update         update hooks managed in this project (or with --global, user-wide)
     sync           make the managed hooks match hooks.install in the config: install the listed
                    hooks that are missing and remove managed hooks that are no longer listed
+                   (except those an installed skill needs)
     remove         remove hooks managed in this project (or with --global, user-wide)
 
 options:
@@ -1320,6 +1327,10 @@ the manifest, a link points elsewhere, or a hook registration was edited); missi
 not-in-catalog; source-mismatch (`skills update` skips it); intact (with --offline, which only
 checks files against the manifest). A scope with an interrupted transaction shows `interrupted`.
 
+needs-missing is a row for a skill or hook that a managed skill needs but that is not installed
+here or user-wide, with the command that installs it; list it under needs.skip in the config to do
+without it (docs/needs.md).
+
 Templates (from skill-tools.templates.lock; the source they came from does not matter) also have:
 conflict (files changed on both sides are unsettled) and customized (current, with files changed
 here; does not need attention).
@@ -1352,8 +1363,8 @@ options:
                         after another; each project's own skill-tools.yaml is read
   --json                write the result as JSON
   --offline             do not read the source: only check installed files against the manifest
-  --exit-code           exit 5 when any entry is not up to date (or a scope has an interrupted
-                        transaction)
+  --exit-code           exit 5 when any entry is not up to date, something needed is missing, (or
+                        a scope has an interrupted transaction)
 
 examples:
   skill-tools status

@@ -58,7 +58,7 @@ skill-tools skills installed --check-lock
 
 ## `skills sync --locked`
 
-`install_skills` を解決した後、何かを変える前に lockfile と比べ、次のどれかがあれば一覧を標準出力に出し、何も変えずに終了コード `4` で止まります。一致すれば通常の `skills sync` と同じく入れます。
+`install_skills` を解決し、そのスキルが必須とするスキル（[needs.md](needs.md)）を足した後、何かを変える前に lockfile と比べ、次のどれかがあれば一覧を標準出力に出し、何も変えずに終了コード `4` で止まります。一致すれば通常の `skills sync` と同じく入れます。
 
 | 出力                                  | 意味                                                                                                               |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -70,7 +70,7 @@ skill-tools skills installed --check-lock
 | `installed differs`                   | すでに入っていて sync がそのまま残すスキルの hash・版などが lockfile と違う（`skills update` 済みなど）            |
 | `no hash in lockfile`                 | lockfile の hash が `null`（ストアの entry が見つからなかった）                                                    |
 
-すでに入っているスキルは `skills installed --check-lock` と同じ比較をし、これから入れるスキルは配置先と hash を比べます。`--locked` が通れば、スキルの配置先と hash について `--check-lock` も差分を出しません。フックは `skills sync` が触らないので比べません（`--check-lock` は比べます）。0.17.1 より前は配置先を比べておらず、配置先がずれていても通っていました。
+すでに入っているスキルは `skills installed --check-lock` と同じ比較をし、これから入れるスキルは配置先と hash を比べます。`--locked` が通れば、スキルの配置先と hash について `--check-lock` も差分を出しません。必須のスキルが lockfile に無くて止まったときは、`--locked` を付けずに `skills sync` で入れてから `skill-tools lock` で書き直します。必須のスキルがユーザー全体に入っている端末でも、lockfile にあればプロジェクトに入れます。フックは `skills sync` が触らないので比べません（`--check-lock` は比べます）。0.17.1 より前は配置先を比べておらず、配置先がずれていても通っていました。
 
 `skills sync` は入れる・入れないを canonical ID 単位で決めるので、lockfile が 2 つの target に記録しているスキルが片方にしか入っていないとき、残りを足しません。その行には `skill-tools skills install --target <名前> <id>` を案内します。
 

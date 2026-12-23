@@ -37,6 +37,7 @@ from .arguments import (
     _entry_matches_source,
     _load_runtime_config,
 )
+from .needs_notice import warn_missing_after_update
 from .recording import SkillChange, record_skill_changes
 from .skills_common import (
     _managed_entries,
@@ -113,6 +114,9 @@ def _command_update(
     plan = _plan_update(scope, config, source, catalog, matching, args.force, args.dry_run)
     if not args.dry_run:
         _apply_update(scope, config, source, plan, args.force)
+    matched = {entry["canonicalId"] for entry in matching}
+    updated = {item.canonical_id: item for item in catalog if item.canonical_id in matched}
+    warn_missing_after_update(scope, config, source, sources, updated)
     return 0
 
 

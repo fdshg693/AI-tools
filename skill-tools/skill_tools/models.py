@@ -56,6 +56,14 @@ class SkillBundle:
 
 
 @dataclass(frozen=True)
+class SkillNeeds:
+    """What a skill cannot work without (``meta.needs_skills`` / ``meta.needs_hooks``)."""
+
+    skills: tuple[str, ...] = ()
+    hooks: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class SkillRecord:
     """Catalog metadata and bundle information used by install and search."""
 
@@ -66,6 +74,7 @@ class SkillRecord:
     status: str
     tool: str
     plugin: str
+    needs: SkillNeeds = SkillNeeds()
 
     @property
     def canonical_id(self) -> str:

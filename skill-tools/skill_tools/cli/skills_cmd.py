@@ -219,6 +219,8 @@ def _add_update_command(sub) -> None:
             "- An entry whose directory is gone exits 4: --force reinstalls a copy-mode "
             "entry; reinstall a link with `skills install --overwrite`, or stop managing it "
             "with `skills remove`.\n"
+            "- Skills and hooks that the installed skills need but lack are warned about at the "
+            "end (docs/needs.md).\n"
             "- --all-projects runs it in every ledger scope (docs/projects.md)."
         ),
         epilog=_examples(
@@ -251,6 +253,9 @@ def _add_sync_command(sub) -> None:
             "- Every check (drift of skills to remove, destinations of skills to add) runs "
             "before any change; one failure changes nothing (exit 4).\n"
             "- A missing or empty install_skills, or a selector not in the catalog, exits 2.\n"
+            "- Skills that a wanted skill needs (meta.needs_skills) count as listed: they are "
+            "installed when nothing provides them and never removed (`note: ... (needed by X)`). "
+            "A missing hook is only warned about. needs.skip leaves a part out (docs/needs.md).\n"
             "- --update (or sync.update: true) also updates the listed managed skills, like "
             "`skills update`; then --force also overwrites drift of the skills being updated. "
             "--no-update overrides sync.update once.\n"
@@ -298,6 +303,8 @@ def _add_remove_command(sub) -> None:
         description=(
             "Remove managed skills chosen by canonical ID, bundle name, or install path (none: "
             "every managed skill). Needs no source, catalog, or network.\n\n"
+            "- A skill that another managed skill needs is removed with a warning "
+            "(docs/needs.md).\n"
             "- Files edited by hand (drift) stop the removal and are listed; --force deletes "
             "them. Files the manifest does not record are deleted with the directory "
             "(a note says so). Directories outside the manifest are never searched.\n"

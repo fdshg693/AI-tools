@@ -22,9 +22,11 @@ from ..hooks.install import (
 from ..install.state import load_project_manifest, _project_install_lock
 from ..install.transaction import recover_transaction
 from ..models import EmptyInstallListError, InstallError
+from ..needs.check import installed_skills, needed_hooks
 from ..install.scope import InstallScope, ensure_outside_store, ensure_project_root_allowed
 from ..projects.fleet import SourceCache
 from .doctor_cmd import warn_missing_setup
+from .needs_notice import warn_missing_after_update, warn_still_needed
 from .recording import record_hook_changes
 from .arguments import (
     _manifest_source_label,
@@ -133,7 +135,8 @@ def _add_hooks_command(commands) -> None:
     sync = subcommands.add_parser(
         "sync",
         help="make the managed hooks match hooks.install in the config: install the listed "
-        "hooks that are missing and remove managed hooks that are no longer listed",
+        "hooks that are missing and remove managed hooks that are no longer listed "
+        "(except those an installed skill needs)",
         epilog=_examples("skill-tools hooks sync --dry-run", "skill-tools hooks sync --update"),
     )
     _add_runtime_arguments(sync)
@@ -396,7 +399,17 @@ def _command_hooks_update(
     result.warnings[:0] = warnings_
     _print_hook_changes(result, args.dry_run, scope)
     _record(scope, result, args.dry_run, source=source, install=targets, remove=removals)
+    warn_missing_after_update(scope, config, source, sources)
     return 0
+
+
+def _needed_managed_hooks(scope: InstallScope, config) -> dict[tuple[str, str], tuple[str, ...]]:
+    """``(hook id, agent)`` that installed skills need -> the names of those skills."""
+
+    entries = load_project_manifest(scope.root, state_dir=scope.state_dir)["entries"]
+    return needed_hooks(
+        installed_skills(scope, entries), config.hooks.default_agents, config.needs_skip
+    )
 
 
 def _command_hooks_sync(
@@ -408,6 +421,7 @@ def _command_hooks_sync(
 ) -> int:
     """Converge the managed hooks on ``hooks.install``.
 
+    A managed hook that an installed skill needs stays even when it is not listed.
     Hooks already installed are kept as is unless the update stage is on
     (``--update`` or ``sync.update``), which reinstalls them like ``hooks update``.
     Removals, updates, and installs are one transaction, checked before any write.
@@ -430,6 +444,13 @@ def _command_hooks_sync(
     wanted = {(hook_id, agent) for agent in agents for hook_id in desired[agent]}
     managed = _managed_hooks(scope)
     managed_keys = {(entry["hookId"], entry["agent"]) for entry in managed}
+    for key, names in _needed_managed_hooks(scope, config).items():
+        if key in managed_keys and key not in wanted:
+            wanted.add(key)
+            print(
+                f"note: keeping {key[0]} ({key[1]}) (needed by {', '.join(names)})",
+                file=sys.stderr,
+            )
     removals = [entry for entry in managed if (entry["hookId"], entry["agent"]) not in wanted]
     source, catalog = _source_and_catalog(config, sources)
     targets: list[HookTarget] = []
@@ -484,6 +505,7 @@ def _command_hooks_remove(args: argparse.Namespace, cwd: Path, scope: InstallSco
         print("(no managed hooks)")
         return 0
     # Removal needs no source or config: every path it touches is in the manifest.
+    # (The config only tells which needs to leave out of the warning.)
     result = apply_hook_changes(
         scope.root,
         remove=selected,
@@ -494,4 +516,5 @@ def _command_hooks_remove(args: argparse.Namespace, cwd: Path, scope: InstallSco
     )
     _print_hook_changes(result, args.dry_run, scope)
     _record(scope, result, args.dry_run, remove=selected)
+    warn_still_needed(args, cwd, scope, hooks=selected)
     return 0

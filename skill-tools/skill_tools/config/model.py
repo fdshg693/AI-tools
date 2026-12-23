@@ -208,6 +208,8 @@ class SkillToolsConfig:
     """Rewrite the project's skill-tools.lock after every managed change (``lockfile``)."""
     sync_update: bool = False
     """``skills sync`` / ``hooks sync`` also update kept entries by default (``sync.update``)."""
+    needs_skip: dict[str, str] = field(default_factory=dict)
+    """Needed skill name or hook id -> why it is done without here (``needs.skip``)."""
     config_path: Path | None = None
     global_config_path: Path | None = None
     cwd_config_path: Path | None = None

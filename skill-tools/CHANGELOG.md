@@ -8,6 +8,20 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.28.0 - 2026-12-24
+
+### Added
+
+- スキルが `SKILL.md` の `meta.needs_skills`・`meta.needs_hooks` に書いた必須のスキル・フックを扱う。詳しくは [docs/needs.md](docs/needs.md)。
+  - `status` が不足を `needs-missing` の行で、必要とするスキルと直すコマンドとともに出す（`--json` では `needs`）。`--exit-code` では要対応として `5` になる。
+  - `skills update`・`hooks update` が不足を警告する。`skills remove`・`hooks remove` は、必要とするスキルが残っていれば警告して消す。
+- 設定 `needs.skip`: 無くてよい部品を、理由を付けて外す。**0.27.x 以前はこのキーのある設定で止まる**ので、先に更新する。
+
+### Changed
+
+- **`skills sync` が、`install_skills` のスキルが必須とするスキルも入れ、消さない**。フックは入れず、不足を警告する。`--locked` は必須を足した一覧を lock と比べる。
+- `hooks sync` が、入っているスキルが必須とするフックを、`hooks.install` に無くても消さない。
+
 ## 0.27.0 - 2026-12-24
 
 ### Removed
