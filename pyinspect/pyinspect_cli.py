@@ -83,8 +83,9 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="VERSION",
         help=(
             "Compare with this version of the same package and print the path of a "
-            "Markdown file: requirements, files, and public names that were added, "
-            "removed, or changed, always from the older version to the newer one. "
+            "Markdown file: requirements, files, public names, and members of public "
+            "classes (inherited ones too) that were added, removed, or changed, always "
+            "from the older version to the newer one. "
             "Runs no package code. Cannot be combined with --import or --symbol."
         ),
     )

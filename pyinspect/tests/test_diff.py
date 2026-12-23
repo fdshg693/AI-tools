@@ -6,6 +6,7 @@ import pytest
 
 from pyinspect_cli import main
 from pyinspect_core.config import (
+    DIFF_MEMBER_LIMIT,
     DIFF_SIGNATURE_LIMIT,
     EXIT_METADATA_ONLY,
     EXIT_SUCCESS,
@@ -268,3 +269,151 @@ def test_cli_prints_the_diff_path(monkeypatch, capsys, tmp_path: Path) -> None:
 def test_cli_rejects_diff_with_symbol(capsys) -> None:
     assert main(["demo", "--diff", "1.0", "--symbol", "f"]) == EXIT_USAGE
     assert "--diff" in capsys.readouterr().err
+
+
+def _members(tmp_path: Path, old: dict[str, str], new: dict[str, str]) -> str:
+    text = _section(_text(_diff(tmp_path, _pair(old, new))), "Public names")
+    # The ``demo`` root only; the wheel has other files.
+    return text.partition("### demo\n")[2].partition("\n### ")[0]
+
+
+def _one(tmp_path: Path, old: str, new: str) -> str:
+    return _members(tmp_path, {"demo/__init__.py": old}, {"demo/__init__.py": new})
+
+
+def test_members_added_removed_changed(tmp_path: Path) -> None:
+    old = (
+        "class C:\n    def __init__(self, a, b): ...\n    def gone(self): ...\n"
+        "    def same(self): ...\n    def io(self): ...\n    def attr(self): ...\n"
+        "    def _private(self): ...\n    __slots__ = ('a',)\nclass Old:\n    x = 1\n"
+    )
+    new = (
+        "\nclass C:\n    def __init__(self, a): ...\n    size: int = 0\n"
+        "    def same(self): ...\n    async def io(self): ...\n    attr = 1\n"
+        "    def _private(self, a): ...\n    __slots__ = ('b',)\nclass New:\n    x = 1\n"
+    )
+    section = _one(tmp_path, old, new)
+    assert (
+        "#### Added members (1)\n\n- C.size: demo/__init__.py:4-4 variable size: int = 0\n"
+    ) in section
+    assert "#### Removed members (1)\n\n- C.gone: demo/__init__.py:3-3 def gone(self)\n" in section
+    assert (
+        "#### Changed members (3)\n\n"
+        "- C.__init__\n  - 1.9.0: demo/__init__.py:2-2 def __init__(self, a, b)\n"
+        "  - 1.10.0: demo/__init__.py:3-3 def __init__(self, a)\n"
+        "- C.attr\n  - 1.9.0: demo/__init__.py:6-6 def attr(self)\n"
+        "  - 1.10.0: demo/__init__.py:7-7 variable attr = 1\n"
+        "- C.io\n  - 1.9.0: demo/__init__.py:5-5 def io(self)\n"
+        "  - 1.10.0: demo/__init__.py:6-6 async def io(self)\n"
+    ) in section
+    for name in ("same", "_private", "__slots__", "Old.x", "New.x"):
+        assert name not in section
+    assert "No differences" not in section
+    assert "could not be followed" not in section
+
+
+def test_member_moved_to_a_base_is_no_difference(tmp_path: Path) -> None:
+    old = "class _Base: ...\nclass C(_Base):\n    def f(self): ...\n"
+    new = "class _Base:\n    def f(self): ...\nclass C(_Base): ...\n"
+    section = _one(tmp_path, old, new)
+    assert "members" not in section
+    assert "- No differences" in section
+
+
+def test_change_in_a_private_base_is_listed_once(tmp_path: Path) -> None:
+    names = "ABCDEFGH"
+    children = "".join(f"class {name}(Base): ...\n" for name in names)
+    init = f"from .base import {', '.join(names)}\n"
+    base = "class Base:\n    def f(self{}): ...\n"
+    old = {"demo/__init__.py": init, "demo/base.py": base.format("") + children}
+    new = {"demo/__init__.py": init, "demo/base.py": base.format(", a") + children}
+    section = _members(tmp_path, old, new)
+    assert "#### Changed members (1)\n\n- A.f\n" in section
+    assert "  - Also in: B, C, D, E, F, and 2 more\n" in section
+
+
+def test_member_is_listed_under_the_class_that_defines_it(tmp_path: Path) -> None:
+    source = "class Z:\n    def f(self{}): ...\nclass A(Z): ...\n"
+    section = _one(tmp_path, source.format(""), source.format(", a"))
+    assert "#### Changed members (1)\n\n- Z.f\n" in section
+    assert "  - Also in: A\n" in section
+
+
+def test_override_in_one_child_is_its_own_difference(tmp_path: Path) -> None:
+    base = "class _Base:\n    def f(self{}): ...\n"
+    old = base.format("") + "class A(_Base): ...\nclass B(_Base): ...\nclass C(_Base): ...\n"
+    new = (
+        base.format(", new")
+        + "class A(_Base): ...\nclass B(_Base):\n    def f(self, own): ...\nclass C(_Base): ...\n"
+    )
+    section = _one(tmp_path, old, new)
+    assert "#### Changed members (2)" in section
+    a, _, b = section.partition("- B.f\n")
+    assert "def f(self, new)\n  - Also in: C\n" in a
+    assert "def f(self, own)" in b and "Also in" not in b
+
+
+def test_aliases_and_other_roots_list_a_member_once(tmp_path: Path) -> None:
+    source = "class C:\n    def f(self{}): ...\n"
+    shared = {
+        "demo/__init__.py": "from .impl import C, C as Alias\n",
+        "other.py": "from demo.impl import C as C\n",
+        "third.py": "from demo.impl import C as C\nclass D(C): ...\n",
+    }
+    old = {**shared, "demo/impl.py": source.format("")}
+    new = {**shared, "demo/impl.py": source.format(", a")}
+    section = _section(_text(_diff(tmp_path, _pair(old, new))), "Public names")
+    assert section.count("def f(self, a)") == 1
+    assert "#### Changed members (1)\n\n- Alias.f\n" in section
+    assert "  - Also in: third.D\n" in section
+    for name in ("other", "third"):
+        body = section.partition(f"### {name}\n")[2].partition("\n### ")[0]
+        assert "- More member differences of these classes are under: demo\n" in body
+        assert "No differences" not in body
+
+
+def test_member_overloads(tmp_path: Path) -> None:
+    source = (
+        "class C:\n    @overload\n    def f(self, a: int): ...\n"
+        "    @overload\n    def f(self, a: {}): ...\n"
+    )
+    section = _one(tmp_path, source.format("str"), source.format("bytes"))
+    assert "def f(self, a: int); def f(self, a: bytes)" in section
+
+
+def test_disabled_special_method(tmp_path: Path) -> None:
+    source = "class _Base:\n    def __hash__(self): ...\nclass C(_Base):\n    {}\n"
+    section = _one(tmp_path, source.format("pass"), source.format("__hash__ = None"))
+    assert (
+        "- C.__hash__\n  - 1.9.0: demo/__init__.py:2-2 def __hash__(self)\n"
+        "  - 1.10.0: demo/__init__.py:4-4 variable __hash__ = None\n"
+    ) in section
+
+
+def test_outside_bases_of_different_classes(tmp_path: Path) -> None:
+    source = (
+        "import enum\nfrom ext import Base\n"
+        "class A(Base):\n    {0}\nclass B(enum.Enum):\n    {0}\nclass Same(Base): ...\n"
+    )
+    old, new = source.format("x = 1"), source.format("y = 1").replace("A(Base)", "A(make())")
+    section = _one(tmp_path, old, new)
+    assert "- A.y: " in section and "- B.y: " in section
+    assert (
+        "#### Classes above with base classes that could not be followed (1)\n\n"
+        "- A: ext.Base -> make()\n"
+    ) in section
+    assert "not certain" in section
+
+
+def test_members_use_the_implementation_not_the_stub(tmp_path: Path) -> None:
+    source = "class C:\n    def f(self{}): ...\n"
+    old = {"demo/__init__.py": source.format(""), "demo/__init__.pyi": source.format("")}
+    new = {"demo/__init__.py": source.format(""), "demo/__init__.pyi": source.format(", a")}
+    assert "- No differences" in _members(tmp_path, old, new)
+
+
+def test_member_limit(tmp_path: Path) -> None:
+    body = "".join(f"    x{i} = {i}\n" for i in range(DIFF_MEMBER_LIMIT + 1))
+    section = _one(tmp_path, "class C: ...\n", f"class C:\n{body}")
+    assert f"#### Added members ({DIFF_MEMBER_LIMIT + 1})" in section
+    assert f"- (truncated: showing {DIFF_MEMBER_LIMIT} of {DIFF_MEMBER_LIMIT + 1})" in section

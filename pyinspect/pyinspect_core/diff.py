@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import filecmp
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from packaging.requirements import InvalidRequirement, Requirement
@@ -19,15 +19,25 @@ from pyinspect_core.cache import (
     CacheState,
 )
 from pyinspect_core.config import (
+    DIFF_CLASS_LIMIT,
     DIFF_CONTEXT_CHARS,
     DIFF_FILE_LIMIT,
+    DIFF_MEMBER_LIMIT,
     DIFF_NAME_LIMIT,
     DIFF_SIGNATURE_LIMIT,
 )
 from pyinspect_core.index import iter_tree_entries
 from pyinspect_core.layout import collapsible_test_dir, find_roots
 from pyinspect_core.pypi import ProjectRelease
-from pyinspect_core.surface import PublicName, SourceTree, Surface, format_name, gc_paused
+from pyinspect_core.surface import (
+    Match,
+    Member,
+    PublicName,
+    SourceTree,
+    Surface,
+    format_name,
+    gc_paused,
+)
 
 DIFF_DIRNAME = "diff"
 
@@ -227,22 +237,163 @@ def _basis(surface: Surface) -> str:
     return f"{len(surface.names)} from {source}"
 
 
+def _changed_line(
+    versions: tuple[str, str], items: tuple[PublicName, PublicName], texts: tuple[str, str]
+) -> str:
+    rows = zip(versions, items, _excerpts(*texts), strict=True)
+    return "\n".join(
+        [
+            f"- {items[0].name}",
+            *(f"  - {version}: {_location(item)}{text}" for version, item, text in rows),
+        ]
+    )
+
+
+# Members of public classes
+
+
+@dataclass(frozen=True)
+class _SharedClass:
+    """A class that is public in both versions, under the first of its public names."""
+
+    root: str
+    name: str
+    old: Match
+    new: Match
+
+    def defines(self, old: Member | None, new: Member | None) -> bool:
+        """Whether the member is in the body of this class, not inherited."""
+        return (old is not None and old.owner == self.old) or (
+            new is not None and new.owner == self.new
+        )
+
+
+@dataclass
+class _MemberReport:
+    """What to write about members under one root."""
+
+    added: list[str] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)
+    changed: list[str] = field(default_factory=list)
+    outside: list[str] = field(default_factory=list)
+    elsewhere: set[str] = field(default_factory=set)  # roots that list a difference of a class here
+
+    def lines(self) -> list[str]:
+        lines = [
+            *_group("Added members", self.added, DIFF_MEMBER_LIMIT),
+            *_group("Removed members", self.removed, DIFF_MEMBER_LIMIT),
+            *_group("Changed members", self.changed, DIFF_MEMBER_LIMIT),
+        ]
+        if self.outside:
+            title = "Classes above with base classes that could not be followed"
+            lines.extend(_group(title, self.outside, DIFF_MEMBER_LIMIT))
+            lines.extend(
+                [
+                    "Members from those base classes are not seen, so the added and removed "
+                    "members of these classes are not certain.",
+                    "",
+                ]
+            )
+        if self.elsewhere:
+            roots = ", ".join(sorted(self.elsewhere))
+            lines.extend([f"- More member differences of these classes are under: {roots}", ""])
+        return lines
+
+
+def _is_difference(old: Member | None, new: Member | None) -> bool:
+    if all(member is None or member.is_special_variable for member in (old, new)):
+        return False
+    return old is None or new is None or old.describe() != new.describe()
+
+
+def _also_line(shown: _SharedClass, affected: list[_SharedClass]) -> str:
+    names = [
+        cls.name if cls.root == shown.root else f"{cls.root}.{cls.name}"
+        for cls in affected
+        if cls is not shown
+    ]
+    if not names:
+        return ""
+    more = len(names) - DIFF_CLASS_LIMIT
+    tail = f", and {more} more" if more > 0 else ""
+    return f"\n  - Also in: {', '.join(names[:DIFF_CLASS_LIMIT])}{tail}"
+
+
+def _member_reports(
+    versions: tuple[str, str],
+    trees: tuple[SourceTree, SourceTree],
+    surfaces: dict[str, tuple[Surface, Surface]],
+) -> dict[str, _MemberReport]:
+    """Compare the classes that are public in both versions; list each difference once."""
+    classes: dict[tuple[Match, Match], _SharedClass] = {}
+    roots: dict[_SharedClass, set[str]] = {}
+    for root, pair in surfaces.items():
+        before, after = ({item.name: item.target for item in s.names} for s in pair)
+        for name in sorted(before.keys() & after.keys()):
+            a, b = trees[0].class_of(before[name]), trees[1].class_of(after[name])
+            if a is not None and b is not None:
+                cls = classes.setdefault((a, b), _SharedClass(root, name, a, b))
+                roots.setdefault(cls, set()).add(root)
+
+    # The same pair of definitions is the same difference. None: compared, and equal.
+    affected: dict[tuple[Member | None, Member | None], list[_SharedClass] | None] = {}
+    for cls in classes.values():
+        old_members, new_members = trees[0].members(cls.old), trees[1].members(cls.new)
+        for name in old_members.keys() | new_members.keys():
+            key = old_members.get(name), new_members.get(name)
+            if key not in affected:
+                affected[key] = [] if _is_difference(*key) else None
+            users = affected[key]
+            if users is not None:
+                users.append(cls)
+
+    reports = {root: _MemberReport() for root in surfaces}
+    entries: list[tuple[str, _SharedClass, Member | None, Member | None, str]] = []
+    for (old, new), users in affected.items():
+        member = new or old
+        if not users or member is None:
+            continue
+        shown = next((cls for cls in users if cls.defines(old, new)), users[0])
+        name = f"{shown.name}.{member.name}"
+        entries.append((name, shown, old, new, _also_line(shown, users)))
+        for root in {root for cls in users for root in roots[cls]} - {shown.root}:
+            reports[root].elsewhere.add(shown.root)
+    for name, shown, old, new, also in sorted(entries, key=lambda entry: entry[0]):
+        report = reports[shown.root]
+        if old is not None and new is not None:
+            items = PublicName(name, old.target), PublicName(name, new.target)
+            texts = old.describe(), new.describe()
+            report.changed.append(_changed_line(versions, items, texts) + also)
+        elif new is not None:
+            report.added.append(format_name(PublicName(name, new.target)) + also)
+        elif old is not None:
+            report.removed.append(format_name(PublicName(name, old.target)) + also)
+
+    different = {cls for users in affected.values() for cls in users or []}
+    for cls in classes.values():
+        if cls in different:
+            bases = trees[0].outside_bases(cls.old), trees[1].outside_bases(cls.new)
+            texts = [", ".join(items) or "(none)" for items in bases]
+            if any(bases):
+                text = texts[0] if texts[0] == texts[1] else " -> ".join(texts)
+                reports[cls.root].outside.append(f"- {cls.name}: {text}")
+    return reports
+
+
 def _root_lines(
-    old: Side, new: Side, trees: tuple[SourceTree, SourceTree], surfaces: tuple[Surface, Surface]
+    old: Side,
+    new: Side,
+    trees: tuple[SourceTree, SourceTree],
+    surfaces: tuple[Surface, Surface],
+    members: _MemberReport,
 ) -> list[str]:
     before, after = ({item.name: item for item in surface.names} for surface in surfaces)
     changed: list[str] = []
     for name in sorted(before.keys() & after.keys()):
         a, b = before[name], after[name]
         texts = trees[0].describe(a.target), trees[1].describe(b.target)
-        if texts[0] == texts[1]:
-            continue
-        shown = _excerpts(*texts)
-        changed.append(
-            f"- {name}\n"
-            f"  - {old.version}: {_location(a)}{shown[0]}\n"
-            f"  - {new.version}: {_location(b)}{shown[1]}"
-        )
+        if texts[0] != texts[1]:
+            changed.append(_changed_line((old.version, new.version), (a, b), texts))
     added = [format_name(after[name]) for name in sorted(after.keys() - before.keys())]
     removed = [format_name(before[name]) for name in sorted(before.keys() - after.keys())]
 
@@ -263,6 +414,7 @@ def _root_lines(
         *_group("Added", added, DIFF_NAME_LIMIT),
         *_group("Removed", removed, DIFF_NAME_LIMIT),
         *_group("Changed", changed, DIFF_NAME_LIMIT),
+        *members.lines(),
     ]
     return [*lines, *(groups or ["- No differences", ""])]
 
@@ -271,12 +423,16 @@ def _root_lines(
 def _name_lines(old: Side, new: Side) -> list[str]:
     trees = SourceTree(old.tree_root), SourceTree(new.tree_root)
     before, after = ({root.name: root for root in tree.roots} for tree in trees)
+    surfaces = {
+        name: (trees[0].surface(before[name]), trees[1].surface(after[name]))
+        for name in sorted(before.keys() & after.keys())
+    }
+    members = _member_reports((old.version, new.version), trees, surfaces)
     lines: list[str] = []
     for name in sorted(before.keys() | after.keys()):
         lines.extend([f"### {name}", ""])
-        if name in before and name in after:
-            surfaces = trees[0].surface(before[name]), trees[1].surface(after[name])
-            lines.extend(_root_lines(old, new, trees, surfaces))
+        if name in surfaces:
+            lines.extend(_root_lines(old, new, trees, surfaces[name], members[name]))
         else:
             side = old if name in before else new
             lines.extend([f"- Only in {side.version}", ""])

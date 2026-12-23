@@ -169,6 +169,28 @@ class OutsideBase:
 
 
 @dataclass(frozen=True)
+class Member:
+    """A name in a class body, with every definition of it (overloads, a property's setter)."""
+
+    name: str
+    owner: Match  # the class whose body it is in
+    definitions: tuple[Definition, ...]
+
+    @property
+    def is_special_variable(self) -> bool:
+        """``__slots__`` and the like, and a special method that is assigned."""
+        return self.name.startswith("__") and all(d.kind == "variable" for d in self.definitions)
+
+    @property
+    def target(self) -> Target:
+        return Target("definition", self.owner.path, self.definitions[0], len(self.definitions))
+
+    def describe(self) -> str:
+        """Every signature, uncut and without its location, to compare two versions."""
+        return "; ".join(definition.signature() for definition in self.definitions)
+
+
+@dataclass(frozen=True)
 class Inherited:
     """A member that ``child`` gets from ``owner``."""
 
@@ -461,6 +483,7 @@ class SourceTree:
         self._parsed: dict[str, Source | None] = {}
         self._found: dict[tuple[str, str, str], Target] = {}
         self._orders: dict[tuple[Match, str], _Order] = {}
+        self._bodies: dict[Match, dict[str, Member]] = {}
         self._list_modules()
         self._module_names = {
             path: module for module, paths in self._files.items() for path in paths
@@ -805,16 +828,44 @@ class SourceTree:
         self._orders[key] = [cls, *merged]
         return self._orders[key]
 
-    def _members(self, cls: Match, name: str) -> list[Match]:
-        source = self.parse(cls.path, cls.module)
-        node = cls.definition.node
-        if source is None or not isinstance(node, ast.ClassDef):
-            return []
+    def _own_members(self, cls: Match) -> dict[str, Member]:
+        """The members in the body of ``cls`` itself."""
+        if cls not in self._bodies:
+            members: dict[str, Member] = {}
+            source = self.parse(cls.path, cls.module)
+            node = cls.definition.node
+            if source is not None and isinstance(node, ast.ClassDef):
+                for name, bindings in _class_body(source, node).bindings.items():
+                    definitions = tuple(b for b in bindings if isinstance(b, Definition))
+                    if definitions:
+                        members[name] = Member(name, cls, definitions)
+            self._bodies[cls] = members
+        return self._bodies[cls]
+
+    def members(self, cls: Match) -> dict[str, Member]:
+        """The members of ``cls`` that are not private, including the inherited ones."""
+        found: dict[str, Member] = {}
+        for entry in self.resolution_order(cls):
+            if isinstance(entry, Match):
+                for name, member in self._own_members(entry).items():
+                    if not _is_private(name):
+                        found.setdefault(name, member)
+        return found
+
+    def outside_bases(self, cls: Match) -> list[str]:
+        """The base classes that could not be followed, except those of the standard library."""
         return [
-            Match(cls.path, cls.module, (*cls.qualname, name), binding)
-            for binding in _class_body(source, node).bindings.get(name, [])
-            if isinstance(binding, Definition)
+            entry.text
+            for entry in self.resolution_order(cls)
+            if isinstance(entry, OutsideBase) and not entry.is_known
         ]
+
+    def class_of(self, target: Target) -> Match | None:
+        """The class that a public name refers to; None if it is something else."""
+        definition = target.definition
+        if definition is None or definition.kind != "class":
+            return None
+        return Match(target.path, self._module_names[target.path], (definition.name,), definition)
 
     def find_inherited(self, parts: tuple[str, ...]) -> list[Inherited]:
         """For ``Child.member``: the first base class of each ``Child`` that defines it."""
@@ -825,7 +876,12 @@ class SourceTree:
                 if isinstance(entry, OutsideBase):
                     if not entry.is_known:
                         skipped.append(entry)
-                elif matches := self._members(entry, parts[-1]):
+                elif member := self._own_members(entry).get(parts[-1]):
+                    qualname = (*entry.qualname, member.name)
+                    matches = [
+                        Match(entry.path, entry.module, qualname, definition)
+                        for definition in member.definitions
+                    ]
                     found.append(Inherited(child, entry, matches, skipped))
                     break
         return found

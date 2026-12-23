@@ -53,6 +53,9 @@ SYMBOL_SIGNATURE_LIMIT = 1000
 # Output limits of `--diff`, for each list of added, removed, or changed items.
 DIFF_FILE_LIMIT = 200
 DIFF_NAME_LIMIT = 200
+DIFF_MEMBER_LIMIT = 200
+# Other classes named next to a difference that they share.
+DIFF_CLASS_LIMIT = 5
 # A longer signature is shown only around its first difference.
 DIFF_SIGNATURE_LIMIT = 300
 DIFF_CONTEXT_CHARS = 60
