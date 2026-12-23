@@ -13,6 +13,15 @@ _REF = re.compile(
 )
 _WIKI = re.compile(r"\[\[(?P<dest>[^\]|]+)(?:\|[^\]]*)?\]\]")
 _AT = re.compile(r"@(?P<dest>\.\./|\./)(?P<rest>[^\s]+)")
+# The write-side view of the syntax _INLINE / _REF / _WIKI / _AT read: the
+# (prefix, suffix) pairs around a destination, in the order to try them.
+_LINK_AFFIXES: dict[str, tuple[tuple[str, str], ...]] = {
+    "markdown": (("](", ""), ("](<", ">")),
+    "image": (("](", ""), ("](<", ">")),
+    "wiki": (("[[", ""),),
+    "at": (("@", ""),),
+    "ref": (("]: ", ""), ("]:", ""), ("]: <", ">")),
+}
 # A blank line (whitespace only) ends the paragraph; code spans never cross it.
 _BLANK_LINE = re.compile(r"\n[ \t\r\f\v]*\n")
 
@@ -67,6 +76,20 @@ def _bracket_links(masked: str) -> Iterator[tuple[re.Match[str], str, str]]:
                 continue
             kind = "image" if match.groupdict().get("img") else plain_kind
             yield match, kind, dest
+
+
+def replace_link_dest(body: str, raw: str, new: str, kind: str) -> str | None:
+    """Replace the first ``raw`` written in ``kind``'s syntax, else the first bare ``raw``."""
+    needles = [
+        (prefix + raw + suffix, prefix + new + suffix)
+        for prefix, suffix in _LINK_AFFIXES.get(kind, ())
+    ]
+    needles.append((raw, new))
+    for needle, repl in needles:
+        index = body.find(needle)
+        if index != -1:
+            return body[:index] + repl + body[index + len(needle) :]
+    return None
 
 
 def _line_at(text: str, offset: int) -> int:

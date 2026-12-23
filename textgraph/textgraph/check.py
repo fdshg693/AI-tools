@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from .config import Config, load_config
+from .extract import replace_link_dest
 from .resolve import (
     EXACT,
     GIT_RENAME,
@@ -432,7 +433,7 @@ def apply_findings(root: Path, findings: list[Finding]) -> list[Finding]:
 
 def replace_raw_in_line(line: str, raw: str, new: str, kind: str) -> str | None:
     body, ending = _split_keepends(line)
-    replaced = _replace_body(body, raw, new, kind)
+    replaced = replace_link_dest(body, raw, new, kind)
     if replaced is None:
         return None
     return replaced + ending
@@ -592,35 +593,6 @@ def _posix_relpath(target: str, start_dir: str) -> str:
     if not rel.startswith(".."):
         return f"./{rel}"
     return rel
-
-
-def _replace_body(body: str, raw: str, new: str, kind: str) -> str | None:
-    needles: list[tuple[str, str]] = []
-    if kind in {"markdown", "image"}:
-        needles.extend(
-            (
-                (f"]({raw}", f"]({new}"),
-                (f"](<{raw}>", f"](<{new}>"),
-            )
-        )
-    elif kind == "wiki":
-        needles.append((f"[[{raw}", f"[[{new}"))
-    elif kind == "at":
-        needles.append((f"@{raw}", f"@{new}"))
-    elif kind == "ref":
-        needles.extend(
-            (
-                (f"]: {raw}", f"]: {new}"),
-                (f"]:{raw}", f"]:{new}"),
-                (f"]: <{raw}>", f"]: <{new}>"),
-            )
-        )
-    needles.append((raw, new))
-    for needle, repl in needles:
-        index = body.find(needle)
-        if index != -1:
-            return body[:index] + repl + body[index + len(needle) :]
-    return None
 
 
 def _split_keepends(line: str) -> tuple[str, str]:
