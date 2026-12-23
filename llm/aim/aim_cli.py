@@ -113,6 +113,27 @@ class ModelsConfig:
         return {alias: spec.model_id for alias, spec in self.enabled_models().items()}
 
 
+def _parse_model_spec(path: Path, alias: object, spec: object) -> ModelSpec:
+    """models の 1 件（略記と定義）を検証して ModelSpec にする。path はエラーメッセージ用。"""
+    if not isinstance(alias, str) or not alias.strip():
+        raise ModelsConfigError(f"{path} の略記が不正です: {alias!r}")
+    if not isinstance(spec, dict):
+        raise ModelsConfigError(f"{path} のモデル定義が不正です（略記 {alias!r}）: {spec!r}")
+    enable = spec.get("enable")
+    if not isinstance(enable, bool):
+        raise ModelsConfigError(f"{path} の enable が不正です（略記 {alias!r}）: {enable!r}")
+    model_id = spec.get("id")
+    description = spec.get("description")
+    if not isinstance(model_id, str) or not model_id.strip():
+        raise ModelsConfigError(f"{path} のモデルIDが不正です（略記 {alias!r}）: {model_id!r}")
+    model_id = model_id.strip()
+    if not isinstance(description, str) or not description.strip():
+        raise ModelsConfigError(
+            f"{path} の description が不正です（略記 {alias!r}）: {description!r}"
+        )
+    return ModelSpec(enable=enable, model_id=model_id, description=description)
+
+
 def load_models(path: Path) -> ModelsConfig:
     """models.json からデフォルト略記とモデル定義を読む。
 
@@ -141,23 +162,7 @@ def load_models(path: Path) -> ModelsConfig:
 
     models: dict[str, ModelSpec] = {}
     for alias, spec in models_raw.items():
-        if not isinstance(alias, str) or not alias.strip():
-            raise ModelsConfigError(f"{path} の略記が不正です: {alias!r}")
-        if not isinstance(spec, dict):
-            raise ModelsConfigError(f"{path} のモデル定義が不正です（略記 {alias!r}）: {spec!r}")
-        enable = spec.get("enable")
-        if not isinstance(enable, bool):
-            raise ModelsConfigError(f"{path} の enable が不正です（略記 {alias!r}）: {enable!r}")
-        model_id = spec.get("id")
-        description = spec.get("description")
-        if not isinstance(model_id, str) or not model_id.strip():
-            raise ModelsConfigError(f"{path} のモデルIDが不正です（略記 {alias!r}）: {model_id!r}")
-        model_id = model_id.strip()
-        if not isinstance(description, str) or not description.strip():
-            raise ModelsConfigError(
-                f"{path} の description が不正です（略記 {alias!r}）: {description!r}"
-            )
-        models[alias] = ModelSpec(enable=enable, model_id=model_id, description=description)
+        models[alias] = _parse_model_spec(path, alias, spec)
 
     if default not in models:
         raise ModelsConfigError(f"{path} の default {default!r} は models の略記に含まれていません")
