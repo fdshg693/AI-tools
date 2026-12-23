@@ -487,9 +487,27 @@ def _suggest(edge: StoredEdge, git_files: FileIndex, renames: RenameIndex) -> Fi
             confidence=hit.confidence,
             suggested=(hit.resolved,),
         )
+    candidates = narrow_candidates(edge.raw, fallback_candidates(edge.raw, git_files))
+    renamed = _rename_destinations(edge, renames, has_candidates=bool(candidates))
+    for destinations, confidence in (
+        (renamed.exact, GIT_RENAME),
+        (tuple(narrow_candidates(edge.raw, renamed.basename)), GIT_RENAME_BASENAME),
+        # Only basename hits can be narrowed down to one (suffix hits always
+        # contain the link's directory names), and a basename guess is never
+        # applied automatically.
+        (tuple(candidates), UNIQUE_BASENAME),
+    ):
+        finding = _finding_for_candidates(edge, destinations, confidence)
+        if finding is not None:
+            return finding
+    return _finding(edge, status=UNRESOLVED, confidence=UNRESOLVED, suggested=())
+
+
+def _rename_destinations(
+    edge: StoredEdge, renames: RenameIndex, *, has_candidates: bool
+) -> RenameDestinations:
     path_part, _anchor = _split_target(edge.raw)
     basename = PurePosixPath(path_part).name if path_part else ""
-    ambiguous = narrow_candidates(edge.raw, fallback_candidates(edge.raw, git_files))
     # Old resolved paths can still git-rename uniquely when the basename is
     # now shared. Live script scans have no stored target, so the raw path
     # (joined to the source directory) is the next-best old path.
@@ -497,52 +515,20 @@ def _suggest(edge: StoredEdge, git_files: FileIndex, renames: RenameIndex) -> Fi
     if not old_path and path_part:
         old_path = _join(_parent(edge.source), path_part)
     if old_path:
-        renamed = renames.lookup(basename=basename, old_path=old_path)
-    elif not ambiguous:
-        renamed = renames.lookup(basename=basename, old_path=None)
-    else:
-        renamed = RenameDestinations()
-    for destinations, confidence in (
-        (renamed.exact, GIT_RENAME),
-        (tuple(narrow_candidates(edge.raw, renamed.basename)), GIT_RENAME_BASENAME),
-    ):
-        if len(destinations) == 1:
-            return _finding(
-                edge,
-                status=SUGGESTED,
-                confidence=confidence,
-                suggested=destinations,
-            )
-        if len(destinations) > 1:
-            return _finding(
-                edge,
-                status=AMBIGUOUS,
-                confidence=AMBIGUOUS,
-                suggested=destinations,
-            )
-    if len(ambiguous) == 1:
-        # Only basename hits can be narrowed down to one (suffix hits always
-        # contain the link's directory names), and a basename guess is never
-        # applied automatically.
-        return _finding(
-            edge,
-            status=SUGGESTED,
-            confidence=UNIQUE_BASENAME,
-            suggested=tuple(ambiguous),
-        )
-    if len(ambiguous) > 1:
-        return _finding(
-            edge,
-            status=AMBIGUOUS,
-            confidence=AMBIGUOUS,
-            suggested=tuple(ambiguous),
-        )
-    return _finding(
-        edge,
-        status=UNRESOLVED,
-        confidence=UNRESOLVED,
-        suggested=(),
-    )
+        return renames.lookup(basename=basename, old_path=old_path)
+    if has_candidates:
+        return RenameDestinations()
+    return renames.lookup(basename=basename, old_path=None)
+
+
+def _finding_for_candidates(
+    edge: StoredEdge, candidates: tuple[str, ...], confidence: str
+) -> Finding | None:
+    if not candidates:
+        return None
+    if len(candidates) > 1:
+        return _finding(edge, status=AMBIGUOUS, confidence=AMBIGUOUS, suggested=candidates)
+    return _finding(edge, status=SUGGESTED, confidence=confidence, suggested=candidates)
 
 
 def _finding(
