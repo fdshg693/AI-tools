@@ -1,11 +1,19 @@
-"""Resolve the skill-tools project directory from this file alone."""
+"""Locations skill-tools resolves or reserves: its project directory and state directory name."""
 
 from __future__ import annotations
 
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePath
 
 _PACKAGE_DIR = Path(__file__).resolve().parent
+# Managed-state directory of a scope; nothing may be installed under it.
+STATE_DIR_NAME = ".skill-tools"
+
+
+def is_reserved_state_path(path: PurePath) -> bool:
+    """Whether the first component of the relative ``path`` is the state directory name (any case)."""
+
+    return path.parts[0].casefold() == STATE_DIR_NAME
 
 
 def project_root() -> Path:

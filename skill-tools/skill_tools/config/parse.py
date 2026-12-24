@@ -7,6 +7,7 @@ from typing import Any
 
 
 from ..hooks.catalog import AGENTS as HOOK_AGENTS
+from ..locations import is_reserved_state_path
 from ..models import ConfigError
 from .model import (
     CLAUDE_SETTINGS_FILES,
@@ -201,12 +202,12 @@ def _parse_hooks(data: object, filename: str) -> HooksConfig:
             )
         if "destination" in setting:
             destination = _safe_destination(setting["destination"])
-            if Path(destination).parts[0].casefold() == ".skill-tools":
+            if is_reserved_state_path(Path(destination)):
                 raise ConfigError(f"{filename}.hooks.agents.{agent}.destination overlaps metadata")
             destinations[agent] = destination.replace("\\", "/")
         if "global_destination" in setting:
             destination = _safe_destination(setting["global_destination"])
-            if Path(destination).parts[0].casefold() == ".skill-tools":
+            if is_reserved_state_path(Path(destination)):
                 raise ConfigError(
                     f"{filename}.hooks.agents.{agent}.global_destination overlaps metadata"
                 )
