@@ -107,49 +107,60 @@ def _check_length(
 _SSML_VOICE_RE = re.compile(r"<voice\b[^>]*\bname\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
 
 
+def _document_from_file(args: argparse.Namespace) -> tuple[str, str]:
+    """Read the ``--ssml`` file as is; return (document, voice named in it)."""
+    conflicting = [
+        flag
+        for flag, value in (
+            ("TEXT", args.text),
+            ("--voice", args.voice),
+            ("--rate", args.rate),
+            ("--pitch", args.pitch),
+            ("--style", args.style),
+            ("--style-degree", args.style_degree),
+        )
+        if value is not None
+    ]
+    if conflicting:
+        raise UsageError(
+            f"--ssml と {', '.join(conflicting)} は同時に使えません（SSML の中に書く）"
+        )
+    try:
+        document = Path(args.ssml).read_text(encoding="utf-8")
+    except OSError as exc:
+        raise config.ConfigError(f"SSML ファイル {args.ssml} を読めません: {exc}") from exc
+    found = _SSML_VOICE_RE.search(document)
+    voice = found.group(1) if found else DEFAULT_VOICE
+    return document, voice
+
+
+def _document_from_text(args: argparse.Namespace) -> tuple[str, str, str]:
+    """Build SSML from the text and voice options; return (document, spoken text, voice)."""
+    voice = args.voice or DEFAULT_VOICE
+    spoken = _read_text(args).strip()
+    if not spoken:
+        raise UsageError("読み上げるテキストが空です")
+    try:
+        document = ssml.build_ssml(
+            spoken,
+            voice,
+            rate=args.rate,
+            pitch=args.pitch,
+            style=args.style,
+            style_degree=args.style_degree,
+        )
+    except ssml.SsmlOptionError as exc:
+        raise UsageError(str(exc)) from exc
+    return document, spoken, voice
+
+
 def cmd_say(args: argparse.Namespace) -> int:
     if args.ssml is not None:
-        conflicting = [
-            flag
-            for flag, value in (
-                ("TEXT", args.text),
-                ("--voice", args.voice),
-                ("--rate", args.rate),
-                ("--pitch", args.pitch),
-                ("--style", args.style),
-                ("--style-degree", args.style_degree),
-            )
-            if value is not None
-        ]
-        if conflicting:
-            raise UsageError(
-                f"--ssml と {', '.join(conflicting)} は同時に使えません（SSML の中に書く）"
-            )
-        try:
-            document = Path(args.ssml).read_text(encoding="utf-8")
-        except OSError as exc:
-            raise config.ConfigError(f"SSML ファイル {args.ssml} を読めません: {exc}") from exc
-        found = _SSML_VOICE_RE.search(document)
-        voice = found.group(1) if found else DEFAULT_VOICE
-        spoken = document
-        rate = None
+        document, voice = _document_from_file(args)
+        spoken, rate = document, None
     else:
-        voice = args.voice or DEFAULT_VOICE
-        spoken = _read_text(args).strip()
-        if not spoken:
-            raise UsageError("読み上げるテキストが空です")
+        document, spoken, voice = _document_from_text(args)
         rate = args.rate
-        try:
-            document = ssml.build_ssml(
-                spoken,
-                voice,
-                rate=args.rate,
-                pitch=args.pitch,
-                style=args.style,
-                style_degree=args.style_degree,
-            )
-        except ssml.SsmlOptionError as exc:
-            raise UsageError(str(exc)) from exc
 
     billable = ssml.billable_characters(document)
     if args.print_ssml:
