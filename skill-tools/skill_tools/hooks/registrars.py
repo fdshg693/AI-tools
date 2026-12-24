@@ -163,36 +163,59 @@ def _runner_words(runner: str, project: str) -> list[str]:
     return [_python_command()]
 
 
+def _entry_shape(
+    agent: str, words: list[str], windows_words: list[str] | None = None
+) -> dict[str, Any]:
+    """Lay out the command words under the keys ``agent`` expects.
+
+    The words arrive with quoting and paths already applied; this only decides
+    the key layout per agent. ``windows_words`` is used by codex alone.
+    """
+
+    if agent == "claude":
+        return {"type": "command", "command": words[0], "args": words[1:]}
+    if agent == "codex":
+        assert windows_words is not None
+        return {
+            "type": "command",
+            "command": " ".join(words),
+            "commandWindows": "powershell -NoProfile -Command "
+            + '"'
+            + " ".join(windows_words)
+            + '"',
+        }
+    command = " ".join(words)
+    if agent == "cursor":
+        return {"command": command}
+    return {"type": "command", "command": command}
+
+
 def _command_fields(agent: str, runner: str, main_path: str) -> dict[str, Any]:
     """Build the command part of an entry; ``main_path`` is project-relative POSIX."""
 
     if agent == "claude":
-        words = _runner_words(runner, "${CLAUDE_PROJECT_DIR}")
-        return {
-            "type": "command",
-            "command": words[0],
-            "args": [*words[1:], f"${{CLAUDE_PROJECT_DIR}}/{main_path}"],
-        }
+        return _entry_shape(
+            agent,
+            [
+                *_runner_words(runner, "${CLAUDE_PROJECT_DIR}"),
+                f"${{CLAUDE_PROJECT_DIR}}/{main_path}",
+            ],
+        )
     if agent == "codex":
         # Codex runs hooks from the session CWD, so anchor on the git top level.
         posix = {"python": ["python3"]}.get(runner) or _runner_words(runner, f'"{_GIT_ROOT}"')
         windows = {"python": ["python"]}.get(runner) or _runner_words(runner, _GIT_ROOT_PS)
-        return {
-            "type": "command",
-            "command": " ".join([*posix, f'"{_GIT_ROOT}/{main_path}"']),
-            "commandWindows": "powershell -NoProfile -Command "
-            + '"'
-            + " ".join([*windows, f"(Join-Path {_GIT_ROOT_PS} '{main_path}')"])
-            + '"',
-        }
-    command = " ".join([*_runner_words(runner, "."), _quote(main_path)])
-    if agent == "cursor":
-        return {"command": command}
+        return _entry_shape(
+            agent,
+            [*posix, f'"{_GIT_ROOT}/{main_path}"'],
+            [*windows, f"(Join-Path {_GIT_ROOT_PS} '{main_path}')"],
+        )
+    entry = _entry_shape(agent, [*_runner_words(runner, "."), _quote(main_path)])
     if agent == "copilot":
         # Copilot already runs repository hooks from the repository root; ``cwd``
         # (root-relative) states it so the relative path never depends on that.
-        return {"type": "command", "command": command, "cwd": "."}
-    return {"type": "command", "command": command}
+        entry["cwd"] = "."
+    return entry
 
 
 def _global_command_fields(agent: str, runner: str, main_path: str, home: Path) -> dict[str, Any]:
@@ -201,27 +224,14 @@ def _global_command_fields(agent: str, runner: str, main_path: str, home: Path) 
     path = command_path(agent, main_path, home)
     home_posix = home.resolve().as_posix()
     if agent == "claude":
-        words = _runner_words(runner, home_posix)
-        return {"type": "command", "command": words[0], "args": [*words[1:], path]}
+        return _entry_shape(agent, [*_runner_words(runner, home_posix), path])
     if agent == "codex":
         posix = ["python3"] if runner == "python" else _runner_words(runner, _sh_quote(home_posix))
         windows = ["python"] if runner == "python" else _runner_words(runner, _ps_quote(home_posix))
-        return {
-            "type": "command",
-            "command": " ".join([*posix, _sh_quote(path)]),
-            "commandWindows": "powershell -NoProfile -Command "
-            + '"'
-            + " ".join([*windows, _ps_quote(path)])
-            + '"',
-        }
-    if agent == "cursor":
-        return {"command": " ".join([*_runner_words(runner, _quote(home_posix)), _quote(path)])}
-    if agent in {"antigravity", "copilot"}:
+        return _entry_shape(agent, [*posix, _sh_quote(path)], [*windows, _ps_quote(path)])
+    if agent in {"cursor", "antigravity", "copilot"}:
         # Same single command string as the project entry; the path is absolute.
-        return {
-            "type": "command",
-            "command": " ".join([*_runner_words(runner, _quote(home_posix)), _quote(path)]),
-        }
+        return _entry_shape(agent, [*_runner_words(runner, _quote(home_posix)), _quote(path)])
     raise InstallError(f"{agent} hooks cannot be registered with --global")
 
 
