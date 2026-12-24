@@ -172,6 +172,96 @@ def test_unsupported_documents_are_rejected(raw: bytes) -> None:
         document.add("x", "Stop", None, {"type": "command", "command": "x"})
 
 
+# --- remove -------------------------------------------------------------------
+
+_TARGET = {"type": "command", "command": "target"}
+_OTHER = {"type": "command", "command": "other"}
+_LAST = {"type": "command", "command": "last"}
+
+
+def _document(agent: str, events: list) -> RegistrationDocument:
+    raw = json.dumps({"hooks": {"Stop": events}}).encode()
+    return RegistrationDocument(agent, "hooks.json", raw)
+
+
+@pytest.mark.parametrize("raw", [None, b'{"hooks": {}}'])
+def test_remove_without_event_list_leaves_document_untouched(raw: bytes | None) -> None:
+    document = RegistrationDocument("cursor", ".cursor/hooks.json", raw)
+    before = json.loads(raw) if raw else {}
+
+    assert document.remove("x", "Stop", None, entry_hash(_TARGET)) is False
+    assert document.data == before
+    assert document.changed is False
+
+
+@pytest.mark.parametrize(
+    ("agent", "events"),
+    [
+        ("cursor", []),
+        ("claude", []),
+        ("claude", [{"hooks": []}]),
+        ("cursor", [_OTHER]),
+        ("claude", [{"hooks": [_OTHER, _LAST]}]),
+        ("claude", [{"matcher": "Write", "hooks": [_TARGET]}]),
+        ("claude", ["text", {"hooks": "text"}, {"matcher": "Write"}]),
+    ],
+)
+def test_remove_returns_false_when_nothing_matches(agent: str, events: list) -> None:
+    document = _document(agent, events)
+
+    assert document.remove("x", "Stop", None, entry_hash(_TARGET)) is False
+    assert document.data == {"hooks": {"Stop": events}}
+    assert document.changed is False
+
+
+@pytest.mark.parametrize(
+    ("agent", "events"),
+    [("cursor", ["text"]), ("claude", [{"hooks": ["text"]}])],
+)
+def test_remove_never_matches_non_dict_entries(agent: str, events: list) -> None:
+    document = _document(agent, events)
+
+    assert document.remove("x", "Stop", None, entry_hash("text")) is False
+    assert document.data == {"hooks": {"Stop": events}}
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ([_TARGET, _OTHER, _LAST], [_OTHER, _LAST]),
+        ([_OTHER, _TARGET, _LAST], [_OTHER, _LAST]),
+        ([_OTHER, _LAST, _TARGET], [_OTHER, _LAST]),
+        ([_TARGET, _OTHER, _TARGET, "text"], [_TARGET, _OTHER, "text"]),
+    ],
+)
+@pytest.mark.parametrize("grouped", [False, True])
+def test_remove_deletes_only_the_last_match(grouped: bool, before: list, after: list) -> None:
+    agent = "claude" if grouped else "cursor"
+    document = _document(agent, [{"hooks": before}] if grouped else before)
+
+    assert document.remove("x", "Stop", None, entry_hash(_TARGET)) is True
+    expected = [{"hooks": after}] if grouped else after
+    assert document.data == {"hooks": {"Stop": expected}}
+    assert document.changed is True
+
+
+def test_remove_searches_groups_from_the_end_and_skips_unusable_ones() -> None:
+    earlier = {"matcher": "Read", "hooks": [_TARGET]}
+    target = {"matcher": "Read", "hooks": [_TARGET]}
+    tail = [
+        {"matcher": "Read", "hooks": [_OTHER]},
+        {"matcher": "Read", "hooks": []},
+        {"matcher": "Read", "hooks": "text"},
+        {"matcher": "Write", "hooks": [_TARGET]},
+        {"hooks": [_TARGET]},
+        "text",
+    ]
+    document = _document("claude", [earlier, target, *tail])
+
+    assert document.remove("x", "Stop", "Read", entry_hash(_TARGET)) is True
+    assert document.data == {"hooks": {"Stop": [earlier, *tail]}}
+
+
 # --- --global -----------------------------------------------------------------
 
 
