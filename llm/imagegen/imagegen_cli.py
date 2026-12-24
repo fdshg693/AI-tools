@@ -13,6 +13,7 @@ import argparse
 import json
 import sys
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 
 from PIL import Image, UnidentifiedImageError
@@ -402,6 +403,26 @@ def cmd_generate(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _emit_dry_run(planned: list[batch.Planned], emit: Callable[[dict], None]) -> None:
+    """Emit what ``batch --dry-run`` would do: one record per image, then the summary."""
+    records = []
+    for item in planned:
+        if item.action == "skip":
+            record = batch.skipped_record(item)
+        else:
+            record = {"id": item.entry.id, "status": "planned", "reason": item.reason}
+            record |= runner.dry_run_records(item.job)[0]
+            record |= {
+                "provider": item.job.provider,
+                "model": item.job.model,
+                "estimate_usd": round(item.estimate_usd, 5),
+                "refs": [str(r) for r in item.ref_paths],
+            }
+        records.append(record)
+        emit(record)
+    emit(batch.summary(records, planned, dry_run=True))
+
+
 def cmd_batch(args: argparse.Namespace) -> int:
     if not 1 <= args.concurrency <= batch.MAX_CONCURRENCY:
         raise UsageError(f"--concurrency は 1〜{batch.MAX_CONCURRENCY} にしてください")
@@ -447,22 +468,7 @@ def cmd_batch(args: argparse.Namespace) -> int:
         )
 
     if args.dry_run:
-        records = []
-        for item in planned:
-            if item.action == "skip":
-                record = batch.skipped_record(item)
-            else:
-                record = {"id": item.entry.id, "status": "planned", "reason": item.reason}
-                record |= runner.dry_run_records(item.job)[0]
-                record |= {
-                    "provider": item.job.provider,
-                    "model": item.job.model,
-                    "estimate_usd": round(item.estimate_usd, 5),
-                    "refs": [str(r) for r in item.ref_paths],
-                }
-            records.append(record)
-            emit(record)
-        emit(batch.summary(records, planned, dry_run=True))
+        _emit_dry_run(planned, emit)
         return EXIT_OK
 
     records = batch.execute(
