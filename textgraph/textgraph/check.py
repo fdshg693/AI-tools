@@ -25,6 +25,7 @@ from .resolve import (
     fallback_candidates,
     narrow_candidates,
     resolve_link,
+    written_bases,
     written_variants,
 )
 from .scan import is_script_file, list_git_files, read_source_text, stored_links_from_text
@@ -141,18 +142,14 @@ def _finding_for_edge(
 def _exists_on_disk(root: Path, raw: str, source: str) -> bool:
     """Whether the written path names a file or directory on disk.
 
-    Tries the resolver's ``written_variants``, source-relative and then
-    root-relative, but joins OS paths so ``..`` may leave the root.
+    Tries the resolver's ``written_bases`` and ``written_variants``, but joins
+    OS paths so ``..`` may leave the root.
     """
     path_part, _anchor = _split_target(raw)
     rel_parts = [part for part in path_part.split("/") if part]
     if not rel_parts:
         return False
-    bases: list[Path] = []
-    if not path_part.startswith("/"):
-        source_dir = _parent(source)
-        bases.append(_abs(root, source_dir) if source_dir else root)
-    bases.append(root)
+    bases = [_abs(root, base) for base in written_bases(path_part, _parent(source))]
     variants = [variant.split("/") for variant in written_variants("/".join(rel_parts))]
     for base in bases:
         for parts in variants:
