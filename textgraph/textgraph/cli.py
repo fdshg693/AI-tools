@@ -18,17 +18,9 @@ from .check import (
     load_baseline,
 )
 from .fix import apply_findings, preview_hunks
-from .query import (
-    ImpactResult,
-    collapse_paths,
-    filter_paths,
-    impact_for,
-    impact_json,
-    is_index_stale,
-    resolve_target,
-)
-from .scan import GitError, SyncStats, find_repo_root, sync_index
-from .store import INDEX_DIR, GraphStore, db_path
+from .query import ImpactResult, impact_for, impact_json, resolve_target
+from .scan import document_paths, find_repo_root, scan_links
+from .snapshot import GitError, WorkTree
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 
@@ -63,20 +55,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         root = _resolve_root(args.path)
         config = load_config(root)
-        if args.command == "init":
-            return _cmd_init(root, config)
-        if args.command == "sync":
-            return _cmd_sync(root, config, force=args.force)
-        if args.command == "status":
-            return _cmd_status(root, config)
-        if args.command == "files":
-            return _cmd_files(
-                root,
-                config,
-                prefix=args.filter,
-                max_depth=args.max_depth,
-                as_json=args.json,
-            )
         if args.command == "impact":
             return _cmd_impact(root, config, args.target, as_json=args.json)
         if args.command == "check":
@@ -100,7 +78,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return exc.code
     except GitError as exc:
         print(str(exc), file=sys.stderr)
-        return 2 if args.command in {"check", "fix"} else 1
+        return 2
     except OSError as exc:
         print(str(exc), file=sys.stderr)
         return 2
@@ -110,7 +88,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="textgraph",
-        description="Index local file links in text files",
+        description="Check local file links in text files",
     )
     parser.add_argument(
         "--path",
@@ -119,36 +97,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help="repository root (default: walk from cwd looking for .git)",
     )
     sub = parser.add_subparsers(dest="command")
-    sub.add_parser("init", help="create .textgraph/ and build the first index")
-    sync = sub.add_parser("sync", help="update the index for changed files")
-    sync.add_argument(
-        "--force",
-        action="store_true",
-        help="re-extract every text file even if the hash is unchanged",
-    )
-    sub.add_parser("status", help="show file/link counts and last sync time")
-    files = sub.add_parser("files", help="list indexed text files")
-    files.add_argument(
-        "--max-depth",
-        type=int,
-        default=None,
-        metavar="N",
-        help="collapse the human tree after N path components (JSON stays flat)",
-    )
-    files.add_argument(
-        "--filter",
-        default=None,
-        metavar="PREFIX",
-        help="keep paths with this string prefix",
-    )
-    files.add_argument("--json", action="store_true", help="write matching paths as a JSON array")
     impact = sub.add_parser(
         "impact",
-        help="show inbound and outbound links for one indexed file",
+        help="show inbound and outbound links for one file",
     )
     impact.add_argument(
         "target",
-        help="repository-relative path, absolute path, or basename",
+        help="any file in the repository: relative path, absolute path, or basename",
     )
     impact.add_argument("--json", action="store_true", help="write inbound/outbound as JSON")
     check = sub.add_parser("check", help="report broken outbound links")
@@ -193,8 +148,8 @@ def _add_scripts_flag(parser: argparse.ArgumentParser) -> None:
         "--external",
         action="store_true",
         help=(
-            "also list links outside the index that exist on disk "
-            "(status external; never counted in the exit code)"
+            "also list links that cannot be checked from here: inside submodules, "
+            "gitignored, outside the repository (never counted in the exit code)"
         ),
     )
 
@@ -203,77 +158,12 @@ def _resolve_root(path: Path | None) -> Path:
     if path is not None:
         root = path.expanduser().resolve()
         if not (root / ".git").exists():
-            raise CliError(f"not a git repository: {root}")
+            raise CliError(f"not a git repository: {root}", code=2)
         return root
     found = find_repo_root(Path.cwd())
     if found is None:
-        raise CliError("not a git repository (no .git in cwd or parents)")
+        raise CliError("not a git repository (no .git in cwd or parents)", code=2)
     return found
-
-
-def _cmd_init(root: Path, config: Config) -> int:
-    index = root / INDEX_DIR
-    if index.exists():
-        print("index already exists; run `textgraph sync`", file=sys.stderr)
-        return 1
-    index.mkdir()
-    _print_sync_stats(sync_index(root, force=True, config=config))
-    return 0
-
-
-def _cmd_sync(root: Path, config: Config, *, force: bool) -> int:
-    if not (root / INDEX_DIR).exists():
-        print("index not found; run `textgraph init`", file=sys.stderr)
-        return 1
-    _print_sync_stats(sync_index(root, force=force, config=config))
-    return 0
-
-
-def _print_sync_stats(stats: SyncStats) -> None:
-    print(f"updated {stats.updated}, skipped {stats.skipped}, removed {stats.removed}")
-
-
-def _cmd_status(root: Path, config: Config) -> int:
-    store = _open_store(root)
-    try:
-        files, links, unresolved = store.counts()
-        last = store.last_sync() or ""
-        print(f"files: {files}")
-        print(f"links: {links}")
-        print(f"unresolved: {unresolved}")
-        print(f"last_sync: {last}")
-        if config.path is None:
-            print("config: (none)")
-        else:
-            print(f"config: {config.path}")
-            print(f"exclude: {len(config.exclude)}")
-            print(f"scripts_exclude: {len(config.scripts_exclude)}")
-        return 0
-    finally:
-        store.close()
-
-
-def _cmd_files(
-    root: Path,
-    config: Config,
-    *,
-    prefix: str | None,
-    max_depth: int | None,
-    as_json: bool,
-) -> int:
-    if max_depth is not None and max_depth < 1:
-        raise CliError("--max-depth must be >= 1")
-    store = _open_store(root)
-    try:
-        _require_fresh(root, store, config)
-        paths = filter_paths(store.list_files(), prefix)
-        if as_json:
-            print(json.dumps(paths, indent=2))
-            return 0
-        _print_table(("path",), [[path] for path in collapse_paths(paths, max_depth)])
-        return 0
-    finally:
-        store.close()
 
 
 def _split_external(
@@ -286,7 +176,8 @@ def _split_external(
         return list(findings), problems
     if external:
         print(
-            f"{external} links point outside the index (exist on disk); use --external to list",
+            f"{external} links not checked (in submodules, gitignored or outside the repository);"
+            " use --external to list",
             file=sys.stderr,
         )
     return problems, problems
@@ -303,100 +194,75 @@ def _cmd_check(
 ) -> int:
     # Read the baseline first so a broken file fails before the scan.
     baseline_keys = load_baseline(baseline) if baseline is not None else None
-    store = _open_store(root, code=2)
-    try:
-        _require_fresh(root, store, config, code=2)
-        findings = find_broken_links(root, store, scripts=scripts, config=config)
-        external_count = sum(1 for finding in findings if finding.status == EXTERNAL)
-        listed, problems = _split_external(findings, show_external=external)
-        if baseline_keys is not None:
-            # Hidden externals are on neither side, so they are never "resolved".
-            if not external:
-                baseline_keys = [key for key in baseline_keys if key[2] != EXTERNAL]
-            diff = compare_baseline(root, listed, baseline_keys)
-            listed = list(diff.new)
-            problems = [finding for finding in listed if finding.status != EXTERNAL]
-            print(f"{diff.resolved} findings resolved since the baseline", file=sys.stderr)
-        if as_json:
-            print(json.dumps(findings_to_json(listed, external=external_count), indent=2))
-        else:
-            _print_findings(listed)
-        return 0 if not problems else 1
-    finally:
-        store.close()
+    tree = WorkTree(root)
+    findings = find_broken_links(tree, config, scripts=scripts)
+    external_count = sum(1 for finding in findings if finding.status == EXTERNAL)
+    listed, problems = _split_external(findings, show_external=external)
+    if baseline_keys is not None:
+        # Hidden externals are on neither side, so they are never "resolved".
+        if not external:
+            baseline_keys = [key for key in baseline_keys if key[2] != EXTERNAL]
+        diff = compare_baseline(tree, listed, baseline_keys)
+        listed = list(diff.new)
+        problems = [finding for finding in listed if finding.status != EXTERNAL]
+        print(f"{diff.resolved} findings resolved since the baseline", file=sys.stderr)
+    if as_json:
+        print(json.dumps(findings_to_json(listed, external=external_count), indent=2))
+    else:
+        _print_findings(listed)
+    return 0 if not problems else 1
 
 
 def _cmd_fix(root: Path, config: Config, *, apply: bool, scripts: bool, external: bool) -> int:
-    store = _open_store(root, code=2)
-    try:
-        _require_fresh(root, store, config, code=2)
-        findings, problems = _split_external(
-            find_broken_links(root, store, scripts=scripts, config=config),
-            show_external=external,
-        )
-        applyable = [finding for finding in findings if finding.applyable]
-        skipped = [finding for finding in findings if not finding.applyable]
-        hunks = preview_hunks(root, applyable)
-        if apply:
-            failed = apply_findings(root, applyable)
-            skipped.extend(failed)
-            if hunks:
-                print("applied")
-                print("\n".join(hunks))
-            elif not findings:
-                print("(none)")
-        else:
-            if hunks:
-                print("would apply")
-                print("\n".join(hunks))
-            elif not findings:
-                print("(none)")
-        remaining = skipped
-        if remaining:
-            if hunks:
-                print()
-            print("skipped")
-            _print_findings(remaining)
-        if apply:
-            return 0 if not any(f.status != EXTERNAL for f in remaining) else 1
-        return 0 if not problems else 1
-    finally:
-        store.close()
+    tree = WorkTree(root)
+    findings, problems = _split_external(
+        find_broken_links(tree, config, scripts=scripts),
+        show_external=external,
+    )
+    applyable = [finding for finding in findings if finding.applyable]
+    skipped = [finding for finding in findings if not finding.applyable]
+    hunks = preview_hunks(root, applyable)
+    if apply:
+        failed = apply_findings(root, applyable)
+        skipped.extend(failed)
+        if hunks:
+            print("applied")
+            print("\n".join(hunks))
+        elif not findings:
+            print("(none)")
+    else:
+        if hunks:
+            print("would apply")
+            print("\n".join(hunks))
+        elif not findings:
+            print("(none)")
+    remaining = skipped
+    if remaining:
+        if hunks:
+            print()
+        print("skipped")
+        _print_findings(remaining)
+    if apply:
+        return 0 if not any(f.status != EXTERNAL for f in remaining) else 1
+    return 0 if not problems else 1
 
 
 def _cmd_impact(root: Path, config: Config, raw_target: str, *, as_json: bool) -> int:
-    store = _open_store(root)
-    try:
-        _require_fresh(root, store, config)
-        files = store.listed_paths()
-        target = resolve_target(raw_target, root, files, cwd=Path.cwd())
-        if target.path is None:
-            if target.candidates:
-                print("ambiguous path; candidates:", file=sys.stderr)
-                for path in target.candidates:
-                    print(path, file=sys.stderr)
-                return 1
-            raise CliError(target.error or "not in index")
-        result = impact_for(store, target.path)
-        if as_json:
-            print(json.dumps(impact_json(result), indent=2))
-            return 0
-        _print_impact(result)
+    tree = WorkTree(root)
+    target = resolve_target(raw_target, root, tree.files, cwd=Path.cwd())
+    if target.path is None:
+        if target.candidates:
+            print("ambiguous path; candidates:", file=sys.stderr)
+            for path in target.candidates:
+                print(path, file=sys.stderr)
+            return 1
+        raise CliError(target.error or f"no such file: {raw_target}")
+    result = impact_for(scan_links(tree, document_paths(tree, config)), target.path)
+    if as_json:
+        print(json.dumps(impact_json(result), indent=2))
         return 0
-    finally:
-        store.close()
-
-
-def _open_store(root: Path, *, code: int = 1) -> GraphStore:
-    path = db_path(root)
-    if not path.is_file():
-        raise CliError("index not found; run `textgraph init`", code=code)
-    return GraphStore(path)
-
-
-def _require_fresh(root: Path, store: GraphStore, config: Config, *, code: int = 1) -> None:
-    if is_index_stale(root, store, config):
-        raise CliError("index is stale; run `textgraph sync`", code=code)
+    _print_impact(result)
+    return 0
 
 
 def _print_impact(result: ImpactResult) -> None:

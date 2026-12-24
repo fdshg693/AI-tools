@@ -8,7 +8,7 @@ from collections.abc import Container, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from .config import Config, load_config
+from .config import Config
 from .resolve import (
     EXACT,
     GIT_RENAME,
@@ -22,16 +22,19 @@ from .resolve import (
     _split_target,
     fallback_candidates,
     narrow_candidates,
-    resolve_link,
 )
-from .scan import is_script_file, list_git_files, read_source_text, stored_links_from_text
-from .store import StoredEdge, GraphStore
+from .scan import Link, document_paths, scan_links, script_paths
+from .snapshot import WorkTree, abs_path
 
 APPLYABLE = frozenset({UNIQUE_SUFFIX, GIT_RENAME})
 AMBIGUOUS = "ambiguous"
 SUGGESTED = "suggested"
 EXTERNAL = "external"
+# Why a link is external: it exists on disk, it is a gitignored file that has
+# not been generated here, or it leaves a repository whose parent is unknown.
 ON_DISK = "on-disk"
+IGNORED = "ignored"
+OUTSIDE = "outside-root"
 
 
 @dataclass(frozen=True)
@@ -62,25 +65,23 @@ class Finding:
 SCRIPT_NOISE_CHARS = frozenset("{}[]$*")
 
 
-def find_broken_links(
-    root: Path, store: GraphStore, *, scripts: bool = False, config: Config | None = None
-) -> list[Finding]:
-    if config is None:
-        config = load_config(root)
-    # The resolution set stays unfiltered: ``exclude`` only removes sources,
-    # so a link to an excluded file still resolves exactly.
-    git_files = FileIndex(path.replace("\\", "/") for path in list_git_files(root))
-    renames = RenameIndex(root, git_files)
-    findings: list[Finding] = []
-    for edge in store.all_links():
-        finding = _finding_for_edge(root, edge, git_files, renames)
-        if finding is not None:
-            findings.append(finding)
+def find_broken_links(tree: WorkTree, config: Config, *, scripts: bool = False) -> list[Finding]:
+    links = scan_links(tree, document_paths(tree, config))
     if scripts:
-        for edge in _script_edges(root, git_files, config):
-            finding = _finding_for_edge(root, edge, git_files, renames)
-            if finding is not None:
-                findings.append(finding)
+        links.extend(
+            link
+            for link in scan_links(tree, script_paths(tree, config))
+            if not is_script_noise(link.raw)
+        )
+    broken = [link for link in links if not _is_intended_resolution(link)]
+    external = _external_reasons(tree, broken)
+    renames = RenameIndex(tree.root, tree.files)
+    findings = [
+        _finding(link, status=EXTERNAL, confidence=external[link], suggested=())
+        if link in external
+        else _suggest(link, tree.files, renames)
+        for link in broken
+    ]
     findings.sort(key=lambda item: (item.source, item.line, item.raw))
     return findings
 
@@ -96,38 +97,42 @@ def is_script_noise(raw: str) -> bool:
     return "/" not in raw and "." not in raw
 
 
-def _script_edges(root: Path, git_files: FileIndex, config: Config) -> list[StoredEdge]:
-    edges: list[StoredEdge] = []
-    targets = sorted(p for p in git_files if is_script_file(p) and not config.excludes_script(p))
-    for path in targets:
-        text = read_source_text(root, path)
-        for link in stored_links_from_text(text, path, git_files):
-            if is_script_noise(link.raw):
-                continue
-            edges.append(
-                StoredEdge(
-                    source=path,
-                    raw=link.raw,
-                    kind=link.kind,
-                    line=link.line,
-                    resolved=link.resolved,
-                    confidence=link.confidence,
-                )
-            )
-    return edges
+def _external_reasons(tree: WorkTree, links: Sequence[Link]) -> dict[Link, str]:
+    """The links that cannot be called broken, with the reason for each.
+
+    They get no candidates and are never rewritten.
+    """
+    reasons: dict[Link, str] = {}
+    missing: dict[Link, list[str]] = {}
+    for link in links:
+        if _exists_on_disk(tree.root, link.raw, link.source):
+            reasons[link] = ON_DISK
+        elif _leaves_root(link) and not tree.has_superproject:
+            reasons[link] = OUTSIDE
+        else:
+            missing[link] = _written_paths(link)
+    # A generated file is absent from a fresh clone and from CI. Asking git
+    # about the rules gives the same answer there as where the file exists.
+    ignored = tree.ignored(path for paths in missing.values() for path in paths)
+    for link, paths in missing.items():
+        if any(path in ignored for path in paths):
+            reasons[link] = IGNORED
+    return reasons
 
 
-def _finding_for_edge(
-    root: Path, edge: StoredEdge, git_files: FileIndex, renames: RenameIndex
-) -> Finding | None:
-    if not _is_broken(edge, git_files):
-        return None
-    # The written path is not in the index but exists on disk: a submodule
-    # file, a file above the repository root, or a gitignored artifact. It is
-    # not broken, so it gets no candidates and is never rewritten.
-    if _exists_on_disk(root, edge.raw, edge.source):
-        return _finding(edge, status=EXTERNAL, confidence=ON_DISK, suggested=())
-    return _suggest(edge, git_files, renames)
+def _leaves_root(link: Link) -> bool:
+    path_part, _anchor = _split_target(link.raw)
+    return bool(path_part) and _join(_parent(link.source), path_part) is None
+
+
+def _written_paths(link: Link) -> list[str]:
+    """Repository paths the link may name: source-relative, then root-relative."""
+    path_part, _anchor = _split_target(link.raw)
+    variants = [path_part]
+    if path_part and not PurePosixPath(path_part).suffix:
+        variants.append(f"{path_part.rstrip('/')}.md")
+    joined = (_join(base, variant) for base in (_parent(link.source), "") for variant in variants)
+    return [path for path in joined if path]
 
 
 def _exists_on_disk(root: Path, raw: str, source: str) -> bool:
@@ -144,7 +149,7 @@ def _exists_on_disk(root: Path, raw: str, source: str) -> bool:
     bases: list[Path] = []
     if not path_part.startswith("/"):
         source_dir = _parent(source)
-        bases.append(_abs(root, source_dir) if source_dir else root)
+        bases.append(abs_path(root, source_dir) if source_dir else root)
     bases.append(root)
     variants = [rel_parts]
     if not PurePosixPath(path_part).suffix:
@@ -335,7 +340,7 @@ class BaselineDiff:
 
 
 def compare_baseline(
-    root: Path, findings: Sequence[Finding], baseline: Iterable[tuple[str, str, str]]
+    tree: WorkTree, findings: Sequence[Finding], baseline: Iterable[tuple[str, str, str]]
 ) -> BaselineDiff:
     """Findings that are not in the baseline, compared by count per key.
 
@@ -345,8 +350,8 @@ def compare_baseline(
     findings count as resolved.
     """
     keys = list(baseline)
-    current = FileIndex(path.replace("\\", "/") for path in list_git_files(root))
-    renames = RenameIndex(root, current)
+    current = tree.files
+    renames = RenameIndex(tree.root, current)
     moved: dict[str, str] = {}
     remaining: Counter[tuple[str, str, str]] = Counter()
     for source, raw, status in keys:
@@ -388,51 +393,35 @@ def rewrite_raw(original_raw: str, target: str, source: str) -> str:
     return new_path
 
 
-def _is_broken(edge: StoredEdge, git_files: FileIndex) -> bool:
-    """A link needs attention unless it resolved exactly to something that exists.
+def _is_intended_resolution(link: Link) -> bool:
+    """A link needs attention unless the written path itself is right.
 
     Non-exact resolutions (``unique-suffix`` / ``unique-basename``) only work
-    because the resolver guessed; the written path itself is wrong, so they
-    are reported. Wiki links are the exception: ``[[name]]`` means "the page
-    called name", so a unique basename is their intended resolution.
+    because the resolver guessed, so they are reported. Wiki links are the
+    exception: ``[[name]]`` means "the page called name", so a unique basename
+    is their intended resolution.
     """
-    if edge.confidence == UNRESOLVED or not edge.resolved:
-        return True
-    if edge.resolved not in git_files and edge.resolved not in git_files.dirs:
-        return True
-    return not _is_intended_resolution(edge.kind, edge.confidence)
+    return link.confidence == EXACT or (link.kind == "wiki" and link.confidence == UNIQUE_BASENAME)
 
 
-def _is_intended_resolution(kind: str, confidence: str) -> bool:
-    return confidence == EXACT or (kind == "wiki" and confidence == UNIQUE_BASENAME)
-
-
-def _suggest(edge: StoredEdge, git_files: FileIndex, renames: RenameIndex) -> Finding | None:
-    hit = resolve_link(edge.raw, edge.source, git_files)
-    if hit.resolved is not None and _is_intended_resolution(edge.kind, hit.confidence):
-        return None
+def _suggest(link: Link, files: FileIndex, renames: RenameIndex) -> Finding:
     # A basename hit that shares no directory name with the link is a
     # coincidence (another README.md, another SKILL.md), not a candidate.
     if (
-        hit.resolved is not None
-        and hit.confidence != UNRESOLVED
-        and (hit.confidence != UNIQUE_BASENAME or narrow_candidates(edge.raw, [hit.resolved]))
+        link.resolved is not None
+        and link.confidence != UNRESOLVED
+        and (link.confidence != UNIQUE_BASENAME or narrow_candidates(link.raw, [link.resolved]))
     ):
         return _finding(
-            edge,
+            link,
             status=SUGGESTED,
-            confidence=hit.confidence,
-            suggested=(hit.resolved,),
+            confidence=link.confidence,
+            suggested=(link.resolved,),
         )
-    path_part, _anchor = _split_target(edge.raw)
+    path_part, _anchor = _split_target(link.raw)
     basename = PurePosixPath(path_part).name if path_part else ""
-    ambiguous = narrow_candidates(edge.raw, fallback_candidates(edge.raw, git_files))
-    # Old resolved paths can still git-rename uniquely when the basename is
-    # now shared. Live script scans have no stored target, so the raw path
-    # (joined to the source directory) is the next-best old path.
-    old_path = edge.resolved
-    if not old_path and path_part:
-        old_path = _join(_parent(edge.source), path_part)
+    ambiguous = narrow_candidates(link.raw, fallback_candidates(link.raw, files))
+    old_path = _join(_parent(link.source), path_part) if path_part else None
     if old_path:
         renamed = renames.lookup(basename=basename, old_path=old_path)
     elif not ambiguous:
@@ -441,18 +430,18 @@ def _suggest(edge: StoredEdge, git_files: FileIndex, renames: RenameIndex) -> Fi
         renamed = RenameDestinations()
     for destinations, confidence in (
         (renamed.exact, GIT_RENAME),
-        (tuple(narrow_candidates(edge.raw, renamed.basename)), GIT_RENAME_BASENAME),
+        (tuple(narrow_candidates(link.raw, renamed.basename)), GIT_RENAME_BASENAME),
     ):
         if len(destinations) == 1:
             return _finding(
-                edge,
+                link,
                 status=SUGGESTED,
                 confidence=confidence,
                 suggested=destinations,
             )
         if len(destinations) > 1:
             return _finding(
-                edge,
+                link,
                 status=AMBIGUOUS,
                 confidence=AMBIGUOUS,
                 suggested=destinations,
@@ -462,20 +451,20 @@ def _suggest(edge: StoredEdge, git_files: FileIndex, renames: RenameIndex) -> Fi
         # contain the link's directory names), and a basename guess is never
         # applied automatically.
         return _finding(
-            edge,
+            link,
             status=SUGGESTED,
             confidence=UNIQUE_BASENAME,
             suggested=tuple(ambiguous),
         )
     if len(ambiguous) > 1:
         return _finding(
-            edge,
+            link,
             status=AMBIGUOUS,
             confidence=AMBIGUOUS,
             suggested=tuple(ambiguous),
         )
     return _finding(
-        edge,
+        link,
         status=UNRESOLVED,
         confidence=UNRESOLVED,
         suggested=(),
@@ -483,7 +472,7 @@ def _suggest(edge: StoredEdge, git_files: FileIndex, renames: RenameIndex) -> Fi
 
 
 def _finding(
-    edge: StoredEdge,
+    link: Link,
     *,
     status: str,
     confidence: str,
@@ -491,12 +480,12 @@ def _finding(
 ) -> Finding:
     replacement = None
     if len(suggested) == 1:
-        replacement = rewrite_raw(edge.raw, suggested[0], edge.source)
+        replacement = rewrite_raw(link.raw, suggested[0], link.source)
     return Finding(
-        source=edge.source,
-        raw=edge.raw,
-        kind=edge.kind,
-        line=edge.line,
+        source=link.source,
+        raw=link.raw,
+        kind=link.kind,
+        line=link.line,
         status=status,
         confidence=confidence,
         suggested=suggested,
@@ -545,7 +534,3 @@ def _posix_relpath(target: str, start_dir: str) -> str:
     if not rel.startswith(".."):
         return f"./{rel}"
     return rel
-
-
-def _abs(root: Path, posix_path: str) -> Path:
-    return root.joinpath(*posix_path.split("/"))

@@ -1,8 +1,8 @@
 """The repository's ``.textgraph.toml``: which files textgraph leaves out.
 
-Only the file at the repository root is read. The index covers one
-repository root, so ``sync`` and ``check`` must always see the same
-exclusions; a CWD walk or a global file would let them drift apart.
+Only the file at the repository root is read. A run covers the whole
+repository, so a CWD walk or a global file would make the same commit give
+different results depending on where and by whom it is checked.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ class ConfigError(ValueError):
 class Config:
     """Exclusion globs from ``.textgraph.toml`` (empty when the file is absent).
 
-    ``exclude`` removes paths from the index, the stale check and the
+    ``exclude`` removes paths from the link sources, including the
     ``--scripts`` scan. ``scripts_exclude`` only removes paths from the
     ``--scripts`` scan. Neither changes the file set links resolve against,
     so a link to an excluded file still resolves exactly.

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .check import Finding, _abs
+from .check import Finding
+from .snapshot import abs_path
 
 
 def preview_hunks(root: Path, findings: list[Finding]) -> list[str]:
@@ -34,7 +35,7 @@ def apply_findings(root: Path, findings: list[Finding]) -> list[Finding]:
     for finding in findings:
         by_source.setdefault(finding.source, []).append(finding)
     for source in sorted(by_source):
-        path = _abs(root, source)
+        path = abs_path(root, source)
         try:
             text = _read_raw_text(path)
         except OSError as exc:
@@ -113,7 +114,7 @@ def _display_line(line: str) -> str:
 
 
 def _read_line(root: Path, source: str, line: int) -> str | None:
-    path = _abs(root, source)
+    path = abs_path(root, source)
     try:
         text = _read_raw_text(path)
     except OSError:

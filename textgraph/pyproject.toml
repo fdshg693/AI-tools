@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "textgraph"
-version = "0.2.8"
-description = "Local file-link graph for text files"
+version = "0.3.0"
+description = "Check and fix local file links in text files"
 requires-python = ">=3.11"
 dependencies = []
 
