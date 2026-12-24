@@ -18,6 +18,7 @@ from skill_tools.install.unmanaged import (
     MODIFIED,
     FoundDirectory,
     classify,
+    destination_candidates,
     directory_hashes,
 )
 
@@ -244,3 +245,63 @@ def test_directory_hashes_apply_the_bundle_policy(tmp_path) -> None:
 
     assert list(hashes) == [PurePosixPath("SKILL.md").as_posix()]
     assert links == []
+
+
+def _destinations_config(
+    *, targets=None, destinations=None, target_destinations=None, global_values=None
+) -> SimpleNamespace:
+    resolved = {None: ".claude/skills"} if global_values is None else global_values
+    return SimpleNamespace(
+        targets=targets or {},
+        destinations=destinations or {},
+        target_destinations=target_destinations or {},
+        global_destination_for=lambda name: resolved[name],
+    )
+
+
+def test_project_destination_candidates_list_every_setting_in_order() -> None:
+    config = _destinations_config(
+        targets={"b": "t/b", "a": "t/a"},
+        destinations={"one": "d/one"},
+        target_destinations={"b": {"one": "td/b"}, "a": {"one": "td/a", "two": "td/a2"}},
+        global_values={None: "g/default", "b": "g/b", "a": "g/a"},
+    )
+
+    result = destination_candidates(config, global_scope=False)
+
+    assert result == (".claude/skills", "t/b", "t/a", "d/one", "td/b", "td/a", "td/a2")
+
+
+def test_project_destination_candidates_without_settings_keep_the_default() -> None:
+    result = destination_candidates(_destinations_config(), global_scope=False)
+
+    assert result == (".claude/skills",)
+
+
+def test_global_destination_candidates_use_only_the_global_resolutions() -> None:
+    config = _destinations_config(
+        targets={"b": "t/b", "a": "t/a"},
+        destinations={"one": "d/one"},
+        target_destinations={"b": {"one": "td/b"}},
+        global_values={None: "g/default", "b": "g/b", "a": "g/a"},
+    )
+
+    result = destination_candidates(config, global_scope=True)
+
+    assert result == ("g/default", "g/b", "g/a")
+
+
+def test_destination_candidates_keep_the_first_spelling_of_duplicates() -> None:
+    config = _destinations_config(
+        targets={"x": "./.Claude/Skills/", "y": "Extra/Skills"},
+        destinations={"one": "extra/skills/"},
+        target_destinations={"x": {"one": "EXTRA//skills", "two": "other"}},
+        global_values={None: "Home/Skills", "x": "home/skills/", "y": "home/other"},
+    )
+
+    assert destination_candidates(config, global_scope=False) == (
+        ".claude/skills",
+        "Extra/Skills",
+        "other",
+    )
+    assert destination_candidates(config, global_scope=True) == ("Home/Skills", "home/other")

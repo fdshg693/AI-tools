@@ -206,8 +206,7 @@ def _destinations(
     names: Sequence[str],
 ) -> tuple[list[Profile], list[Profile]]:
     by_name = {profile.name: profile for profile in profiles}
-    chosen: list[Profile] = []
-    seen: set[str] = set()
+    wanted: set[str] = set()
     for name in names:
         if name == "all":
             continue
@@ -216,21 +215,16 @@ def _destinations(
             raise CliError(f"profile {name!r} was not found")
         if profile.inherits_settings:
             raise CliError(f"profile {name!r} inherits settings and cannot be a destination")
-        if name not in seen:
-            chosen.append(profile)
-            seen.add(name)
+        wanted.add(name)
     skips: list[Profile] = []
-    if any(name == "all" for name in names):
-        for profile in profiles:
-            if profile.inherits_settings:
-                skips.append(profile)
-                continue
-            if profile.name == source_name or profile.name in seen:
-                continue
-            chosen.append(profile)
-            seen.add(profile.name)
-    order = {profile.name: index for index, profile in enumerate(profiles)}
-    chosen.sort(key=lambda profile: order[profile.name])
+    if "all" in names:
+        skips = [profile for profile in profiles if profile.inherits_settings]
+        wanted.update(
+            profile.name
+            for profile in profiles
+            if not profile.inherits_settings and profile.name != source_name
+        )
+    chosen = [profile for profile in profiles if profile.name in wanted]
     return chosen, skips
 
 

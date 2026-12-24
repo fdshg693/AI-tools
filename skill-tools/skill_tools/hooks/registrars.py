@@ -40,40 +40,34 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ..config import CLAUDE_SETTINGS_FILES, HooksConfig
-from ..models import InstallError
+from ..models import HookAgent, InstallError
+from .agents import AGENT_SPECS
 
-DEFAULT_INSTALL_DIRS = {
-    "claude": ".claude/hooks",
-    "codex": ".codex/hooks",
-    "cursor": ".cursor/hooks",
-    "antigravity": ".agents/hooks",
-    "copilot": ".github/hooks/agent-tooling",
-    "kilo": ".kilo/plugin",
-}
+DEFAULT_INSTALL_DIRS = {agent: spec.install_dir for agent, spec in AGENT_SPECS.items()}
 _REGISTRATION_FILES = {
-    "codex": ".codex/hooks.json",
-    "cursor": ".cursor/hooks.json",
-    "antigravity": ".agents/hooks.json",
-    "copilot": ".github/hooks/agent-tooling.json",
+    agent: spec.registration_file
+    for agent, spec in AGENT_SPECS.items()
+    if spec.registration_file is not None
 }
 GLOBAL_INSTALL_DIRS = {
-    "claude": ".claude/hooks",
-    "codex": ".codex/hooks",
-    "cursor": ".cursor/hooks",
-    "antigravity": ".gemini/config/hooks",
-    "copilot": ".copilot/hooks/agent-tooling",
-    "kilo": ".config/kilo/plugin",
+    agent: spec.global_install_dir
+    for agent, spec in AGENT_SPECS.items()
+    if spec.global_install_dir is not None
 }
 """Home-relative hook directories for ``--global``; agents missing here are refused."""
 _GLOBAL_REGISTRATION_FILES = {
-    "claude": ".claude/settings.json",
-    "codex": ".codex/hooks.json",
-    "cursor": ".cursor/hooks.json",
-    "antigravity": ".gemini/config/hooks.json",
-    "copilot": ".copilot/hooks/agent-tooling.json",
+    agent: spec.global_registration_file
+    for agent, spec in AGENT_SPECS.items()
+    if spec.global_registration_file is not None
 }
-_VERSIONED = frozenset({"cursor", "copilot"})
+_VERSIONED = frozenset(agent for agent, spec in AGENT_SPECS.items() if spec.versioned)
 """Agents whose registration file is ``{version: 1, hooks: {...}}`` with flat entries."""
+_ALWAYS_GROUPED = frozenset(
+    agent for agent, spec in AGENT_SPECS.items() if spec.grouping == "always"
+)
+_GROUPED_WITH_MATCHER = frozenset(
+    agent for agent, spec in AGENT_SPECS.items() if spec.grouping == "matcher"
+)
 _CURSOR_HOME = ".cursor/"
 _GIT_ROOT = "$(git rev-parse --show-toplevel)"
 _GIT_ROOT_PS = "(git rev-parse --show-toplevel)"
@@ -169,36 +163,59 @@ def _runner_words(runner: str, project: str) -> list[str]:
     return [_python_command()]
 
 
+def _entry_shape(
+    agent: str, words: list[str], windows_words: list[str] | None = None
+) -> dict[str, Any]:
+    """Lay out the command words under the keys ``agent`` expects.
+
+    The words arrive with quoting and paths already applied; this only decides
+    the key layout per agent. ``windows_words`` is used by codex alone.
+    """
+
+    if agent == "claude":
+        return {"type": "command", "command": words[0], "args": words[1:]}
+    if agent == "codex":
+        assert windows_words is not None
+        return {
+            "type": "command",
+            "command": " ".join(words),
+            "commandWindows": "powershell -NoProfile -Command "
+            + '"'
+            + " ".join(windows_words)
+            + '"',
+        }
+    command = " ".join(words)
+    if agent == "cursor":
+        return {"command": command}
+    return {"type": "command", "command": command}
+
+
 def _command_fields(agent: str, runner: str, main_path: str) -> dict[str, Any]:
     """Build the command part of an entry; ``main_path`` is project-relative POSIX."""
 
     if agent == "claude":
-        words = _runner_words(runner, "${CLAUDE_PROJECT_DIR}")
-        return {
-            "type": "command",
-            "command": words[0],
-            "args": [*words[1:], f"${{CLAUDE_PROJECT_DIR}}/{main_path}"],
-        }
+        return _entry_shape(
+            agent,
+            [
+                *_runner_words(runner, "${CLAUDE_PROJECT_DIR}"),
+                f"${{CLAUDE_PROJECT_DIR}}/{main_path}",
+            ],
+        )
     if agent == "codex":
         # Codex runs hooks from the session CWD, so anchor on the git top level.
         posix = {"python": ["python3"]}.get(runner) or _runner_words(runner, f'"{_GIT_ROOT}"')
         windows = {"python": ["python"]}.get(runner) or _runner_words(runner, _GIT_ROOT_PS)
-        return {
-            "type": "command",
-            "command": " ".join([*posix, f'"{_GIT_ROOT}/{main_path}"']),
-            "commandWindows": "powershell -NoProfile -Command "
-            + '"'
-            + " ".join([*windows, f"(Join-Path {_GIT_ROOT_PS} '{main_path}')"])
-            + '"',
-        }
-    command = " ".join([*_runner_words(runner, "."), _quote(main_path)])
-    if agent == "cursor":
-        return {"command": command}
+        return _entry_shape(
+            agent,
+            [*posix, f'"{_GIT_ROOT}/{main_path}"'],
+            [*windows, f"(Join-Path {_GIT_ROOT_PS} '{main_path}')"],
+        )
+    entry = _entry_shape(agent, [*_runner_words(runner, "."), _quote(main_path)])
     if agent == "copilot":
         # Copilot already runs repository hooks from the repository root; ``cwd``
         # (root-relative) states it so the relative path never depends on that.
-        return {"type": "command", "command": command, "cwd": "."}
-    return {"type": "command", "command": command}
+        entry["cwd"] = "."
+    return entry
 
 
 def _global_command_fields(agent: str, runner: str, main_path: str, home: Path) -> dict[str, Any]:
@@ -207,27 +224,14 @@ def _global_command_fields(agent: str, runner: str, main_path: str, home: Path) 
     path = command_path(agent, main_path, home)
     home_posix = home.resolve().as_posix()
     if agent == "claude":
-        words = _runner_words(runner, home_posix)
-        return {"type": "command", "command": words[0], "args": [*words[1:], path]}
+        return _entry_shape(agent, [*_runner_words(runner, home_posix), path])
     if agent == "codex":
         posix = ["python3"] if runner == "python" else _runner_words(runner, _sh_quote(home_posix))
         windows = ["python"] if runner == "python" else _runner_words(runner, _ps_quote(home_posix))
-        return {
-            "type": "command",
-            "command": " ".join([*posix, _sh_quote(path)]),
-            "commandWindows": "powershell -NoProfile -Command "
-            + '"'
-            + " ".join([*windows, _ps_quote(path)])
-            + '"',
-        }
-    if agent == "cursor":
-        return {"command": " ".join([*_runner_words(runner, _quote(home_posix)), _quote(path)])}
-    if agent in {"antigravity", "copilot"}:
+        return _entry_shape(agent, [*posix, _sh_quote(path)], [*windows, _ps_quote(path)])
+    if agent in {"cursor", "antigravity", "copilot"}:
         # Same single command string as the project entry; the path is absolute.
-        return {
-            "type": "command",
-            "command": " ".join([*_runner_words(runner, _quote(home_posix)), _quote(path)]),
-        }
+        return _entry_shape(agent, [*_runner_words(runner, _quote(home_posix)), _quote(path)])
     raise InstallError(f"{agent} hooks cannot be registered with --global")
 
 
@@ -257,6 +261,24 @@ def build_entry(
     return entry
 
 
+def registration_entries(
+    spec: HookAgent, relative: str, main_path: str, home: Path | None
+) -> list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
+    """``(catalog registration, registration-file entry, manifest record)`` per registration."""
+
+    result = []
+    for registration in spec.registrations:
+        entry = build_entry(spec.agent, spec.runner, main_path, registration, home=home)
+        record = {
+            "file": relative,
+            "event": registration["event"],
+            "matcher": registration.get("matcher"),
+            "sha256": entry_hash(entry),
+        }
+        result.append((registration, entry, record))
+    return result
+
+
 def _command_texts(value: Any) -> Iterator[tuple[dict, str]]:
     """Every command-like dict in a registration document, with its command line."""
 
@@ -275,6 +297,31 @@ def _command_texts(value: Any) -> Iterator[tuple[dict, str]]:
     elif isinstance(value, list):
         for child in value:
             yield from _command_texts(child)
+
+
+def _delete_last_entry(entries: list, digest: str) -> bool:
+    """Delete the last dict in ``entries`` whose hash is ``digest``."""
+
+    for position in range(len(entries) - 1, -1, -1):
+        if isinstance(entries[position], dict) and entry_hash(entries[position]) == digest:
+            del entries[position]
+            return True
+    return False
+
+
+def _delete_last_grouped_entry(groups: list, matcher: str | None, digest: str) -> bool:
+    """Like :func:`_delete_last_entry`, inside the groups for ``matcher``; drop an emptied group."""
+
+    for index in range(len(groups) - 1, -1, -1):
+        group = groups[index]
+        if not (isinstance(group, dict) and group.get("matcher") == matcher):
+            continue
+        inner = group.get("hooks")
+        if isinstance(inner, list) and _delete_last_entry(inner, digest):
+            if not inner:
+                del groups[index]
+            return True
+    return False
 
 
 class RegistrationDocument:
@@ -301,15 +348,17 @@ class RegistrationDocument:
 
     # -- locating the event list -------------------------------------------------
 
+    def _container_key(self, hook_id: str) -> str:
+        """The top-level key that holds this hook's event mapping."""
+
+        return hook_id.replace("_", "-") if self.agent == "antigravity" else "hooks"
+
     def _container(self, hook_id: str, create: bool) -> dict[str, Any] | None:
         """The mapping whose keys are event names."""
 
-        if self.agent == "antigravity":
-            key = hook_id.replace("_", "-")
-        else:
-            key = "hooks"
-            if self.agent in _VERSIONED and create:
-                self.data.setdefault("version", 1)
+        key = self._container_key(hook_id)
+        if create and self.agent in _VERSIONED:
+            self.data.setdefault("version", 1)
         container = self.data.get(key)
         if container is None:
             if not create:
@@ -333,8 +382,8 @@ class RegistrationDocument:
         return events
 
     def _grouped(self, matcher: str | None) -> bool:
-        return self.agent in {"claude", "codex"} or (
-            self.agent == "antigravity" and matcher is not None
+        return self.agent in _ALWAYS_GROUPED or (
+            self.agent in _GROUPED_WITH_MATCHER and matcher is not None
         )
 
     # -- editing -------------------------------------------------------------------
@@ -367,27 +416,13 @@ class RegistrationDocument:
         events = self._events(hook_id, event, create=False)
         if events is None:
             return False
-        grouped = self._grouped(matcher)
-        for index in range(len(events) - 1, -1, -1):
-            item = events[index]
-            if grouped:
-                if not (isinstance(item, dict) and item.get("matcher") == matcher):
-                    continue
-                inner = item.get("hooks")
-                if not isinstance(inner, list):
-                    continue
-                for position in range(len(inner) - 1, -1, -1):
-                    if isinstance(inner[position], dict) and entry_hash(inner[position]) == digest:
-                        del inner[position]
-                        if not inner:
-                            del events[index]
-                        self._prune(hook_id, event)
-                        return True
-            elif isinstance(item, dict) and entry_hash(item) == digest:
-                del events[index]
-                self._prune(hook_id, event)
-                return True
-        return False
+        if self._grouped(matcher):
+            removed = _delete_last_grouped_entry(events, matcher, digest)
+        else:
+            removed = _delete_last_entry(events, digest)
+        if removed:
+            self._prune(hook_id, event)
+        return removed
 
     def _prune(self, hook_id: str, event: str) -> None:
         self.changed = True
@@ -396,8 +431,7 @@ class RegistrationDocument:
         if not container[event]:
             del container[event]
         if not container:
-            key = hook_id.replace("_", "-") if self.agent == "antigravity" else "hooks"
-            del self.data[key]
+            del self.data[self._container_key(hook_id)]
 
     def foreign_commands(self, needle: str, owned: set[str]) -> list[str]:
         """Command lines not owned by skill-tools that mention ``needle``."""

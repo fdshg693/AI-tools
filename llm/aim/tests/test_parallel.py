@@ -388,6 +388,230 @@ def test_parallel_cli_json_format(
     assert parsed[0]["error"] is None
 
 
+@pytest.mark.parametrize(
+    ("argv", "message"),
+    [
+        (["--jobs", "2", "--prompt", "hi"], "--jobs は --parallel と一緒に指定してください"),
+        (["--jobs", "0", "--prompt", "a", "b"], "--jobs は --parallel と一緒に指定してください"),
+        (
+            ["--parallel", "--jobs", "0", "--prompt", "hi"],
+            "--jobs は1〜10の範囲で指定してください: 0",
+        ),
+        (
+            ["--parallel", "--jobs", "11", "--prompt", "hi"],
+            "--jobs は1〜10の範囲で指定してください: 11",
+        ),
+        (["--prompt", "a", "b"], "複数のプロンプトを渡す場合は --parallel を指定してください"),
+    ],
+)
+def test_argument_errors_exit_before_reading_cwd(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    message: str,
+) -> None:
+    def fail(*_args, **_kwargs):
+        raise AssertionError("引数検査より前に呼んではならない")
+
+    monkeypatch.setattr("aim_files.parse_full_content_names", fail)
+    monkeypatch.setattr("aim_cli.Path.cwd", fail)
+    monkeypatch.setattr("aim_cli.create_client", _fail_api)
+    code = _run_main(monkeypatch, argv)
+    assert code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == f"エラー: {message}\n"
+
+
+@pytest.mark.parametrize("jobs", ["1", "10"])
+def test_jobs_boundary_values_are_accepted(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], jobs: str
+) -> None:
+    async def fake_call(*_args, **_kwargs) -> str:
+        return "ok"
+
+    monkeypatch.setattr("aim_parallel.call_async", fake_call)
+    monkeypatch.setattr("aim_parallel.create_client", lambda: DummyClient())
+    code = _run_main(monkeypatch, ["--parallel", "--jobs", jobs, "--prompt", "hi"])
+    assert code == 0
+    assert capsys.readouterr().out == "## 1\n\nok\n\n"
+
+
+@pytest.mark.parametrize("parallel", [[], ["--parallel"]])
+def test_cwd_and_full_content_names_are_read_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, parallel: list[str]
+) -> None:
+    seen: list[object] = []
+
+    def fake_cwd():
+        seen.append("cwd")
+        return tmp_path
+
+    def fake_parse(raw):
+        seen.append(raw)
+        return None
+
+    async def fake_call_async(*_args, **_kwargs) -> str:
+        return "ok"
+
+    monkeypatch.setattr("aim_cli.Path.cwd", fake_cwd)
+    monkeypatch.setattr("aim_files.parse_full_content_names", fake_parse)
+    monkeypatch.setattr("aim_cli.create_client", lambda: DummyClient())
+    monkeypatch.setattr("aim_cli.call", lambda *_a, **_k: "ok")
+    monkeypatch.setattr("aim_parallel.call_async", fake_call_async)
+    monkeypatch.setattr("aim_parallel.create_client", lambda: DummyClient())
+    code = _run_main(monkeypatch, [*parallel, "--full-content-names", "x.md", "--prompt", "hi"])
+    assert code == 0
+    assert seen == ["cwd", "x.md"]
+
+
+def test_single_shot_full_content_names_limits_directory_contents(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "d").mkdir()
+    (tmp_path / "d" / "keep.md").write_text("KEEP-BODY", encoding="utf-8")
+    (tmp_path / "d" / "skip.md").write_text("SKIP-BODY", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    seen: list[str] = []
+
+    def fake_call(_client, _model_id, prompt, **kwargs):
+        assert kwargs["web"] is False
+        seen.append(prompt)
+        return "ok"
+
+    monkeypatch.setattr("aim_cli.create_client", lambda: DummyClient())
+    monkeypatch.setattr("aim_cli.call", fake_call)
+    code = _run_main(monkeypatch, ["--full-content-names", "keep.md", "--prompt", "@d を見て"])
+    assert code == 0
+    assert len(seen) == 1
+    assert "KEEP-BODY" in seen[0]
+    assert "SKIP-BODY" not in seen[0]
+
+
+@pytest.mark.parametrize(
+    ("prompt", "heading"),
+    [("hi", "## 1"), ("@a.py と @b.py を見て", "## 1 · a.py")],
+)
+def test_single_shot_markdown_format(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    prompt: str,
+    heading: str,
+) -> None:
+    (tmp_path / "a.py").write_text("AAA", encoding="utf-8")
+    (tmp_path / "b.py").write_text("BBB", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("aim_cli.create_client", lambda: DummyClient())
+    monkeypatch.setattr("aim_cli.call", lambda *_a, **_k: "ok")
+    code = _run_main(monkeypatch, ["--format", "markdown", "--prompt", prompt])
+    assert code == 0
+    assert capsys.readouterr().out == f"{heading}\n\nok\n\n"
+
+
+def test_single_shot_json_uses_first_ref_and_original_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / "a.py").write_text("AAA", encoding="utf-8")
+    (tmp_path / "b.py").write_text("BBB", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("aim_cli.create_client", lambda: DummyClient())
+    monkeypatch.setattr("aim_cli.call", lambda *_a, **_k: "ok")
+    code = _run_main(monkeypatch, ["--format", "json", "--prompt", "@a.py と @b.py を見て"])
+    assert code == 0
+    assert json.loads(capsys.readouterr().out) == [
+        {
+            "index": 1,
+            "prompt": "@a.py と @b.py を見て",
+            "path": "a.py",
+            "resolved_path": str((tmp_path / "a.py").resolve()),
+            "success": True,
+            "response": "ok",
+            "error": None,
+        }
+    ]
+
+
+def test_single_shot_empty_expand_error_uses_fallback_message(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from aim_at import AtError
+
+    created: list[str] = []
+
+    def fail_expand(*_args, **_kwargs):
+        raise AtError("")
+
+    monkeypatch.setattr("aim_at.find_at_refs", fail_expand)
+    monkeypatch.setattr("aim_cli.create_client", lambda: created.append("client"))
+    code = _run_main(monkeypatch, ["--prompt", "hi"])
+    assert code == 1
+    assert created == []
+    assert capsys.readouterr().err == "エラー: プロンプトの展開に失敗しました\n"
+
+
+@pytest.mark.parametrize("stage", ["create_client", "enter", "call", "exit"])
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (AimError("boom"), "エラー: OpenRouter APIの呼び出しに失敗しました: boom\n"),
+        (RuntimeError("boom"), "エラー: 予期しないエラーが発生しました: boom\n"),
+    ],
+)
+def test_single_shot_api_errors_exit_with_message(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    stage: str,
+    error: Exception,
+    message: str,
+) -> None:
+    def maybe_raise(current: str) -> None:
+        if current == stage:
+            raise error
+
+    class FailingClient:
+        def __enter__(self):
+            maybe_raise("enter")
+            return self
+
+        def __exit__(self, *args):
+            maybe_raise("exit")
+            return False
+
+    def fake_create_client():
+        maybe_raise("create_client")
+        return FailingClient()
+
+    def fake_call(*_args, **_kwargs):
+        maybe_raise("call")
+        return "ok"
+
+    monkeypatch.setattr("aim_cli.create_client", fake_create_client)
+    monkeypatch.setattr("aim_cli.call", fake_call)
+    code = _run_main(monkeypatch, ["--prompt", "hi"])
+    assert code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == message
+
+
+def test_single_shot_system_exit_from_create_client_passes_through(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def exit_create_client():
+        sys.exit(7)
+
+    monkeypatch.setattr("aim_cli.create_client", exit_create_client)
+    monkeypatch.setattr("aim_cli.call", _fail_api)
+    code = _run_main(monkeypatch, ["--prompt", "hi"])
+    assert code == 7
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+
+
 def test_help_mentions_new_flags(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

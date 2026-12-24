@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 from pathlib import Path
 
+import pytest
+from pyinspect_core.cache import staging_dir
 from pyinspect_core.config import (
     EXIT_IMPORT_FAILED,
     EXIT_METADATA_ONLY,
@@ -308,6 +311,136 @@ def test_module_without_import_is_usage(tmp_path: Path) -> None:
     except UsageError:
         return
     raise AssertionError("expected UsageError")
+
+
+def test_cached_successful_import_is_not_retried(tmp_path: Path) -> None:
+    session, _ = _session_for()
+    calls: list[str] = []
+
+    def runner(_wheel: Path, module: str) -> ImportResult:
+        calls.append(module)
+        return ImportResult(True, module, ["VALUE"], "")
+
+    first = run_inspect(
+        "demo", do_import=True, output_dir=tmp_path, session=session, import_runner=runner
+    )
+    second = run_inspect(
+        "demo", do_import=True, output_dir=tmp_path, session=session, import_runner=runner
+    )
+    assert first.exit_code == EXIT_SUCCESS
+    assert second.exit_code == EXIT_SUCCESS
+    assert second.index_path == first.index_path
+    assert calls == ["demo"]
+    assert "Public names: VALUE" in second.index_path.read_text(encoding="utf-8")
+
+
+def test_fresh_fetch_writes_snapshot_and_state(tmp_path: Path) -> None:
+    session, content = _session_for()
+    outcome = run_inspect("demo", output_dir=tmp_path, max_bytes=50_000, session=session)
+    assert outcome.exit_code == EXIT_SUCCESS
+    cache = tmp_path / "demo" / "1.0.0"
+    assert outcome.index_path == cache / "index.md"
+    snapshot = json.loads((cache / "pypi.json").read_text(encoding="utf-8"))
+    assert snapshot["name"] == "demo"
+    assert snapshot["version"] == "1.0.0"
+    assert snapshot["summary"] == "A demo"
+    assert json.loads((cache / ".complete").read_text(encoding="utf-8")) == {
+        "status": "fetched",
+        "reason": "fetched",
+        "max_bytes": 50_000,
+        "read_wheel": wheel_filename("demo", "1.0.0"),
+        "import_wheel": None,
+        "import_done": False,
+        "import_ok": False,
+        "import_module": None,
+        "skipped_links": 0,
+    }
+    assert (cache / "wheels" / wheel_filename("demo", "1.0.0")).read_bytes() == content
+
+
+def test_over_size_state_records_no_wheel_names(tmp_path: Path) -> None:
+    session, _ = _session_for()
+    outcome = run_inspect(
+        "demo",
+        do_import=True,
+        output_dir=tmp_path,
+        max_bytes=1,
+        session=session,
+        import_runner=_ok_importer,
+    )
+    assert outcome.exit_code == EXIT_METADATA_ONLY
+    cache = outcome.index_path.parent
+    assert json.loads((cache / ".complete").read_text(encoding="utf-8")) == {
+        "status": "metadata-only",
+        "reason": "metadata-only:over-size",
+        "max_bytes": 1,
+        "read_wheel": None,
+        "import_wheel": None,
+        "import_done": True,
+        "import_ok": False,
+        "import_module": None,
+        "skipped_links": 0,
+    }
+    assert "metadata-only; not importing" in outcome.index_path.read_text(encoding="utf-8")
+    assert not (cache / "wheels").exists()
+
+
+def test_leftover_staging_directory_is_replaced(tmp_path: Path) -> None:
+    session, _ = _session_for()
+    staging = staging_dir(tmp_path / "demo" / "1.0.0")
+    staging.mkdir(parents=True)
+    (staging / "stale.txt").write_text("stale", encoding="utf-8")
+
+    outcome = run_inspect("demo", output_dir=tmp_path, session=session)
+
+    assert outcome.exit_code == EXIT_SUCCESS
+    assert not (outcome.index_path.parent / "stale.txt").exists()
+    assert not staging.exists()
+
+
+def test_staging_path_occupied_by_file_raises_file_exists(tmp_path: Path) -> None:
+    session, _ = _session_for()
+    staging = staging_dir(tmp_path / "demo" / "1.0.0")
+    staging.parent.mkdir(parents=True)
+    staging.write_text("not a directory", encoding="utf-8")
+
+    with pytest.raises(FileExistsError):
+        run_inspect("demo", output_dir=tmp_path, session=session)
+
+    assert staging.read_text(encoding="utf-8") == "not a directory"
+    assert not (tmp_path / "demo" / "1.0.0").exists()
+
+
+def test_runner_error_propagates_and_removes_staging(tmp_path: Path) -> None:
+    session, _ = _session_for()
+    error = RuntimeError("runner broke")
+
+    def runner(_wheel: Path, _module: str) -> ImportResult:
+        raise error
+
+    with pytest.raises(RuntimeError) as caught:
+        run_inspect(
+            "demo", do_import=True, output_dir=tmp_path, session=session, import_runner=runner
+        )
+
+    assert caught.value is error
+    assert not staging_dir(tmp_path / "demo" / "1.0.0").exists()
+    assert not (tmp_path / "demo" / "1.0.0").exists()
+
+
+def test_runner_error_survives_already_removed_staging(tmp_path: Path) -> None:
+    session, _ = _session_for()
+
+    def runner(wheel: Path, _module: str) -> ImportResult:
+        shutil.rmtree(wheel.parent.parent)
+        raise RuntimeError("runner broke")
+
+    with pytest.raises(RuntimeError, match="^runner broke$"):
+        run_inspect(
+            "demo", do_import=True, output_dir=tmp_path, session=session, import_runner=runner
+        )
+
+    assert not (tmp_path / "demo" / "1.0.0").exists()
 
 
 def test_import_size_exceeded_skips_entity(tmp_path: Path) -> None:

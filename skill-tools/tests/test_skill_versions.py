@@ -10,6 +10,7 @@ import pytest
 from skill_tools.catalog import discover_catalog
 from skill_tools.cli import main
 from skill_tools.config import load_config
+from skill_tools.feedback.versions import installed_skill_version
 from skill_tools.install.plan import build_plan
 from skill_tools.install.state import load_project_manifest, manifest_path
 from skill_tools.install.store import Store
@@ -212,6 +213,64 @@ def test_link_entries_record_the_store_entry_version(link_env) -> None:
     _link_alpha(env, other)
     assert _store_entry(env)["version"] == "1.0.0"
     assert _entry(other)["version"] == "1.0.0"
+
+
+def _rewrite_store_manifest(env, change) -> None:
+    path = manifest_path(env["store"].root, state_dir=env["store"].state_dir)
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    change(raw)
+    path.write_text(json.dumps(raw), encoding="utf-8")
+
+
+def test_installed_version_of_a_link_comes_from_the_store_record(link_env) -> None:
+    env = link_env
+    project = env["project"]
+    source = LocalSource(env["source_root"])
+    bundles = {bundle.name: bundle for bundle in discover_bundles(source)}
+    plan = build_plan(project, (bundles["beta"], bundles["alpha"]), env["config"], False)
+    install_links(env["store"], source, plan, project, overwrite=False)
+
+    def change(raw) -> None:
+        for entry in raw["entries"]:
+            entry["version"] = "9.9.9" if entry["canonicalId"] == ALPHA_ID else "7.7.7"
+            # The store path is matched without regard to case.
+            parent = entry["destination"].upper()
+            entry["destination"] = parent
+            entry["installPath"] = f"{parent}/{entry['bundleName']}"
+
+    _rewrite_store_manifest(env, change)
+
+    assert installed_skill_version(ALPHA_ID, project) == "9.9.9"
+
+
+@pytest.mark.parametrize("case", ["no-version", "no-record", "broken-manifest", "no-link"])
+def test_installed_version_of_a_link_falls_back_to_the_project_entry(link_env, case: str) -> None:
+    env = link_env
+    project = env["project"]
+    _link_alpha(env, project)
+    store_manifest = manifest_path(env["store"].root, state_dir=env["store"].state_dir)
+
+    if case == "no-version":
+        _rewrite_store_manifest(env, lambda raw: raw["entries"][0].pop("version"))
+    elif case == "no-record":
+        _rewrite_store_manifest(env, lambda raw: raw.update(entries=[]))
+    elif case == "broken-manifest":
+        store_manifest.write_text("{not json", encoding="utf-8")
+    else:
+        _rewrite_store_manifest(env, lambda raw: raw["entries"][0].update(version="9.9.9"))
+        (project / ".claude" / "skills" / "alpha").unlink()
+
+    assert installed_skill_version(ALPHA_ID, project) == "1.0.0"
+
+
+def test_installed_version_is_none_when_neither_record_has_one(link_env) -> None:
+    env = link_env
+    project = env["project"]
+    _link_alpha(env, project)
+    _drop_versions(project)
+    _drop_versions(env["store"].root, state_dir=env["store"].state_dir)
+
+    assert installed_skill_version(ALPHA_ID, project) is None
 
 
 def test_update_of_a_link_records_versions_in_the_store_and_the_project(link_env, capsys) -> None:

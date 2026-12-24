@@ -7,8 +7,10 @@ from collections import Counter
 from collections.abc import Container, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from typing import NamedTuple
 
 from .config import Config, load_config
+from .extract import replace_link_dest
 from .resolve import (
     EXACT,
     GIT_RENAME,
@@ -23,6 +25,8 @@ from .resolve import (
     fallback_candidates,
     narrow_candidates,
     resolve_link,
+    written_bases,
+    written_variants,
 )
 from .scan import is_script_file, list_git_files, read_source_text, stored_links_from_text
 from .store import StoredEdge, GraphStore
@@ -52,6 +56,11 @@ class Finding:
             and self.confidence in APPLYABLE
             and self.replacement is not None
         )
+
+    @property
+    def is_problem(self) -> bool:
+        """Whether this finding counts toward a failing exit code."""
+        return self.status != EXTERNAL
 
 
 # A raw path with any of these characters in a script is a template or a code
@@ -133,22 +142,15 @@ def _finding_for_edge(
 def _exists_on_disk(root: Path, raw: str, source: str) -> bool:
     """Whether the written path names a file or directory on disk.
 
-    Mirrors the exact steps of the resolver (source-relative, then
-    root-relative, each also with ``.md`` appended when there is no
-    extension), but joins OS paths so ``..`` may leave the root.
+    Tries the resolver's ``written_bases`` and ``written_variants``, but joins
+    OS paths so ``..`` may leave the root.
     """
     path_part, _anchor = _split_target(raw)
     rel_parts = [part for part in path_part.split("/") if part]
     if not rel_parts:
         return False
-    bases: list[Path] = []
-    if not path_part.startswith("/"):
-        source_dir = _parent(source)
-        bases.append(_abs(root, source_dir) if source_dir else root)
-    bases.append(root)
-    variants = [rel_parts]
-    if not PurePosixPath(path_part).suffix:
-        variants.append([*rel_parts[:-1], f"{rel_parts[-1]}.md"])
+    bases = [_abs(root, base) for base in written_bases(path_part, _parent(source))]
+    variants = [variant.split("/") for variant in written_variants("/".join(rel_parts))]
     for base in bases:
         for parts in variants:
             try:
@@ -280,7 +282,23 @@ class BaselineError(ValueError):
     """The baseline file is unreadable or not a ``check --json`` output."""
 
 
-BASELINE_KEYS = ("source", "raw", "status")
+class BaselineKey(NamedTuple):
+    """What a finding is compared by against the baseline.
+
+    Line numbers shift with edits and candidates change with the resolver, so
+    neither is part of the key.
+    """
+
+    source: str
+    raw: str
+    status: str
+
+    @classmethod
+    def of(cls, finding: Finding) -> BaselineKey:
+        return cls._make(getattr(finding, name) for name in cls._fields)
+
+
+BASELINE_KEYS = BaselineKey._fields
 
 
 def finding_to_dict(finding: Finding) -> dict[str, object]:
@@ -300,11 +318,10 @@ def findings_to_json(findings: Iterable[Finding], *, external: int) -> dict[str,
     return {"findings": [finding_to_dict(finding) for finding in findings], "external": external}
 
 
-def load_baseline(path: Path) -> list[tuple[str, str, str]]:
+def load_baseline(path: Path) -> list[BaselineKey]:
     """Read a ``check --json`` output and return its comparison keys.
 
-    The key is ``(source, raw, status)``; line numbers shift with edits and
-    candidates change with the resolver, so neither is compared.
+    Each key is a :class:`BaselineKey`.
     """
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -315,7 +332,7 @@ def load_baseline(path: Path) -> list[tuple[str, str, str]]:
     findings = data.get("findings") if isinstance(data, dict) else None
     if not isinstance(findings, list):
         raise BaselineError(f"invalid baseline {path}: expected the output of `check --json`")
-    keys: list[tuple[str, str, str]] = []
+    keys: list[BaselineKey] = []
     for index, item in enumerate(findings):
         if not isinstance(item, dict) or not all(
             isinstance(item.get(key), str) for key in BASELINE_KEYS
@@ -324,7 +341,7 @@ def load_baseline(path: Path) -> list[tuple[str, str, str]]:
                 f"invalid baseline {path}: findings[{index}] needs string "
                 + ", ".join(BASELINE_KEYS)
             )
-        keys.append((item["source"], item["raw"], item["status"]))
+        keys.append(BaselineKey._make(item[name] for name in BASELINE_KEYS))
     return keys
 
 
@@ -335,7 +352,7 @@ class BaselineDiff:
 
 
 def compare_baseline(
-    root: Path, findings: Sequence[Finding], baseline: Iterable[tuple[str, str, str]]
+    root: Path, findings: Sequence[Finding], baseline: Iterable[BaselineKey]
 ) -> BaselineDiff:
     """Findings that are not in the baseline, compared by count per key.
 
@@ -348,17 +365,18 @@ def compare_baseline(
     current = FileIndex(path.replace("\\", "/") for path in list_git_files(root))
     renames = RenameIndex(root, current)
     moved: dict[str, str] = {}
-    remaining: Counter[tuple[str, str, str]] = Counter()
-    for source, raw, status in keys:
+    remaining: Counter[BaselineKey] = Counter()
+    for key in keys:
+        source = key.source
         if source not in current:
             if source not in moved:
                 hit = renames.lookup(basename=PurePosixPath(source).name, old_path=source)
                 moved[source] = hit.exact[0] if len(hit.exact) == 1 else source
-            source = moved[source]
-        remaining[(source, raw, status)] += 1
+            key = key._replace(source=moved[source])
+        remaining[key] += 1
     new: list[Finding] = []
     for finding in findings:
-        key = (finding.source, finding.raw, finding.status)
+        key = BaselineKey.of(finding)
         if remaining[key] > 0:
             remaining[key] -= 1
         else:
@@ -410,21 +428,9 @@ def apply_findings(root: Path, findings: list[Finding]) -> list[Finding]:
         except OSError as exc:
             raise OSError(f"failed to read {source}: {exc}") from exc
         lines = _split_lines_keepends(text)
-        changed = False
-        for finding in by_source[source]:
-            idx = finding.line - 1
-            if idx < 0 or idx >= len(lines) or finding.replacement is None:
-                failed.append(finding)
-                continue
-            patched = replace_raw_in_line(
-                lines[idx], finding.raw, finding.replacement, finding.kind
-            )
-            if patched is None:
-                failed.append(finding)
-                continue
-            lines[idx] = patched
-            changed = True
-        if changed:
+        unapplied = _patch_lines(lines, by_source[source])
+        failed.extend(unapplied)
+        if len(unapplied) < len(by_source[source]):
             try:
                 path.write_text("".join(lines), encoding="utf-8", newline="")
             except OSError as exc:
@@ -432,9 +438,25 @@ def apply_findings(root: Path, findings: list[Finding]) -> list[Finding]:
     return failed
 
 
+def _patch_lines(lines: list[str], findings: list[Finding]) -> list[Finding]:
+    """Rewrite ``lines`` in place and return the findings that could not be applied."""
+    failed: list[Finding] = []
+    for finding in findings:
+        idx = finding.line - 1
+        if idx < 0 or idx >= len(lines) or finding.replacement is None:
+            failed.append(finding)
+            continue
+        patched = replace_raw_in_line(lines[idx], finding.raw, finding.replacement, finding.kind)
+        if patched is None:
+            failed.append(finding)
+            continue
+        lines[idx] = patched
+    return failed
+
+
 def replace_raw_in_line(line: str, raw: str, new: str, kind: str) -> str | None:
     body, ending = _split_keepends(line)
-    replaced = _replace_body(body, raw, new, kind)
+    replaced = replace_link_dest(body, raw, new, kind)
     if replaced is None:
         return None
     return replaced + ending
@@ -487,9 +509,27 @@ def _suggest(edge: StoredEdge, git_files: FileIndex, renames: RenameIndex) -> Fi
             confidence=hit.confidence,
             suggested=(hit.resolved,),
         )
+    candidates = narrow_candidates(edge.raw, fallback_candidates(edge.raw, git_files))
+    renamed = _rename_destinations(edge, renames, has_candidates=bool(candidates))
+    for destinations, confidence in (
+        (renamed.exact, GIT_RENAME),
+        (tuple(narrow_candidates(edge.raw, renamed.basename)), GIT_RENAME_BASENAME),
+        # Only basename hits can be narrowed down to one (suffix hits always
+        # contain the link's directory names), and a basename guess is never
+        # applied automatically.
+        (tuple(candidates), UNIQUE_BASENAME),
+    ):
+        finding = _finding_for_candidates(edge, destinations, confidence)
+        if finding is not None:
+            return finding
+    return _finding(edge, status=UNRESOLVED, confidence=UNRESOLVED, suggested=())
+
+
+def _rename_destinations(
+    edge: StoredEdge, renames: RenameIndex, *, has_candidates: bool
+) -> RenameDestinations:
     path_part, _anchor = _split_target(edge.raw)
     basename = PurePosixPath(path_part).name if path_part else ""
-    ambiguous = narrow_candidates(edge.raw, fallback_candidates(edge.raw, git_files))
     # Old resolved paths can still git-rename uniquely when the basename is
     # now shared. Live script scans have no stored target, so the raw path
     # (joined to the source directory) is the next-best old path.
@@ -497,52 +537,20 @@ def _suggest(edge: StoredEdge, git_files: FileIndex, renames: RenameIndex) -> Fi
     if not old_path and path_part:
         old_path = _join(_parent(edge.source), path_part)
     if old_path:
-        renamed = renames.lookup(basename=basename, old_path=old_path)
-    elif not ambiguous:
-        renamed = renames.lookup(basename=basename, old_path=None)
-    else:
-        renamed = RenameDestinations()
-    for destinations, confidence in (
-        (renamed.exact, GIT_RENAME),
-        (tuple(narrow_candidates(edge.raw, renamed.basename)), GIT_RENAME_BASENAME),
-    ):
-        if len(destinations) == 1:
-            return _finding(
-                edge,
-                status=SUGGESTED,
-                confidence=confidence,
-                suggested=destinations,
-            )
-        if len(destinations) > 1:
-            return _finding(
-                edge,
-                status=AMBIGUOUS,
-                confidence=AMBIGUOUS,
-                suggested=destinations,
-            )
-    if len(ambiguous) == 1:
-        # Only basename hits can be narrowed down to one (suffix hits always
-        # contain the link's directory names), and a basename guess is never
-        # applied automatically.
-        return _finding(
-            edge,
-            status=SUGGESTED,
-            confidence=UNIQUE_BASENAME,
-            suggested=tuple(ambiguous),
-        )
-    if len(ambiguous) > 1:
-        return _finding(
-            edge,
-            status=AMBIGUOUS,
-            confidence=AMBIGUOUS,
-            suggested=tuple(ambiguous),
-        )
-    return _finding(
-        edge,
-        status=UNRESOLVED,
-        confidence=UNRESOLVED,
-        suggested=(),
-    )
+        return renames.lookup(basename=basename, old_path=old_path)
+    if has_candidates:
+        return RenameDestinations()
+    return renames.lookup(basename=basename, old_path=None)
+
+
+def _finding_for_candidates(
+    edge: StoredEdge, candidates: tuple[str, ...], confidence: str
+) -> Finding | None:
+    if not candidates:
+        return None
+    if len(candidates) > 1:
+        return _finding(edge, status=AMBIGUOUS, confidence=AMBIGUOUS, suggested=candidates)
+    return _finding(edge, status=SUGGESTED, confidence=confidence, suggested=candidates)
 
 
 def _finding(
@@ -608,35 +616,6 @@ def _posix_relpath(target: str, start_dir: str) -> str:
     if not rel.startswith(".."):
         return f"./{rel}"
     return rel
-
-
-def _replace_body(body: str, raw: str, new: str, kind: str) -> str | None:
-    needles: list[tuple[str, str]] = []
-    if kind in {"markdown", "image"}:
-        needles.extend(
-            (
-                (f"]({raw}", f"]({new}"),
-                (f"](<{raw}>", f"](<{new}>"),
-            )
-        )
-    elif kind == "wiki":
-        needles.append((f"[[{raw}", f"[[{new}"))
-    elif kind == "at":
-        needles.append((f"@{raw}", f"@{new}"))
-    elif kind == "ref":
-        needles.extend(
-            (
-                (f"]: {raw}", f"]: {new}"),
-                (f"]:{raw}", f"]:{new}"),
-                (f"]: <{raw}>", f"]: <{new}>"),
-            )
-        )
-    needles.append((raw, new))
-    for needle, repl in needles:
-        index = body.find(needle)
-        if index != -1:
-            return body[:index] + repl + body[index + len(needle) :]
-    return None
 
 
 def _split_keepends(line: str) -> tuple[str, str]:

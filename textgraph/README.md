@@ -108,7 +108,7 @@ scripts_exclude = ["**/tests/**"]
 ## ファイル構成
 
 - `textgraph/cli.py` — エントリポイント
-- `textgraph/extract.py` — リンク抽出
+- `textgraph/extract.py` — リンク抽出と、リンク種別ごとの書式に沿ったリンク先の置換
 - `textgraph/resolve.py` — 解決カスケード
 - `textgraph/scan.py` — git 走査と増分 sync
 - `textgraph/store.py` — SQLite 索引

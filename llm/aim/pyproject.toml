@@ -1,6 +1,6 @@
 [project]
 name = "aim-cli"
-version = "0.1.21"
+version = "0.1.23"
 requires-python = ">=3.11"
 dependencies = [
     "openrouter>=1.1.38,<2",

@@ -1,4 +1,4 @@
-"""Placing link installs through the store, and hashing a link entry's files."""
+"""Placing link installs through the store, and reading a link entry's store record."""
 
 from __future__ import annotations
 
@@ -106,6 +106,25 @@ def install_links(
     return link_plan
 
 
+def load_store_manifest(base: Path) -> dict:
+    """The manifest of the store at ``base``.
+
+    Read without the store lock or journal recovery, so this never changes the store.
+    """
+
+    return load_project_manifest(base, state_dir=base / MANIFEST_RELATIVE_PATH.parent)
+
+
+def find_store_record(manifest: Mapping[str, Any], store_path: object) -> dict[str, Any] | None:
+    """The store manifest's record for a link entry's ``store`` path, or None."""
+
+    wanted = str(store_path).casefold()
+    for item in manifest["entries"]:
+        if item["installPath"].casefold() == wanted:
+            return item
+    return None
+
+
 def link_entry_files(project_root: Path, entry: Mapping[str, Any]) -> dict[str, str] | None:
     """The per-file hashes of the store entry a project link entry points at.
 
@@ -120,11 +139,8 @@ def link_entry_files(project_root: Path, entry: Mapping[str, Any]) -> dict[str, 
         base = link_store_root(link, entry)
         if base is None:
             return None
-        manifest = load_project_manifest(base, state_dir=base / MANIFEST_RELATIVE_PATH.parent)
+        manifest = load_store_manifest(base)
     except (InstallError, OSError):
         return None
-    wanted = str(entry["store"]).casefold()
-    for item in manifest["entries"]:
-        if item["installPath"].casefold() == wanted:
-            return dict(item["files"])
-    return None
+    record = find_store_record(manifest, entry["store"])
+    return None if record is None else dict(record["files"])

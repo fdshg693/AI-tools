@@ -17,10 +17,11 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from ..catalog import read_skill_header
+from ..config.model import DEFAULT_DESTINATION
 from ..hooks.catalog import AGENTS
 from ..install.scope import InstallScope
 from ..install.state import load_project_manifest
-from ..install.unmanaged import DEFAULT_SKILL_DESTINATION, has_unmanaged_skill
+from ..install.unmanaged import has_unmanaged_skill
 from ..models import CatalogError, InstallError, SkillNeeds, SkillRecord
 
 SKILL = "skill"
@@ -94,7 +95,7 @@ def skill_agents(skill: InstalledSkill, default_agents: Sequence[str]) -> tuple[
 
     if skill.target in AGENTS:
         return (skill.target,)
-    if skill.destination.casefold() == DEFAULT_SKILL_DESTINATION:
+    if skill.destination.casefold() == DEFAULT_DESTINATION:
         return ("claude",)
     return tuple(default_agents)
 

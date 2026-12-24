@@ -190,10 +190,27 @@ def _load_runtime_config(args: argparse.Namespace, cwd: Path, *, scope: InstallS
     )
 
 
+def describe_source(descriptor: Mapping[str, Any]) -> str:
+    """The one display form of a source descriptor: ``local <path>`` or ``github owner/repo@ref``."""
+
+    if descriptor.get("type") == "local":
+        return f"local {descriptor.get('path')}"
+    return (
+        f"github {descriptor.get('owner')}/{descriptor.get('repository')}@{descriptor.get('ref')}"
+    )
+
+
 def _source_description(source) -> str:
     if isinstance(source, GitHubSource):
-        return f"github {source.owner}/{source.repository}@{source.commit_sha}"
-    return f"local {source.root}"
+        return describe_source(
+            {
+                "type": "github",
+                "owner": source.owner,
+                "repository": source.repository,
+                "ref": source.commit_sha,
+            }
+        )
+    return describe_source({"type": "local", "path": source.root})
 
 
 def _manifest_source_label(source: Mapping[str, Any], root: Path) -> str:
@@ -204,16 +221,15 @@ def _manifest_source_label(source: Mapping[str, Any], root: Path) -> str:
     """
 
     if source.get("type") != "local":
-        return f"github {source.get('owner')}/{source.get('repository')}@{source.get('ref')}"
+        return describe_source(source)
     path = Path(str(source.get("path")))
-    return f"local {path if path.is_absolute() else (root / path).resolve()}"
+    return describe_source(
+        {"type": "local", "path": path if path.is_absolute() else (root / path).resolve()}
+    )
 
 
 def _configured_source_description(config) -> str:
-    identity = source_identity(config)
-    if identity["type"] == "local":
-        return f"local {identity['path']}"
-    return f"github {identity['owner']}/{identity['repository']}@{identity['ref']}"
+    return describe_source(source_identity(config))
 
 
 def _index_matches_configured_source(index: Mapping[str, Any], config) -> bool:

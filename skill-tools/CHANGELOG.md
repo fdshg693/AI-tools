@@ -8,6 +8,22 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.31.0 - 2026-12-25
+
+### Added
+
+- `skills upstream` で、配置先（プロジェクト・`--global`）で直した copy 方式のスキルのファイルを、設定中の local source（この端末の clone）のスキルのディレクトリへ書き戻せる。配置先・source・インストール時に記録したハッシュの 3 者を比べ、source 側も変わっていたファイルは衝突として何も書かずに終了コード 4 で止まる（`--force` で配置先の内容を優先）。書き戻したファイルのハッシュを manifest に記録し直すので、次の `skills update` は drift で止まらない。
+- `skills upstream` は、配置先で消したファイルは `--include-deleted`、新しく作ったファイルは `--include-new` を付けたときだけ source に反映する。`.skill-tools` の `include:` で入ったファイル（`.env` など）は書き戻さない。git のコミットはしない。書いたファイルが属する git リポジトリと、版を上げてコミットする案内を出す。
+- `skills upstream` が link 方式（`--mode link`）のスキルも書き戻す。編集が入っているストアのコピーを、ストアの記録したハッシュを基準に copy 方式と同じ 3 者比較で source へ書き戻し、ストアの記録を付け直す。同じストアを指す全プロジェクトの `skills update`・`store update` が drift で止まらなくなる。プロジェクト側の entry は変わらない。ストアの記録の付け直しに失敗したときは終了コード 4 で、source に書いた分を戻す。
+- `skills upstream --patch [FILE]` で、source にも manifest にも書かずに、インストール時の中身から配置先の中身への差分を git 形式で標準出力（`FILE` を付けたらそのファイル）へ出せる。パスは source のルートからの相対なので、source のリポジトリで `git apply` するか、`feedback add` の本文に貼って渡せる。GitHub source（インストール時に記録した commit と比べる）・別の clone から入れた entry・衝突した entry にも使える。link 方式の entry はストアのコピーとの差分になる。
+- `--patch` では、インストール後に source 側も変わっていて元の中身が無いファイルを `base unavailable`、UTF-8 で読めないファイルを `binary` として外し、stderr に出す。`--include-new`・`--include-deleted` は書き戻すときと同じに効く。`--force` とは併用できない（終了コード 2）。
+- GitHub source・別の source の entry・衝突で止まったときの案内に、`--patch` を足した。
+- `hooks upstream` で、配置先で直したフックのファイルを、元のソース（agent-tooling の `scenarios/`・adapter・共通モジュール）へ書き戻せる。カタログの `sourcemap.json` で差分を元のソースの行へ対応させ、source の `build` で配布ファイルを作り直し、作り直したファイルが配置先と一致したときだけ manifest のハッシュを付け直す。一致しない・ビルドが失敗したときは元のソースを戻して再ビルドし、終了コード 4 で止まる。
+- source の配布ファイルもインストール後に変わっていたら衝突として止まる（`--force` で今のソースに当てる）。ビルダーが書いた行への変更・`sourcemap.json` の無いカタログ・`generated/` の未コミットの変更・ビルドに要るツールが無いときも終了コード 4。登録エントリの手編集は書き戻さず `hook.yaml` を直すよう案内する。
+- `hooks upstream --patch [FILE]` で、元のソースのパスに読み替えた git 形式の差分を出せる。対応できなかった変更は配布ファイルのパスのまま印を付けて残す。
+- `tools list --json` の各ツールに `editable` を足した。install コマンドに `--editable` があれば `true` で、source の clone をそのまま実行しているので、直した時点で反映される。`false`（`pnpm add -g .` やビルドが要るもの）は直した後に入れ直しが要る。
+- `tools reinstall <name>...` で、source を直したツールの install コマンドをもう一度実行できる。名前の指定は必須。editable なツールは入れ直さずに `skip` と出す（`--force` で実行、`--dry-run` で実行せずに表示）。最後に、ツールごとにそのパスが属する git リポジトリと `git status --short` を標準エラーに出し、コミット先を示す。
+
 ## 0.30.0 - 2026-12-24
 
 ### Added

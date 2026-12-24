@@ -1,10 +1,73 @@
 from __future__ import annotations
 
-from textgraph.extract import ExtractedLink, extract_links
+from textgraph.extract import ExtractedLink, _mask_code, extract_links
 
 
 def _raws(text: str) -> list[str]:
     return [link.raw for link in extract_links(text)]
+
+
+def test_mask_code_returns_empty_and_plain_text_unchanged() -> None:
+    assert _mask_code("") == ""
+    assert _mask_code("ab\r\ncd\n") == "ab\r\ncd\n"
+
+
+def test_mask_code_blanks_the_whole_fence_except_newlines() -> None:
+    text = "```py\r\na `b`\r\n\n```  \r\nz\n"
+    assert _mask_code(text) == " " * 6 + "\n" + " " * 6 + "\n\n" + " " * 6 + "\nz\n"
+
+
+def test_mask_code_closes_a_fence_on_the_line_right_after_the_opener() -> None:
+    assert _mask_code("```\n```\nz") == "   \n   \nz"
+
+
+def test_mask_code_opens_a_fence_right_after_a_closing_fence() -> None:
+    text = "```\n```\n```\nx\n```\nz"
+    assert _mask_code(text) == "   \n   \n   \n \n   \nz"
+
+
+def test_mask_code_ignores_backticks_in_the_middle_of_a_fenced_line() -> None:
+    text = "```\nx```\ny\n```\nz"
+    assert _mask_code(text) == "   \n    \n \n   \nz"
+
+
+def test_mask_code_hides_an_unclosed_fence_to_the_end() -> None:
+    assert _mask_code("a\n```\nb\nc") == "a\n   \n \n "
+    assert _mask_code("```") == "   "
+    assert _mask_code("```\n") == "   \n"
+
+
+def test_mask_code_allows_up_to_three_spaces_before_a_fence() -> None:
+    assert _mask_code("   ```\nx") == " " * 6 + "\n "
+    # Four spaces: not a fence, and the unclosed run stays literal.
+    assert _mask_code("    ```\nx") == "    ```\nx"
+
+
+def test_mask_code_blanks_only_the_span_and_its_delimiters() -> None:
+    assert _mask_code("a `b` c `d` e") == "a     c     e"
+    assert _mask_code("a``b`c``d") == "a" + " " * 7 + "d"
+    assert _mask_code("`a``b`c") == " " * 6 + "c"
+
+
+def test_mask_code_keeps_newlines_inside_a_span() -> None:
+    assert _mask_code("x `a\nb` y") == "x   \n   y"
+
+
+def test_mask_code_detects_a_fence_on_the_line_after_a_span() -> None:
+    assert _mask_code("`a`\n```\nx") == "   \n   \n "
+
+
+def test_mask_code_does_not_open_a_fence_right_after_a_span() -> None:
+    assert _mask_code("`a` ```\nx") == "    ```\nx"
+
+
+def test_mask_code_does_not_open_a_fence_inside_a_span() -> None:
+    assert _mask_code("`` a\n```\nb ``c") == "    \n   \n    c"
+
+
+def test_mask_code_does_not_open_a_fence_after_an_unclosed_run() -> None:
+    assert _mask_code("` ```\nx") == "` ```\nx"
+    assert _mask_code("`` ```\nx") == "`` ```\nx"
 
 
 def test_extracts_markdown_inline_local_path() -> None:
@@ -98,6 +161,53 @@ def test_keeps_anchor_in_raw_and_records_line_numbers() -> None:
     assert extract_links(text) == [
         ExtractedLink(raw="./a.md#section", kind="markdown", line=2),
         ExtractedLink(raw="./b.md", kind="markdown", line=2),
+    ]
+
+
+def test_returns_an_empty_list_when_there_is_no_link() -> None:
+    assert extract_links("") == []
+    assert extract_links("plain text\n") == []
+
+
+def test_skips_remote_anchor_only_and_blank_reference_definitions() -> None:
+    text = "[a]: https://example.com\n[b]: #section\n[c]: <  >\n[d]: ./d.md\n"
+    assert extract_links(text) == [ExtractedLink(raw="./d.md", kind="ref", line=4)]
+
+
+def test_skips_remote_anchor_only_and_blank_wiki_targets() -> None:
+    text = "[[HTTPS://example.com]] [[#section]] [[   ]] [[ page.md#s |Label]]\n"
+    assert extract_links(text) == [ExtractedLink(raw="page.md#s", kind="wiki", line=1)]
+
+
+def test_does_not_double_count_at_path_inside_reference_definition() -> None:
+    assert extract_links("[x]: @./a.md\n") == [ExtractedLink(raw="@./a.md", kind="ref", line=1)]
+
+
+def test_does_not_double_count_at_path_inside_wiki_link() -> None:
+    assert extract_links("[[@./a.md]]\n") == [ExtractedLink(raw="@./a.md", kind="wiki", line=1)]
+
+
+def test_returns_links_of_all_kinds_in_document_order() -> None:
+    text = "@./at.md\n[[wiki.md]]\n[r]: <ref.md>\n![i](img.png) [m](<md.md> 'title')\n"
+    assert extract_links(text) == [
+        ExtractedLink(raw="./at.md", kind="at", line=1),
+        ExtractedLink(raw="wiki.md", kind="wiki", line=2),
+        ExtractedLink(raw="ref.md", kind="ref", line=3),
+        ExtractedLink(raw="img.png", kind="image", line=4),
+        ExtractedLink(raw="md.md", kind="markdown", line=4),
+    ]
+
+
+def test_at_raw_is_the_matched_text_without_cleaning() -> None:
+    assert extract_links("see @./a.md> and @../b.md#s\n") == [
+        ExtractedLink(raw="./a.md>", kind="at", line=1),
+        ExtractedLink(raw="../b.md#s", kind="at", line=1),
+    ]
+
+
+def test_skipped_remote_link_does_not_hide_an_at_path_inside_it() -> None:
+    assert extract_links("[x](https://e.com/@./a.md)\n") == [
+        ExtractedLink(raw="./a.md)", kind="at", line=1)
     ]
 
 

@@ -7,6 +7,7 @@ both.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -25,7 +26,7 @@ from skill_tools.install.installer import execute_install
 from skill_tools.install.plan import build_plan
 from skill_tools.install.state import load_project_manifest
 from skill_tools.install.store import Store
-from skill_tools.install.store_links import install_links
+from skill_tools.install.store_links import install_links, link_entry_files
 from skill_tools.models import ConfigError, InstallError
 from skill_tools.source import LocalSource
 
@@ -124,6 +125,73 @@ def test_link_install_refuses_a_project_inside_the_store(env) -> None:
     inside.mkdir(parents=True)
     with pytest.raises(ConfigError, match="inside the skill store"):
         _link(env, inside.resolve(), "alpha")
+
+
+def _store_manifest(env) -> Path:
+    return env["store"].root / ".skill-tools" / "manifest.json"
+
+
+def test_link_entry_files_returns_a_copy_of_the_matching_store_record(env) -> None:
+    project = env["project"]
+    _link(env, project, "beta", "alpha")
+    entries = {entry["bundleName"]: entry for entry in _entries(project)}
+    skill_hash = hashlib.sha256(
+        (env["source"].root / "plugins" / "one" / "skills" / "alpha" / "SKILL.md").read_bytes()
+    ).hexdigest()
+    expected = {
+        "SKILL.md": skill_hash,
+        "references/guide.md": hashlib.sha256(
+            (_skill(project) / "references" / "guide.md").read_bytes()
+        ).hexdigest(),
+    }
+
+    files = link_entry_files(project, entries["alpha"])
+    assert files == expected
+    files.clear()
+    assert link_entry_files(project, entries["alpha"]) == expected
+    assert list(link_entry_files(project, entries["beta"])) == ["SKILL.md"]
+
+
+def test_link_entry_files_matches_the_store_path_ignoring_case(env) -> None:
+    project = env["project"]
+    _link(env, project, "alpha")
+    (entry,) = _entries(project)
+    path = _store_manifest(env)
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    (record,) = raw["entries"]
+    record["destination"] = record["destination"].upper()
+    record["installPath"] = f"{record['destination']}/alpha"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+
+    assert sorted(link_entry_files(project, entry)) == ["SKILL.md", "references/guide.md"]
+
+
+@pytest.mark.parametrize(
+    "case", ["no-manifest", "no-record", "broken-manifest", "no-link", "real-directory", "bad-path"]
+)
+def test_link_entry_files_is_none_when_something_is_missing(env, case: str) -> None:
+    project = env["project"]
+    _link(env, project, "alpha")
+    (entry,) = _entries(project)
+    path = _store_manifest(env)
+
+    if case == "no-manifest":
+        path.unlink()
+    elif case == "no-record":
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw["entries"] = []
+        path.write_text(json.dumps(raw), encoding="utf-8")
+    elif case == "broken-manifest":
+        path.write_text("{not json", encoding="utf-8")
+    elif case == "no-link":
+        _skill(project).unlink()
+    elif case == "real-directory":
+        _skill(project).unlink()
+        _skill(project).mkdir()
+    else:
+        entry = {**entry, "installPath": "../outside"}
+
+    assert link_entry_files(project, entry) is None
 
 
 def test_remove_drops_only_the_link_and_its_referrer(env, capsys) -> None:
