@@ -65,7 +65,7 @@ def test_check_clean_repo_exits_zero(
     write(git_repo, "ok.md", "leaf\n")
     capsys.readouterr()
     assert main(["--path", str(git_repo), "check"]) == 0
-    assert capsys.readouterr().out.strip() == "(none)"
+    assert capsys.readouterr().out.strip() == "0 broken links"
 
 
 def test_check_suggests_unique_basename_after_move(
@@ -358,7 +358,7 @@ def test_check_ignores_script_links_without_scripts_flag(
     write(git_repo, "tool.py", "# See [gone](./missing.md) and @./also-gone.md\n")
     capsys.readouterr()
     assert main(["--path", str(git_repo), "check"]) == 0
-    assert capsys.readouterr().out.strip() == "(none)"
+    assert capsys.readouterr().out.strip() == "0 broken links"
 
 
 def test_check_scripts_reports_markdown_and_at_links(
@@ -395,7 +395,7 @@ def test_check_scripts_clean_script_exits_zero(
     write(git_repo, "tool.py", "# See [ok](./ok.md) and @./README.md\n")
     capsys.readouterr()
     assert main(["--path", str(git_repo), "check", "--scripts"]) == 0
-    assert capsys.readouterr().out.strip() == "(none)"
+    assert capsys.readouterr().out.strip() == "0 broken links"
 
 
 def test_fix_scripts_apply_git_rename(
@@ -473,7 +473,7 @@ def test_check_external_flag_lists_without_failing(
     capsys.readouterr()
     assert main(["--path", str(git_repo), "check"]) == 0
     captured = capsys.readouterr()
-    assert captured.out.strip() == "(none)"
+    assert captured.out.strip() == "0 broken links"
     assert "2 links not checked" in captured.err
     assert main(["--path", str(git_repo), "check", "--external"]) == 0
     captured = capsys.readouterr()
@@ -659,7 +659,7 @@ def test_excluded_files_are_not_link_sources(
     # The link to the excluded file still resolves, and the excluded file's
     # own broken link is not reported.
     assert main(["--path", str(git_repo), "check"]) == 0
-    assert capsys.readouterr().out.strip() == "(none)"
+    assert capsys.readouterr().out.strip() == "0 broken links"
 
 
 def test_check_scripts_skips_template_fragments(
@@ -923,3 +923,69 @@ def test_link_out_of_a_submodule_is_checked_against_the_parent(
         "../here.md": "external",
         "../missing.md": "unresolved",
     }
+
+
+def test_check_prints_one_clickable_line_per_link(
+    git_repo: Path, write, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(git_repo, ".gitignore", "temp/\n")
+    write(
+        git_repo,
+        "docs/a.md",
+        "intro\n[x](./missing.md)\n[y](old/guide.md)\n[z](SKILL.md)\n[t](../temp/t.md)\n",
+    )
+    write(git_repo, "new/old/guide.md", "g\n")
+    write(git_repo, "p/SKILL.md", "p\n")
+    write(git_repo, "q/SKILL.md", "q\n")
+    assert main(["--path", str(git_repo), "check", "--external"]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "docs/a.md:2: ./missing.md -> unresolved",
+        "docs/a.md:3: old/guide.md -> suggested (unique-basename): new/old/guide.md",
+        "docs/a.md:4: SKILL.md -> ambiguous: p/SKILL.md, q/SKILL.md",
+        "docs/a.md:5: ../temp/t.md -> external (ignored)",
+        "3 broken links",
+    ]
+
+
+def test_check_paths_limit_sources_but_not_targets(
+    git_repo: Path,
+    write,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    write(git_repo, "README.md", "[a](./gone-root.md)\n")
+    write(git_repo, "docs/a.md", "[ok](../README.md) [a](./gone-a.md)\n")
+    write(git_repo, "docs/b.md", "[b](./gone-b.md)\n")
+    write(git_repo, "docs-extra/c.md", "[c](./gone-c.md)\n")
+
+    def broken(*args: str) -> list[str]:
+        capsys.readouterr()
+        main(["check", "--json", *args])
+        return [f["raw"] for f in json.loads(capsys.readouterr().out)["findings"]]
+
+    monkeypatch.chdir(git_repo)
+    assert broken("docs") == ["./gone-a.md", "./gone-b.md"]
+    assert broken("docs/a.md", "README.md") == ["./gone-root.md", "./gone-a.md"]
+    assert len(broken(".")) == 4
+    # Arguments are relative to the current directory, not to the root.
+    monkeypatch.chdir(git_repo / "docs")
+    assert broken("a.md") == ["./gone-a.md"]
+    assert broken("../docs-extra") == ["./gone-c.md"]
+    assert broken(str(git_repo / "docs" / "b.md")) == ["./gone-b.md"]
+
+
+def test_check_rejects_paths_it_cannot_check(
+    git_repo: Path, write, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(git_repo, "README.md", "ok\n")
+    write(git_repo, "tool.py", "# [x](./gone.md)\n")
+    monkeypatch.chdir(git_repo)
+    assert main(["check", "typo.md"]) == 2
+    assert "no such file or directory: typo.md" in capsys.readouterr().err
+    assert main(["check", ".."]) == 2
+    assert "outside the repository" in capsys.readouterr().err
+    # A file that is not a link source is not silently "fine".
+    assert main(["check", "tool.py"]) == 0
+    assert "nothing to check in tool.py" in capsys.readouterr().err
+    assert main(["check", "tool.py", "--scripts"]) == 1
+    assert "nothing to check" not in capsys.readouterr().err

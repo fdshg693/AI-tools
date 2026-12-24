@@ -86,6 +86,11 @@ def script_paths(tree: WorkTree, config: Config) -> list[str]:
     )
 
 
+def is_under(path: str, scopes: Iterable[str]) -> bool:
+    """Whether ``path`` is one of ``scopes`` or inside one (``""`` is the root)."""
+    return any(not scope or path == scope or path.startswith(f"{scope}/") for scope in scopes)
+
+
 def scan_links(tree: WorkTree, sources: Iterable[str]) -> list[Link]:
     """Links in ``sources``, in file order.
 

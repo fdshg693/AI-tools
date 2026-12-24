@@ -37,6 +37,7 @@ textgraph --version
 textgraph --path C:\src\project impact docs/guide.md
 textgraph --path C:\src\project impact guide.md --json
 textgraph --path C:\src\project check
+textgraph --path C:\src\project check docs README.md
 textgraph --path C:\src\project check --scripts
 textgraph --path C:\src\project check --external
 textgraph --path C:\src\project check --json > before.json
@@ -48,6 +49,8 @@ textgraph --path C:\src\project fix --scripts --apply
 
 - `impact` — あるファイルの inbound（誰が指しているか）を先に、outbound を次に出す。1 hop のみ。未解決の outbound は末尾。対象は文書に限らず、コードや設定ファイルも指定できる（リンク元として読むのは文書だけなので、文書以外の outbound は空）。`<path>` はリポジトリ相対・絶対・basename。複数ヒットなら候補を出し、見つからない・フォルダのときと同じく終了コード 1。
 - `check` — outbound のリンク切れと、書かれたパスのままでは当たらないリンクを報告する。対象は `unresolved` か、`exact` 以外（`unique-suffix`・`unique-basename`）で解決したもの。wiki `[[name]]` は basename で引くのが本来の意味なので、`unique-basename` で解決しても報告しない。候補が1件なら `suggested`、2件以上は `ambiguous`、0件は `unresolved`。basename 由来の候補（同名ファイル・`git-rename-basename`）と `ambiguous` の候補は、リンクのディレクトリ部分の名前（`.`・`..` を除く）を 1 つ以上パスに含むものだけに絞る。絞って 0 件なら `unresolved`、1 件なら `suggested`（`unique-basename`、適用しない）。basename だけのリンクは絞らない。`impact <basename>` の候補表示は絞らない。http(s) 等は対象にしない。`--scripts` はスクリプトも同じ構文で走査する（コメント判定はしない）。終了コードは問題なし 0、切れ/曖昧あり 1、実行できなかったとき（git リポジトリの外・設定の誤り・I/O 失敗）2。
+  - 出力は 1 件 1 行で `path:line: リンク -> 理由`。`path` はリポジトリルートからの相対。理由は `unresolved`、`suggested (unique-suffix): 候補`、`ambiguous: 候補, 候補` など。最後に `N broken links` と件数を 1 行出す。
+  - `check [PATH...]` はリンク元を絞る。ファイルもフォルダも指定でき、cwd からの相対で解決する。リンク先の解決には常にリポジトリ全体を使う。存在しないパスとリポジトリの外のパスは終了コード 2。走査対象を 1 つも含まないパスは stderr に `nothing to check in ...` を出す。
   - ここからは確かめられないリンクは、切れにせず status `external` にする。候補探し・git rename より先に判定し、理由を confidence に入れる。
     - `on-disk` — git のファイル一覧では exact に当たらないが、書かれたパスがディスク上に実在する。サブモジュールの中のファイル（アンブレラから見た `tools/README.md` など）、`..` でリポジトリルートの外に出るファイル（サブモジュールから見たアンブレラのファイル）、gitignore された生成物が入る。見る順は解決順の exact の段と同じ（ソース相対 → ルート相対、拡張子なしなら `.md` を補う）だが、OS のパスで組み立てるのでルートより上も見る
     - `ignored` — ディスクに無いが、gitignore の規則に一致する（`git check-ignore`）。生成物がまだ無い新しい clone や CI でも、手元と同じ結果にするため
@@ -55,7 +58,7 @@ textgraph --path C:\src\project fix --scripts --apply
   - `external` は既定で一覧に出さず、終了コードにも数えない。1 件以上あれば stderr に `N links not checked (...); use --external to list` を 1 行出す。`--external`（`fix` も同じ）で一覧に含める。その場合も終了コードには数えない。
   - Windows のファイルシステムは大小文字を区別しないので、大小文字だけ違うリンクも実在扱いで `external` になることがある（git 集合内のファイルなら先に大小文字無視の exact で拾う）。Junction を辿った先も実在扱いになる。これはリンク 1 件ごとの存在確認で、リポジトリの走査ではない。
   - `--json` は `{"findings": [...], "external": N}` を stdout に出す。各 finding は `source`・`line`・`raw`・`kind`・`status`・`confidence`・`suggested`（配列）・`replacement`（候補が 1 件のときの書き換え後の raw、それ以外は `null`）。`external` は status `external` の件数で、`--external` を付けたときだけその finding も `findings` に入る。`version` キーは持たない（形は textgraph の版数で判断する）。非 ASCII は `\uXXXX` にエスケープする。
-  - `--baseline <file>` は以前の `check --json` の出力と比べ、新しく増えた finding だけを表（`--json` 付きなら同じ形の JSON）で出し、解消した件数を stderr に `N findings resolved since the baseline` と 1 行出す。比較キーは `(source, raw, status)` で、`line`・`confidence`・`suggested` は比べない（行番号は編集でずれ、候補は解決の変更でも変わる）。同じキーが複数あるときは件数で比べる。baseline の `source` が今の git ファイル集合に無く、git rename（stage 済みと履歴。`check` の候補と同じ一覧）で今のファイル 1 件に辿れるときは、今のパスに読み替える（ファイルを移動しても、その中の finding は新規にならない）。辿れなければそのままで、その finding は解消扱い。`--external` なしでは baseline 側の `external` も比べない。終了コードは新しい finding（`external` を除く）があれば 1、無ければ 0。baseline が読めない・JSON でない・`findings` の各要素に文字列の `source`/`raw`/`status` が無いときは 2。
+  - `--baseline <file>` は以前の `check --json` の出力と比べ、新しく増えた finding だけを同じ形（`--json` 付きなら JSON）で出し、解消した件数を stderr に `N findings resolved since the baseline` と 1 行出す。比較キーは `(source, raw, status)` で、`line`・`confidence`・`suggested` は比べない（行番号は編集でずれ、候補は解決の変更でも変わる）。同じキーが複数あるときは件数で比べる。baseline の `source` が今の git ファイル集合に無く、git rename（stage 済みと履歴。`check` の候補と同じ一覧）で今のファイル 1 件に辿れるときは、今のパスに読み替える（ファイルを移動しても、その中の finding は新規にならない）。辿れなければそのままで、その finding は解消扱い。`--external` なしでは baseline 側の `external` も比べない。終了コードは新しい finding（`external` を除く）があれば 1、無ければ 0。baseline が読めない・JSON でない・`findings` の各要素に文字列の `source`/`raw`/`status` が無いときは 2。
   - 移動の手順: 移動前に `check --json > before.json`、`git mv` したら `check --baseline before.json`。出た行が移動で増えた切れ。`--scripts`・`--external` は baseline を取ったときと揃える。
 - `fix` — 既定は dry-run。適用予定の hunk 要約だけ出す。`--apply` は一意の `unique-suffix` と `git-rename` だけ本文のリンク先パスを書き換える。リンクテキストと `@./` 構文は維持する。`unique-basename`・`git-rename-basename`（旧パスが一致せず basename だけで当たった rename）・`ambiguous` は suggested に出しても適用しない。`external` は実在するリンクなので書き換えない。元の改行（LF / CRLF / 混在）は書き換えた行も含めてそのまま保つ。`--scripts` と `--external` は `check` と同じ範囲。`--apply` 後も残り（`external` を除く）があれば 1。
 - `--version` — マニフェストの版数を1行出す。`.git` も設定も読まない。

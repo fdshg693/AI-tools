@@ -23,7 +23,7 @@ from .resolve import (
     fallback_candidates,
     narrow_candidates,
 )
-from .scan import Link, document_paths, scan_links, script_paths
+from .scan import Link, document_paths, is_under, scan_links, script_paths
 from .snapshot import WorkTree, abs_path
 
 APPLYABLE = frozenset({UNIQUE_SUFFIX, GIT_RENAME})
@@ -65,12 +65,19 @@ class Finding:
 SCRIPT_NOISE_CHARS = frozenset("{}[]$*")
 
 
-def find_broken_links(tree: WorkTree, config: Config, *, scripts: bool = False) -> list[Finding]:
-    links = scan_links(tree, document_paths(tree, config))
+def find_broken_links(
+    tree: WorkTree, config: Config, *, scripts: bool = False, under: Sequence[str] = ("",)
+) -> list[Finding]:
+    """Links that do not name an existing file as written.
+
+    ``under`` limits which files are read for links. Targets are always looked
+    up in the whole tree.
+    """
+    links = scan_links(tree, _under(document_paths(tree, config), under))
     if scripts:
         links.extend(
             link
-            for link in scan_links(tree, script_paths(tree, config))
+            for link in scan_links(tree, _under(script_paths(tree, config), under))
             if not is_script_noise(link.raw)
         )
     broken = [link for link in links if not _is_intended_resolution(link)]
@@ -84,6 +91,10 @@ def find_broken_links(tree: WorkTree, config: Config, *, scripts: bool = False) 
     ]
     findings.sort(key=lambda item: (item.source, item.line, item.raw))
     return findings
+
+
+def _under(paths: Iterable[str], scopes: Sequence[str]) -> list[str]:
+    return [path for path in paths if is_under(path, scopes)]
 
 
 def is_script_noise(raw: str) -> bool:

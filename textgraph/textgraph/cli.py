@@ -19,7 +19,7 @@ from .check import (
 )
 from .fix import apply_findings, preview_hunks
 from .query import ImpactResult, impact_for, impact_json, resolve_target
-from .scan import document_paths, find_repo_root, scan_links
+from .scan import document_paths, find_repo_root, is_under, scan_links, script_paths
 from .snapshot import GitError, WorkTree
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
@@ -61,6 +61,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_check(
                 root,
                 config,
+                paths=args.paths,
                 scripts=args.scripts,
                 external=args.external,
                 as_json=args.json,
@@ -107,6 +108,13 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     impact.add_argument("--json", action="store_true", help="write inbound/outbound as JSON")
     check = sub.add_parser("check", help="report broken outbound links")
+    check.add_argument(
+        "paths",
+        nargs="*",
+        type=Path,
+        metavar="PATH",
+        help="only check links written in these files or directories (default: all)",
+    )
     _add_scripts_flag(check)
     check.add_argument(
         "--json",
@@ -187,6 +195,7 @@ def _cmd_check(
     root: Path,
     config: Config,
     *,
+    paths: Sequence[Path],
     scripts: bool,
     external: bool,
     as_json: bool = False,
@@ -195,13 +204,15 @@ def _cmd_check(
     # Read the baseline first so a broken file fails before the scan.
     baseline_keys = load_baseline(baseline) if baseline is not None else None
     tree = WorkTree(root)
-    findings = find_broken_links(tree, config, scripts=scripts)
+    scopes = _scopes(tree, config, paths, scripts=scripts)
+    findings = find_broken_links(tree, config, scripts=scripts, under=scopes)
     external_count = sum(1 for finding in findings if finding.status == EXTERNAL)
     listed, problems = _split_external(findings, show_external=external)
     if baseline_keys is not None:
         # Hidden externals are on neither side, so they are never "resolved".
         if not external:
             baseline_keys = [key for key in baseline_keys if key[2] != EXTERNAL]
+        baseline_keys = [key for key in baseline_keys if is_under(key[0], scopes)]
         diff = compare_baseline(tree, listed, baseline_keys)
         listed = list(diff.new)
         problems = [finding for finding in listed if finding.status != EXTERNAL]
@@ -210,7 +221,33 @@ def _cmd_check(
         print(json.dumps(findings_to_json(listed, external=external_count), indent=2))
     else:
         _print_findings(listed)
+        print(f"{len(problems)} broken link{'' if len(problems) == 1 else 's'}")
     return 0 if not problems else 1
+
+
+def _scopes(
+    tree: WorkTree, config: Config, paths: Sequence[Path], *, scripts: bool
+) -> tuple[str, ...]:
+    """The PATH arguments, relative to the current directory, as repository paths."""
+    if not paths:
+        return ("",)
+    sources = document_paths(tree, config)
+    if scripts:
+        sources += script_paths(tree, config)
+    scopes: list[str] = []
+    for path in paths:
+        full = path.expanduser().resolve()
+        if not full.exists():
+            raise CliError(f"no such file or directory: {path}", code=2)
+        if not full.is_relative_to(tree.root):
+            raise CliError(f"path is outside the repository: {path}", code=2)
+        relative = full.relative_to(tree.root).as_posix()
+        scope = "" if relative == "." else relative
+        if not any(is_under(source, (scope,)) for source in sources):
+            # Exiting 0 without a word would read as "checked and fine".
+            print(f"nothing to check in {path}", file=sys.stderr)
+        scopes.append(scope)
+    return tuple(scopes)
 
 
 def _cmd_fix(root: Path, config: Config, *, apply: bool, scripts: bool, external: bool) -> int:
@@ -292,20 +329,13 @@ def _print_impact(result: ImpactResult) -> None:
 
 
 def _print_findings(findings: Sequence[Finding]) -> None:
-    _print_table(
-        ("source", "line", "raw", "status", "suggested", "confidence"),
-        [
-            (
-                finding.source,
-                str(finding.line),
-                finding.raw,
-                finding.status,
-                ", ".join(finding.suggested),
-                finding.confidence,
-            )
-            for finding in findings
-        ],
-    )
+    for finding in findings:
+        reason = finding.status
+        if finding.confidence != finding.status:
+            reason += f" ({finding.confidence})"
+        if finding.suggested:
+            reason += f": {', '.join(finding.suggested)}"
+        print(f"{finding.source}:{finding.line}: {finding.raw} -> {reason}")
 
 
 def _print_table(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> None:
