@@ -409,25 +409,29 @@ def apply_findings(root: Path, findings: list[Finding]) -> list[Finding]:
         except OSError as exc:
             raise OSError(f"failed to read {source}: {exc}") from exc
         lines = _split_lines_keepends(text)
-        changed = False
-        for finding in by_source[source]:
-            idx = finding.line - 1
-            if idx < 0 or idx >= len(lines) or finding.replacement is None:
-                failed.append(finding)
-                continue
-            patched = replace_raw_in_line(
-                lines[idx], finding.raw, finding.replacement, finding.kind
-            )
-            if patched is None:
-                failed.append(finding)
-                continue
-            lines[idx] = patched
-            changed = True
-        if changed:
+        unapplied = _patch_lines(lines, by_source[source])
+        failed.extend(unapplied)
+        if len(unapplied) < len(by_source[source]):
             try:
                 path.write_text("".join(lines), encoding="utf-8", newline="")
             except OSError as exc:
                 raise OSError(f"failed to write {source}: {exc}") from exc
+    return failed
+
+
+def _patch_lines(lines: list[str], findings: list[Finding]) -> list[Finding]:
+    """Rewrite ``lines`` in place and return the findings that could not be applied."""
+    failed: list[Finding] = []
+    for finding in findings:
+        idx = finding.line - 1
+        if idx < 0 or idx >= len(lines) or finding.replacement is None:
+            failed.append(finding)
+            continue
+        patched = replace_raw_in_line(lines[idx], finding.raw, finding.replacement, finding.kind)
+        if patched is None:
+            failed.append(finding)
+            continue
+        lines[idx] = patched
     return failed
 
 
