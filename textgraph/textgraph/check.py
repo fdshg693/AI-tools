@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import json
 import os
-import subprocess
 from collections import Counter
 from collections.abc import Container, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
 from .config import Config
@@ -23,18 +21,26 @@ from .resolve import (
     fallback_candidates,
     narrow_candidates,
 )
-from .scan import Link, document_paths, is_under, scan_links, script_paths
-from .snapshot import WorkTree, abs_path
+from .scan import Link, document_paths, is_script_file, is_under, scan_links, script_paths
+from .scope import Scope
+from .snapshot import GitTree, Snapshot, abs_path, run_git
 
 APPLYABLE = frozenset({UNIQUE_SUFFIX, GIT_RENAME})
 AMBIGUOUS = "ambiguous"
 SUGGESTED = "suggested"
+# The target is on disk, but nobody ran ``git add`` for it.
+UNTRACKED = "untracked"
+# The submodule has the target, but its parent records an older commit.
+STALE_POINTER = "stale-pointer"
 EXTERNAL = "external"
 # Why a link is external: it exists on disk, it is a gitignored file that has
-# not been generated here, or it leaves a repository whose parent is unknown.
+# not been generated here, it leaves a repository whose parent is unknown, git
+# has it in another repository, or it points into a submodule that is not here.
 ON_DISK = "on-disk"
 IGNORED = "ignored"
 OUTSIDE = "outside-root"
+OTHER_REPOSITORY = "other-repository"
+NO_SUBMODULE = "submodule-missing"
 
 
 @dataclass(frozen=True)
@@ -66,36 +72,86 @@ SCRIPT_NOISE_CHARS = frozenset("{}[]$*")
 
 
 def find_broken_links(
-    tree: WorkTree, config: Config, *, scripts: bool = False, under: Sequence[str] = ("",)
+    tree: Snapshot, config: Config, *, scripts: bool = False, under: Sequence[str] = ("",)
 ) -> list[Finding]:
     """Links that do not name an existing file as written.
 
     ``under`` limits which files are read for links. Targets are always looked
     up in the whole tree.
     """
-    links = scan_links(tree, _under(document_paths(tree, config), under))
+    sources = _under(document_paths(tree, config), under)
     if scripts:
-        links.extend(
-            link
-            for link in scan_links(tree, _under(script_paths(tree, config), under))
-            if not is_script_noise(link.raw)
-        )
-    broken = [
-        link
-        for link in links
-        if not _is_intended_resolution(link)
-        and not config.ignores_target(_split_target(link.raw)[0])
-    ]
-    external = _external_reasons(tree, broken)
-    renames = RenameIndex(tree.root, tree.files)
+        sources += _under(script_paths(tree, config), under)
+    broken = _unintended_links(tree, config, sources)
+    verdicts = _verdicts(tree, broken)
+    renames = RenameIndex(
+        tree.root, tree.files, commit=tree.treeish if isinstance(tree, GitTree) else None
+    )
     findings = [
-        _finding(link, status=EXTERNAL, confidence=external[link], suggested=())
-        if link in external
+        _finding(link, status=verdicts[link][0], confidence=verdicts[link][1], suggested=())
+        if link in verdicts
         else _suggest(link, tree.files, renames)
         for link in broken
     ]
     findings.sort(key=lambda item: (item.source, item.line, item.raw))
     return findings
+
+
+def split_new(
+    scope: Scope, config: Config, findings: Sequence[Finding]
+) -> tuple[list[Finding], list[Finding]]:
+    """Split broken links into (made by the change, there before it).
+
+    A link was there before when the same file, or the file it was moved from,
+    had the same link and it was broken then. Equal links are told apart by
+    count. Only the files that hold a broken link now are read again.
+    """
+    before = scope.before
+    if before is None or not findings:
+        return list(findings), []
+    origins: dict[str, str] = {}
+    for source in {finding.source for finding in findings}:
+        origin = source if source in before.files else scope.changes.moved.get(source)
+        if origin is not None:
+            origins[source] = origin
+    links = _unintended_links(before, config, sorted(set(origins.values())))
+    verdicts = _verdicts(before, links)
+    remaining = Counter(
+        (link.source, link.raw)
+        for link in links
+        if link not in verdicts or verdicts[link][0] != EXTERNAL
+    )
+    new: list[Finding] = []
+    old: list[Finding] = []
+    for finding in findings:
+        key = (origins.get(finding.source, ""), finding.raw)
+        if remaining[key] > 0:
+            remaining[key] -= 1
+            old.append(finding)
+        else:
+            new.append(finding)
+    return new, old
+
+
+def with_prefix(finding: Finding, prefix: str) -> Finding:
+    """The finding with its paths as seen from the parent repository."""
+    if not prefix:
+        return finding
+    return replace(
+        finding,
+        source=f"{prefix}/{finding.source}",
+        suggested=tuple(f"{prefix}/{path}" for path in finding.suggested),
+    )
+
+
+def _unintended_links(tree: Snapshot, config: Config, sources: Sequence[str]) -> list[Link]:
+    return [
+        link
+        for link in scan_links(tree, sources)
+        if not _is_intended_resolution(link)
+        and not config.ignores_target(_split_target(link.raw)[0])
+        and not (is_script_file(link.source) and is_script_noise(link.raw))
+    ]
 
 
 def _under(paths: Iterable[str], scopes: Sequence[str]) -> list[str]:
@@ -113,42 +169,102 @@ def is_script_noise(raw: str) -> bool:
     return "/" not in raw and "." not in raw
 
 
-def _external_reasons(tree: WorkTree, links: Sequence[Link]) -> dict[Link, str]:
-    """The links that cannot be called broken, with the reason for each.
+def _verdicts(tree: Snapshot, links: Sequence[Link]) -> dict[Link, tuple[str, str]]:
+    """(status, confidence) of the links that need no search for candidates.
 
-    They get no candidates and are never rewritten.
+    Those are the external ones, which cannot be called broken, and the broken
+    ones whose target is known to exist: only a ``git add`` is missing.
     """
-    reasons: dict[Link, str] = {}
-    missing: dict[Link, list[str]] = {}
+    verdicts: dict[Link, tuple[str, str]] = {}
+    absent: dict[Link, list[tuple[Snapshot, str]]] = {}
     for link in links:
-        if _exists_on_disk(tree.root, link.raw, link.source):
-            reasons[link] = ON_DISK
-        elif _leaves_root(link) and not tree.has_superproject:
-            reasons[link] = OUTSIDE
+        if tree.reads_disk and _exists_on_disk(tree.root, link.raw, link.source):
+            verdicts[link] = (EXTERNAL, ON_DISK)
+            continue
+        places, reason = _places(tree, link)
+        if any(place.has(path) for place, path in places):
+            reason = OTHER_REPOSITORY
+        if reason is not None:
+            verdicts[link] = (EXTERNAL, reason)
         else:
-            missing[link] = _written_paths(link)
+            absent[link] = places
     # A generated file is absent from a fresh clone and from CI. Asking git
     # about the rules gives the same answer there as where the file exists.
-    ignored = tree.ignored(path for paths in missing.values() for path in paths)
-    for link, paths in missing.items():
-        if any(path in ignored for path in paths):
-            reasons[link] = IGNORED
-    return reasons
+    asked: dict[Snapshot, set[str]] = {}
+    for places in absent.values():
+        for place, path in places:
+            asked.setdefault(place, set()).add(path)
+    ignored = {place: place.ignored(paths) for place, paths in asked.items()}
+    for link, places in absent.items():
+        if any(path in ignored[place] for place, path in places):
+            verdicts[link] = (EXTERNAL, IGNORED)
+        elif any(_only_in_newer_commit(tree, place, path) for place, path in places):
+            verdicts[link] = (STALE_POINTER, STALE_POINTER)
+        elif any(
+            place.is_index and os.path.exists(abs_path(place.root, path)) for place, path in places
+        ):
+            verdicts[link] = (UNTRACKED, UNTRACKED)
+    return verdicts
 
 
-def _leaves_root(link: Link) -> bool:
+def _only_in_newer_commit(tree: Snapshot, place: Snapshot, path: str) -> bool:
+    """Whether ``place`` is a submodule whose checked-out commit has the path."""
+    if place is tree or place is tree.parent or not isinstance(place, GitTree) or place.is_index:
+        return False
+    head = place.head()
+    return head is not None and head.has(path)
+
+
+def _places(tree: Snapshot, link: Link) -> tuple[list[tuple[Snapshot, str]], str | None]:
+    """Where the written path may lead: repositories, and paths inside them.
+
+    Source-relative first, then root-relative, each also with ``.md`` appended.
+    The second value is set when one of them cannot be looked up from here: it
+    is the reason to call the link external if the others do not have it.
+    """
     path_part, _anchor = _split_target(link.raw)
-    return bool(path_part) and _join(_parent(link.source), path_part) is None
-
-
-def _written_paths(link: Link) -> list[str]:
-    """Repository paths the link may name: source-relative, then root-relative."""
-    path_part, _anchor = _split_target(link.raw)
+    if not path_part:
+        return [], None
+    top, base = tree, _parent(link.source)
+    while _join(base, path_part) is None and top.parent is not None:
+        base = f"{top.prefix}/{base}" if base else top.prefix
+        top = top.parent
+    if _join(base, path_part) is None:
+        if not top.disk_outside:
+            return [], OUTSIDE
+        if _exists_on_disk(tree.root, link.raw, link.source):
+            return [], ON_DISK
+        return [], None if top.has_superproject else OUTSIDE
     variants = [path_part]
-    if path_part and not PurePosixPath(path_part).suffix:
+    if not PurePosixPath(path_part).suffix:
         variants.append(f"{path_part.rstrip('/')}.md")
-    joined = (_join(base, variant) for base in (_parent(link.source), "") for variant in variants)
-    return [path for path in joined if path]
+    places: list[tuple[Snapshot, str]] = []
+    reason: str | None = None
+    for start, start_dir in ((top, base), (tree, "")):
+        for variant in variants:
+            path = _join(start_dir, variant)
+            if path is None:
+                continue
+            place = _descend(tree, start, path)
+            if place is None:
+                reason = NO_SUBMODULE
+            else:
+                places.append(place)
+    return places, reason
+
+
+def _descend(origin: Snapshot, tree: Snapshot, path: str) -> tuple[Snapshot, str] | None:
+    """Follow ``path`` into submodules; ``None`` when one is not available."""
+    while (above := tree.gitlink_above(path)) is not None:
+        if tree is origin.parent and above == origin.prefix:
+            # Back into the repository being checked: as it is, not as recorded.
+            inner: Snapshot | None = origin
+        else:
+            inner = tree.submodule(above)
+        if inner is None:
+            return None
+        tree, path = inner, path[len(above) + 1 :]
+    return tree, path
 
 
 def _exists_on_disk(root: Path, raw: str, source: str) -> bool:
@@ -209,8 +325,12 @@ class RenameIndex:
     followed through later renames (A→B, then B→C gives C).
     """
 
-    def __init__(self, root: Path, current_files: Container[str]) -> None:
+    def __init__(
+        self, root: Path, current_files: Container[str], *, commit: str | None = None
+    ) -> None:
         self._root = root
+        # Read history up to this commit instead of HEAD and what is staged.
+        self._commit = commit
         self._current = current_files
         self._pairs: list[tuple[str, str]] | None = None
         self._by_src: dict[str, list[int]] = {}
@@ -269,8 +389,11 @@ class RenameIndex:
             return self._pairs
         pairs: list[tuple[str, str]] = []
         if (self._root / ".git").exists():
-            pairs.extend(self._git_pairs(_STAGED_RENAMES))
-            pairs.extend(self._git_pairs(_COMMITTED_RENAMES))
+            if self._commit is None:
+                pairs.extend(self._git_pairs(_STAGED_RENAMES))
+                pairs.extend(self._git_pairs(_COMMITTED_RENAMES))
+            else:
+                pairs.extend(self._git_pairs((*_COMMITTED_RENAMES, self._commit)))
         for index, (src, dest) in enumerate(pairs):
             self._by_src.setdefault(src, []).append(index)
             for name in {PurePosixPath(src).name, PurePosixPath(dest).name}:
@@ -281,12 +404,7 @@ class RenameIndex:
     def _git_pairs(self, args: tuple[str, ...]) -> list[tuple[str, str]]:
         # core.quotepath=false keeps non-ASCII paths (Japanese file names)
         # verbatim instead of octal-escaped and quoted.
-        result = subprocess.run(
-            ["git", "-c", "core.quotepath=false", *args],
-            cwd=self._root,
-            capture_output=True,
-            check=False,
-        )
+        result = run_git(self._root, "-c", "core.quotepath=false", *args)
         if result.returncode != 0:
             return []
         pairs: list[tuple[str, str]] = []
@@ -295,13 +413,6 @@ class RenameIndex:
             if parsed is not None:
                 pairs.append(parsed)
         return pairs
-
-
-class BaselineError(ValueError):
-    """The baseline file is unreadable or not a ``check --json`` output."""
-
-
-BASELINE_KEYS = ("source", "raw", "status")
 
 
 def finding_to_dict(finding: Finding) -> dict[str, object]:
@@ -319,72 +430,6 @@ def finding_to_dict(finding: Finding) -> dict[str, object]:
 
 def findings_to_json(findings: Iterable[Finding], *, external: int) -> dict[str, object]:
     return {"findings": [finding_to_dict(finding) for finding in findings], "external": external}
-
-
-def load_baseline(path: Path) -> list[tuple[str, str, str]]:
-    """Read a ``check --json`` output and return its comparison keys.
-
-    The key is ``(source, raw, status)``; line numbers shift with edits and
-    candidates change with the resolver, so neither is compared.
-    """
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except OSError as exc:
-        raise BaselineError(f"failed to read baseline {path}: {exc}") from exc
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise BaselineError(f"invalid baseline {path}: {exc}") from exc
-    findings = data.get("findings") if isinstance(data, dict) else None
-    if not isinstance(findings, list):
-        raise BaselineError(f"invalid baseline {path}: expected the output of `check --json`")
-    keys: list[tuple[str, str, str]] = []
-    for index, item in enumerate(findings):
-        if not isinstance(item, dict) or not all(
-            isinstance(item.get(key), str) for key in BASELINE_KEYS
-        ):
-            raise BaselineError(
-                f"invalid baseline {path}: findings[{index}] needs string "
-                + ", ".join(BASELINE_KEYS)
-            )
-        keys.append((item["source"], item["raw"], item["status"]))
-    return keys
-
-
-@dataclass(frozen=True)
-class BaselineDiff:
-    new: tuple[Finding, ...]
-    resolved: int
-
-
-def compare_baseline(
-    tree: WorkTree, findings: Sequence[Finding], baseline: Iterable[tuple[str, str, str]]
-) -> BaselineDiff:
-    """Findings that are not in the baseline, compared by count per key.
-
-    A baseline source that no longer exists is read as its current path when
-    the renames (staged or committed) lead to exactly one current file, so a
-    moved file's findings are not new. Otherwise it stays as written and its
-    findings count as resolved.
-    """
-    keys = list(baseline)
-    current = tree.files
-    renames = RenameIndex(tree.root, current)
-    moved: dict[str, str] = {}
-    remaining: Counter[tuple[str, str, str]] = Counter()
-    for source, raw, status in keys:
-        if source not in current:
-            if source not in moved:
-                hit = renames.lookup(basename=PurePosixPath(source).name, old_path=source)
-                moved[source] = hit.exact[0] if len(hit.exact) == 1 else source
-            source = moved[source]
-        remaining[(source, raw, status)] += 1
-    new: list[Finding] = []
-    for finding in findings:
-        key = (finding.source, finding.raw, finding.status)
-        if remaining[key] > 0:
-            remaining[key] -= 1
-        else:
-            new.append(finding)
-    return BaselineDiff(new=tuple(new), resolved=sum(remaining.values()))
 
 
 def git_rename_destinations(

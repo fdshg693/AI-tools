@@ -7,7 +7,7 @@ from pathlib import Path, PurePosixPath
 from .config import Config
 from .extract import extract_links
 from .resolve import resolve_link
-from .snapshot import WorkTree
+from .snapshot import Snapshot
 
 TEXT_EXTENSIONS = {".md", ".mdc", ".txt", ".rst"}
 SCRIPT_EXTENSIONS = {
@@ -76,11 +76,11 @@ class Link:
     confidence: str
 
 
-def document_paths(tree: WorkTree, config: Config) -> list[str]:
+def document_paths(tree: Snapshot, config: Config) -> list[str]:
     return sorted(path for path in config.sources(tree.files) if is_text_file(path))
 
 
-def script_paths(tree: WorkTree, config: Config) -> list[str]:
+def script_paths(tree: Snapshot, config: Config) -> list[str]:
     return sorted(
         path for path in tree.files if is_script_file(path) and not config.excludes_script(path)
     )
@@ -91,13 +91,15 @@ def is_under(path: str, scopes: Iterable[str]) -> bool:
     return any(not scope or path == scope or path.startswith(f"{scope}/") for scope in scopes)
 
 
-def scan_links(tree: WorkTree, sources: Iterable[str]) -> list[Link]:
+def scan_links(tree: Snapshot, sources: Iterable[str]) -> list[Link]:
     """Links in ``sources``, in file order.
 
     They resolve against every file in the tree, excluded or not: a link to an
     excluded document is still a correct link.
     """
     links: list[Link] = []
+    sources = list(sources)
+    tree.load(sources)
     for source in sources:
         text = tree.read_text(source)
         if text is None:

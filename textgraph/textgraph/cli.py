@@ -7,20 +7,27 @@ import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
-from .config import Config, ConfigError, load_config
 from .check import (
     EXTERNAL,
-    BaselineError,
+    STALE_POINTER,
+    UNTRACKED,
     Finding,
-    compare_baseline,
     find_broken_links,
     findings_to_json,
-    load_baseline,
+    split_new,
+    with_prefix,
 )
+from .config import Config, ConfigError, config_of, load_config
 from .fix import apply_findings, preview_hunks
 from .query import ImpactResult, impact_for, impact_json, resolve_target
 from .scan import document_paths, find_repo_root, is_under, scan_links, script_paths
+from .scope import CHANGED, STAGED, DiffSpec, Scope, open_scopes, parse_range
 from .snapshot import GitError, WorkTree
+
+_HINTS = {
+    UNTRACKED: "the file exists; run `git add` for it",
+    STALE_POINTER: "the submodule has it; run `git add` for the submodule",
+}
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 
@@ -54,24 +61,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     try:
         root = _resolve_root(args.path)
-        config = load_config(root)
-        if args.command == "impact":
-            return _cmd_impact(root, config, args.target, as_json=args.json)
         if args.command == "check":
             return _cmd_check(
-                root,
-                config,
+                open_scopes(root, _diff_spec(args), recurse=args.recurse_submodules),
                 paths=args.paths,
                 scripts=args.scripts,
                 external=args.external,
                 as_json=args.json,
-                baseline=args.baseline,
             )
+        config = load_config(root)
+        if args.command == "impact":
+            return _cmd_impact(root, config, args.target, as_json=args.json)
         if args.command == "fix":
             return _cmd_fix(
                 root, config, apply=args.apply, scripts=args.scripts, external=args.external
             )
-    except (ConfigError, BaselineError) as exc:
+    except ConfigError as exc:
         print(str(exc), file=sys.stderr)
         return 2
     except CliError as exc:
@@ -121,15 +126,11 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help='write {"findings": [...], "external": N} as JSON',
     )
+    _add_diff_flags(check)
     check.add_argument(
-        "--baseline",
-        type=Path,
-        default=None,
-        metavar="FILE",
-        help=(
-            "compare with an earlier `check --json` output and list only new findings "
-            "(key: source, raw, status; renamed sources follow git renames)"
-        ),
+        "--recurse-submodules",
+        action="store_true",
+        help="also check the submodules that are checked out",
     )
     fix = sub.add_parser(
         "fix",
@@ -142,6 +143,39 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     _add_scripts_flag(fix)
     return parser
+
+
+def _add_diff_flags(parser: argparse.ArgumentParser) -> None:
+    group = parser.add_argument_group(
+        "comparing two points in time",
+        "List only the links broken by a change, wherever they are written.",
+    ).add_mutually_exclusive_group()
+    group.add_argument(
+        "--changed",
+        action="store_true",
+        help="from HEAD to the working tree, including untracked files",
+    )
+    group.add_argument(
+        "--staged",
+        action="store_true",
+        help="from HEAD to the index: what the next commit would contain",
+    )
+    group.add_argument(
+        "--diff",
+        metavar="RANGE",
+        help=(
+            "A, A..B, or A...B (from the common ancestor); without B, up to the "
+            "working tree, not HEAD as in `git diff`"
+        ),
+    )
+
+
+def _diff_spec(args: argparse.Namespace) -> DiffSpec | None:
+    if args.changed:
+        return DiffSpec(CHANGED)
+    if args.staged:
+        return DiffSpec(STAGED)
+    return None if args.diff is None else parse_range(args.diff)
 
 
 def _add_scripts_flag(parser: argparse.ArgumentParser) -> None:
@@ -192,31 +226,31 @@ def _split_external(
 
 
 def _cmd_check(
-    root: Path,
-    config: Config,
+    scopes: Sequence[Scope],
     *,
     paths: Sequence[Path],
     scripts: bool,
     external: bool,
     as_json: bool = False,
-    baseline: Path | None = None,
 ) -> int:
-    # Read the baseline first so a broken file fails before the scan.
-    baseline_keys = load_baseline(baseline) if baseline is not None else None
-    tree = WorkTree(root)
-    scopes = _scopes(tree, config, paths, scripts=scripts)
-    findings = find_broken_links(tree, config, scripts=scripts, under=scopes)
+    configs = [config_of(scope.after) for scope in scopes]
+    limits = _limits(scopes, configs, paths, scripts=scripts)
+    findings: list[Finding] = []
+    earlier = 0
+    for scope, config, under in zip(scopes, configs, limits, strict=True):
+        found = find_broken_links(scope.after, config, scripts=scripts, under=under)
+        new, old = split_new(scope, config, [f for f in found if f.status != EXTERNAL])
+        earlier += len(old)
+        hidden = set(map(id, old))
+        findings.extend(with_prefix(f, scope.prefix) for f in found if id(f) not in hidden)
     external_count = sum(1 for finding in findings if finding.status == EXTERNAL)
     listed, problems = _split_external(findings, show_external=external)
-    if baseline_keys is not None:
-        # Hidden externals are on neither side, so they are never "resolved".
-        if not external:
-            baseline_keys = [key for key in baseline_keys if key[2] != EXTERNAL]
-        baseline_keys = [key for key in baseline_keys if is_under(key[0], scopes)]
-        diff = compare_baseline(tree, listed, baseline_keys)
-        listed = list(diff.new)
-        problems = [finding for finding in listed if finding.status != EXTERNAL]
-        print(f"{diff.resolved} findings resolved since the baseline", file=sys.stderr)
+    if earlier:
+        print(
+            f"{earlier} broken link{'' if earlier == 1 else 's'} already there before the change"
+            " (not listed)",
+            file=sys.stderr,
+        )
     if as_json:
         print(json.dumps(findings_to_json(listed, external=external_count), indent=2))
     else:
@@ -225,29 +259,56 @@ def _cmd_check(
     return 0 if not problems else 1
 
 
-def _scopes(
-    tree: WorkTree, config: Config, paths: Sequence[Path], *, scripts: bool
-) -> tuple[str, ...]:
-    """The PATH arguments, relative to the current directory, as repository paths."""
+def _limits(
+    scopes: Sequence[Scope], configs: Sequence[Config], paths: Sequence[Path], *, scripts: bool
+) -> list[tuple[str, ...]]:
+    """For each repository, the PATH arguments as paths inside it.
+
+    PATH is relative to the current directory, like the arguments of git.
+    """
     if not paths:
-        return ("",)
-    sources = document_paths(tree, config)
-    if scripts:
-        sources += script_paths(tree, config)
-    scopes: list[str] = []
+        return [("",) for _ in scopes]
+    root = scopes[0].after.root
+    sources: list[list[str]] = []
+    for scope, config in zip(scopes, configs, strict=True):
+        found = document_paths(scope.after, config)
+        if scripts:
+            found += script_paths(scope.after, config)
+        sources.append(found)
+    limits: list[list[str]] = [[] for _ in scopes]
     for path in paths:
         full = path.expanduser().resolve()
-        if not full.exists():
+        inside = full.is_relative_to(root)
+        relative = full.relative_to(root).as_posix() if inside else ""
+        relative = "" if relative == "." else relative
+        inner = [_path_inside(scope.prefix, relative) for scope in scopes]
+        # A commit may have files that are no longer on disk.
+        known = inside and any(
+            rel is not None and (rel in scope.after.files or rel in scope.after.files.dirs)
+            for scope, rel in zip(scopes, inner, strict=True)
+        )
+        if not known and not full.exists():
             raise CliError(f"no such file or directory: {path}", code=2)
-        if not full.is_relative_to(tree.root):
+        if not inside:
             raise CliError(f"path is outside the repository: {path}", code=2)
-        relative = full.relative_to(tree.root).as_posix()
-        scope = "" if relative == "." else relative
-        if not any(is_under(source, (scope,)) for source in sources):
+        checked = False
+        for limit, rel, found in zip(limits, inner, sources, strict=True):
+            if rel is not None:
+                limit.append(rel)
+                checked = checked or any(is_under(source, (rel,)) for source in found)
+        if not checked:
             # Exiting 0 without a word would read as "checked and fine".
             print(f"nothing to check in {path}", file=sys.stderr)
-        scopes.append(scope)
-    return tuple(scopes)
+    return [tuple(limit) for limit in limits]
+
+
+def _path_inside(prefix: str, path: str) -> str | None:
+    """``path`` as seen from the repository at ``prefix``; ``None`` if it is elsewhere."""
+    if not prefix:
+        return path
+    if is_under(prefix, (path,)):
+        return ""
+    return path[len(prefix) + 1 :] if is_under(path, (prefix,)) else None
 
 
 def _cmd_fix(root: Path, config: Config, *, apply: bool, scripts: bool, external: bool) -> int:
@@ -335,6 +396,8 @@ def _print_findings(findings: Sequence[Finding]) -> None:
             reason += f" ({finding.confidence})"
         if finding.suggested:
             reason += f": {', '.join(finding.suggested)}"
+        elif finding.status in _HINTS:
+            reason += f" ({_HINTS[finding.status]})"
         print(f"{finding.source}:{finding.line}: {finding.raw} -> {reason}")
 
 

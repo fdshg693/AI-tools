@@ -13,6 +13,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .snapshot import Snapshot
+
 CONFIG_NAME = ".textgraph.toml"
 KNOWN_KEYS = ("exclude", "scripts_exclude", "ignore_targets")
 
@@ -76,25 +78,46 @@ def load_config(root: Path) -> Config:
         return Config()
     shown = path.resolve()
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except tomllib.TOMLDecodeError as exc:
-        raise ConfigError(f"{shown}: invalid TOML: {exc}") from exc
+        text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise ConfigError(f"{shown}: cannot read: {exc}") from exc
+    return parse_config(text, shown)
+
+
+def config_of(tree: Snapshot) -> Config:
+    """The configuration as of ``tree``.
+
+    A check of the index must not use an edit that was never staged: it would
+    pass here and fail in CI.
+    """
+    if tree.reads_disk:
+        return load_config(tree.root)
+    text = tree.read_text(CONFIG_NAME)
+    if text is None:
+        return Config()
+    return parse_config(text, (tree.root / CONFIG_NAME).resolve(), at=f" ({tree.label})")
+
+
+def parse_config(text: str, path: Path, *, at: str = "") -> Config:
+    shown = f"{path}{at}"
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"{shown}: invalid TOML: {exc}") from exc
     unknown = sorted(set(data) - set(KNOWN_KEYS))
     if unknown:
         raise ConfigError(
             f"{shown}: unknown key(s): {', '.join(unknown)} (known: {', '.join(KNOWN_KEYS)})"
         )
     return Config(
-        path=shown,
+        path=path,
         exclude=_glob_list(data, "exclude", shown),
         scripts_exclude=_glob_list(data, "scripts_exclude", shown),
         ignore_targets=_glob_list(data, "ignore_targets", shown),
     )
 
 
-def _glob_list(data: dict[str, object], key: str, shown: Path) -> tuple[str, ...]:
+def _glob_list(data: dict[str, object], key: str, shown: str) -> tuple[str, ...]:
     value = data.get(key, [])
     if not isinstance(value, list):
         raise ConfigError(f"{shown}: {key} must be an array of strings, got {type(value).__name__}")

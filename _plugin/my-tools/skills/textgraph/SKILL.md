@@ -1,6 +1,6 @@
 ---
 name: textgraph
-description: Explains when to use the `textgraph` CLI for local file-link graphs in text files. Use when deciding between impact and check, when editing Markdown or SKILL.md and needing inbound references, when moving files and comparing link breakage before and after with `check --baseline`, when choosing whether `fix --apply` is safe, when choosing `check --scripts` for script-comment links, or when falling back to grep for YAML or imports.
+description: Explains when to use the `textgraph` CLI for local file-link graphs in text files. Use when deciding between impact and check, when editing Markdown or SKILL.md and needing inbound references, when moving or deleting files and listing only the links that the change broke with `check --changed`, `--staged` or `--diff`, when choosing whether `fix --apply` is safe, when choosing `check --scripts` for script-comment links, or when falling back to grep for YAML or imports.
 # 前提条件: `textgraph` コマンドが PATH 上にインストール済み（`uv tool install --editable tools/textgraph`）であること。このリポジトリの中なら、入れずに `uv run --project tools/textgraph textgraph ...` でも動く。API キーは不要。このスキルはインストール・セットアップは一切行わない。
 # このスキルの設計意図・前提条件の背景は同階層の README.md 参照（人間のメンテナ向け）
 meta:
@@ -13,7 +13,7 @@ meta:
   requires_skills: none
   status: experimental
   description: テキストローカルリンクの impact / check / fix 判断
-  version: 1.2.1
+  version: 1.2.2
 ---
 
 # textgraph CLI の使い方
@@ -29,12 +29,12 @@ meta:
 
 ## どれを使うか
 
-| 知りたいこと                                        | 使うコマンド                                                         | 使わない                       |
-| --------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------ |
-| あるファイルを直したとき、どの文書が指しているか    | `textgraph impact <path>`（inbound が主、outbound は副。1 hop のみ） | 広い grep、`codegraph explore` |
-| リンク切れと候補（ドキュメント）                    | `textgraph check`                                                    | いきなり `fix --apply`         |
-| ファイル移動で増えた切れだけ                        | 移動前に `check --json` を保存し、移動後に `check --baseline`        | 移動前後の表を目で diff        |
-| スクリプトコメント内の `[text](url)` / `@./` の切れ | `textgraph check --scripts`                                          | 広い grep                      |
+| 知りたいこと                                        | 使うコマンド                                                                            | 使わない                       |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------ |
+| あるファイルを直したとき、どの文書が指しているか    | `textgraph impact <path>`（inbound が主、outbound は副。1 hop のみ）                    | 広い grep、`codegraph explore` |
+| リンク切れと候補（ドキュメント）                    | `textgraph check`                                                                       | いきなり `fix --apply`         |
+| 自分の変更（移動・削除・編集）で増えた切れだけ      | `check --changed`（コミットする内容だけなら `--staged`、ブランチなら `--diff main...`） | 変更前後の表を目で diff        |
+| スクリプトコメント内の `[text](url)` / `@./` の切れ | `textgraph check --scripts`                                                             | 広い grep                      |
 
 `impact` の対象は文書に限らず、コードや設定ファイルでもよい。`<path>` はリポジトリ相対・絶対・basename。複数ヒットなら候補を出して止まるので、相対パスに絞る。
 
@@ -42,11 +42,15 @@ meta:
 
 ここからは確かめられないリンク（アンブレラからサブモジュールの中、サブモジュールからアンブレラ、gitignore された生成物）は `external` で、既定では一覧にも終了コードにも入らず、stderr に件数だけ出る。切れではないので直さない。サブモジュールをまたぐリンクを調べたいときだけ `--external` で一覧に出す。
 
-### ファイルを移動するとき
+### ファイルを移動・削除するとき
 
-移動前に `check --json > before.json`（作業用の場所に置き、コミットしない）。`git mv` したら `check --baseline before.json`。出た行が移動で増えた切れで、移動したファイル自身の既存の切れは rename を辿って読み替えるので新規に数えない。`--scripts`・`--external` は baseline を取ったときと揃える。
+終わったら `check --changed`。出た行が、その変更で増えた切れ。触っていない文書から消したファイルへのリンクも出る。前からある切れは件数だけが stderr に出るので、直さなくてよい。事前の準備は要らず、`git mv` していない移動も見分ける。
 
-作業ツリーだけの `mv` は git が rename として見ないので、`git mv` するか `git add -A` してから `check` / `fix` する（stage 済みの rename は `git-rename` 候補になる）。
+- `untracked`（`--staged` だけ）は `git add` し忘れ。リンクではなく、リンク先を `git add` する
+- `stale-pointer` は、サブモジュールの中の変更をコミットしたのに、親でサブモジュールを `git add` していない
+- アンブレラとサブモジュールをまたいで動かしたときは、アンブレラで `--recurse-submodules` を付ける
+
+作業ツリーだけの `mv` は `fix` の候補探しでは rename として見えないので、`git mv` するか `git add -A` してから `fix` する（stage 済みの rename は `git-rename` 候補になる）。
 
 コードの流れ・定義・呼び出しは [codegraph-docs](../../../../../skills/plugins/topics/skills/codegraph-docs/SKILL.md)。テキストのローカル参照は textgraph。両方いるときは先にそれぞれの 1 hop を取り、混ぜて推測しない。
 
