@@ -141,6 +141,7 @@ def written_bases(path_part: str, source_dir: str) -> list[str]:
     Source-relative, then root-relative; a leading ``/`` means the root only.
     ``""`` is the root. Shared by the resolver and the on-disk check of
     ``check``.
+    ``_join`` also drops the base for a leading ``/``, so change both together.
     """
     if path_part.startswith("/"):
         return [""]
