@@ -17,6 +17,7 @@ from typing import Protocol
 from ..install.policy import DEFAULT_EXCLUDED_DIRECTORIES, BundlePolicy
 from ..models import SourceError
 from ..fs_links import is_link_like
+from .github_tree import parse_tree_response
 
 _USER_AGENT = "skill-tools/0.1"
 # Nested submodules are followed this deep (umbrella -> submodule -> ...).
@@ -148,13 +149,6 @@ def display_skill_path(relative_path: str, descriptor: Mapping[str, str] | None)
         path_q = urllib.parse.quote(relative.as_posix(), safe="/")
         return f"https://github.com/{owner_q}/{repository_q}/blob/{ref_q}/{path_q}"
     return relative.as_posix()
-
-
-def _safe_remote_path(value: str) -> PurePosixPath:
-    path = PurePosixPath(value)
-    if not value or path.is_absolute() or ".." in path.parts or "." in path.parts:
-        raise SourceError(f"GitHub returned an unsafe repository path: {value!r}")
-    return path
 
 
 class LocalSource:
@@ -441,35 +435,7 @@ class GitHubSource:
         depth: int,
     ) -> None:
         data = self._request_json(f"{repo_api}/git/trees/{commit_sha}?recursive=1")
-        if not isinstance(data, dict) or data.get("truncated") is True:
-            raise SourceError(
-                "GitHub recursive tree is unavailable or truncated; refusing incomplete catalog"
-            )
-        tree = data.get("tree")
-        if not isinstance(tree, list):
-            raise SourceError("GitHub tree response did not contain a tree list")
-        blobs: dict[PurePosixPath, str] = {}
-        gitlinks: dict[str, str] = {}
-        for entry in tree:
-            if not isinstance(entry, dict):
-                continue
-            kind = entry.get("type")
-            raw_path, sha = entry.get("path"), entry.get("sha")
-            if kind == "commit":
-                if not isinstance(raw_path, str) or not isinstance(sha, str):
-                    raise SourceError("GitHub tree contained an invalid submodule entry")
-                gitlinks[_safe_remote_path(raw_path).as_posix()] = sha
-                continue
-            if kind != "blob":
-                continue
-            if not isinstance(raw_path, str) or not isinstance(sha, str):
-                raise SourceError("GitHub tree contained an invalid blob entry")
-            if entry.get("mode") == "120000":
-                raise SourceError(f"GitHub tree contains an unsupported symlink: {raw_path}")
-            path = _safe_remote_path(raw_path)
-            if path in blobs:
-                raise SourceError(f"GitHub tree contains duplicate file path: {path}")
-            blobs[path] = sha
+        blobs, gitlinks = parse_tree_response(data)
         for path, sha in blobs.items():
             full = prefix / path
             if full in self._tree:
