@@ -50,6 +50,7 @@ from ..catalog import discover_catalog
 from ..fs_links import is_link_like, link_target, same_path
 from ..hooks.catalog import load_hook_catalog
 from ..hooks.install import HookTarget, expected_hook_entry
+from ..hooks.registration_records import registration_label, remove_recorded
 from ..hooks.registrars import RegistrationDocument
 from ..install.state import _journal_path, load_project_manifest
 from ..install.manifest import MANIFEST_RELATIVE_PATH, hook_file_paths
@@ -561,14 +562,11 @@ class _Checker:
         changed: list[str] = []
         for registration in entry["registrations"]:
             document = self._document(scope, entry["agent"], registration["file"], documents)
-            where = f"{registration['file']} {registration['event']}" + (
-                f" [{registration['matcher']}]" if registration["matcher"] else ""
+            where = registration_label(
+                registration["file"], registration["event"], registration["matcher"]
             )
-            if isinstance(document, InstallError) or not document.remove(
-                entry["hookId"],
-                registration["event"],
-                registration["matcher"],
-                registration["sha256"],
+            if isinstance(document, InstallError) or not remove_recorded(
+                document, entry["hookId"], registration
             ):
                 changed.append(where)
         if modified or missing or changed:

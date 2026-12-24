@@ -22,6 +22,7 @@ from typing import Any
 
 from ..config import HooksConfig
 from .changes import HookChangeSet
+from .registration_records import registration_label, remove_recorded
 from .registrars import (
     RegistrationDocument,
     command_path,
@@ -266,15 +267,10 @@ class _Planner:
             self.result.actions.append(("remove", *label, path))
         for registration in entry["registrations"]:
             document = self.document(entry["agent"], registration["file"])
-            where = f"{registration['file']} {registration['event']}" + (
-                f" [{registration['matcher']}]" if registration["matcher"] else ""
+            where = registration_label(
+                registration["file"], registration["event"], registration["matcher"]
             )
-            if document.remove(
-                entry["hookId"],
-                registration["event"],
-                registration["matcher"],
-                registration["sha256"],
-            ):
+            if remove_recorded(document, entry["hookId"], registration):
                 self.result.actions.append(("unregister", *label, where))
             elif force:
                 self.result.warnings.append(
@@ -383,7 +379,7 @@ class _Planner:
             matcher = record["matcher"]
             document.add(target.hook.id, registration["event"], matcher, entry)
             registrations.append(record)
-            where = f"{relative} {registration['event']}" + (f" [{matcher}]" if matcher else "")
+            where = registration_label(relative, registration["event"], matcher)
             self.result.actions.append(("register", *label, where))
         if spec.agent == "copilot" and self.home is None:
             self.result.warnings.append(_COPILOT_PROJECT_NOTICE)
