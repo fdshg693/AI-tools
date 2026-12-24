@@ -252,6 +252,110 @@ def test_github_catalog_applies_excludes_and_include_to_tree(
     assert PurePosixPath(".env") in discover_catalog(remote)[0].files
 
 
+def _write_site_overrides(root: Path, body: str) -> None:
+    directory = root / "site" / "skills-site"
+    directory.mkdir(parents=True)
+    (directory / "site-overrides.yaml").write_text(body, encoding="utf-8")
+
+
+def _register_alpha_twice(root: Path) -> None:
+    (root / "ai-tools.yaml").write_text(
+        CATALOG + "      - path: plugins/one/skills/alpha\n        skills_layout: direct\n",
+        encoding="utf-8",
+    )
+
+
+def test_site_overrides_exclude_skill_path(tmp_path: Path) -> None:
+    root = make_repository(tmp_path / "source")
+    _write_site_overrides(root, "exclude:\n  skills:\n    - plugins/one/skills/alpha/SKILL.md\n")
+    records = discover_catalog(LocalSource(root))
+    assert [record.canonical_id for record in records] == ["plugins/two/beta/SKILL.md"]
+
+
+def test_site_overrides_exclude_source_id(tmp_path: Path) -> None:
+    root = make_repository(tmp_path / "source")
+    _write_site_overrides(root, "exclude:\n  sources:\n    - claude-one\n")
+    records = discover_catalog(LocalSource(root))
+    assert [record.canonical_id for record in records] == ["plugins/two/beta/SKILL.md"]
+
+
+def test_skill_under_two_registered_roots_is_rejected(tmp_path: Path) -> None:
+    root = make_repository(tmp_path / "source")
+    _register_alpha_twice(root)
+    with pytest.raises(CatalogError) as caught:
+        discover_catalog(LocalSource(root))
+    assert str(caught.value) == (
+        "skill is registered more than once: plugins/one/skills/alpha/SKILL.md"
+    )
+
+
+def test_excluded_skill_is_skipped_before_duplicate_check(tmp_path: Path) -> None:
+    root = make_repository(tmp_path / "source")
+    _register_alpha_twice(root)
+    _write_site_overrides(root, "exclude:\n  skills:\n    - plugins/one/skills/alpha/SKILL.md\n")
+    records = discover_catalog(LocalSource(root))
+    assert [record.canonical_id for record in records] == ["plugins/two/beta/SKILL.md"]
+
+
+def test_files_belong_only_to_the_nearest_skill_directory(tmp_path: Path) -> None:
+    root = make_repository(tmp_path / "source")
+    skills = root / "plugins" / "one" / "skills"
+    (skills / "README.md").write_text("outside any skill\n", encoding="utf-8")
+    inner = skills / "alpha" / "inner"
+    inner.mkdir()
+    (inner / "SKILL.md").write_bytes(_skill("inner"))
+    (inner / "note.md").write_text("note\n", encoding="utf-8")
+
+    records = discover_catalog(LocalSource(root))
+
+    assert [(record.canonical_id, record.files) for record in records] == [
+        (
+            "plugins/one/skills/alpha/SKILL.md",
+            (PurePosixPath("SKILL.md"), PurePosixPath("guide.md")),
+        ),
+        (
+            "plugins/one/skills/alpha/inner/SKILL.md",
+            (PurePosixPath("SKILL.md"), PurePosixPath("note.md")),
+        ),
+        ("plugins/two/beta/SKILL.md", (PurePosixPath("SKILL.md"),)),
+    ]
+
+
+def test_include_does_not_duplicate_already_listed_files(tmp_path: Path) -> None:
+    root = make_repository(tmp_path / "source")
+    _write_policy_files(root, include=["guide.md"])
+    records = discover_catalog(LocalSource(root))
+    assert records[0].files == (PurePosixPath("SKILL.md"), PurePosixPath("guide.md"))
+
+
+def test_include_rescue_adds_a_repeated_candidate_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = make_repository(tmp_path / "source")
+    _write_policy_files(root, include=["extra.md"])
+    extra = PurePosixPath("extra.md")
+    monkeypatch.setattr(
+        LocalSource, "include_candidates", lambda self, directory, policy: (extra, extra)
+    )
+    records = discover_catalog(LocalSource(root))
+    assert records[0].files == (PurePosixPath("SKILL.md"), extra, PurePosixPath("guide.md"))
+
+
+def test_skill_whose_skill_md_is_excluded_is_rejected(tmp_path: Path) -> None:
+    root = make_repository(tmp_path / "source")
+    _write_policy_files(root, gitignore="SKILL.md\n")
+    with pytest.raises(CatalogError) as caught:
+        discover_catalog(LocalSource(root))
+    assert str(caught.value) == ("plugins/one/skills/alpha/SKILL.md did not include its SKILL.md")
+
+
+def test_catalog_without_skills_is_an_empty_tuple(tmp_path: Path) -> None:
+    root = tmp_path / "source"
+    root.mkdir()
+    (root / "ai-tools.yaml").write_text(CATALOG, encoding="utf-8")
+    assert discover_catalog(LocalSource(root)) == ()
+
+
 def test_display_skill_path_uses_source_kind() -> None:
     github = display_skill_path(
         "plugins/one/skills/alpha/SKILL.md",
