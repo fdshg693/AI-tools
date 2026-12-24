@@ -10,7 +10,7 @@ from typing import Any
 
 import yaml
 
-from ..install.policy import load_bundle_policy
+from ..install.policy import BundlePolicy, load_bundle_policy
 from ..models import CatalogError, SkillBundle, SkillNeeds, SkillRecord, SourceError
 from ..registry import registry_file
 from ..source import CatalogSource, LocalSource, display_skill_path
@@ -243,6 +243,95 @@ def _parse_skill_document(
     )
 
 
+def _skill_entries(
+    files: tuple[PurePosixPath, ...],
+    registry: tuple[_RegistryEntry, ...],
+    excluded_skills: set[str],
+) -> dict[PurePosixPath, _RegistryEntry]:
+    """Map each SKILL.md under a registered root to the entry that registers it."""
+
+    skill_entries: dict[PurePosixPath, _RegistryEntry] = {}
+    for entry in registry:
+        for path in files:
+            if path.name == "SKILL.md" and path.is_relative_to(entry.root):
+                if path.as_posix() in excluded_skills:
+                    continue
+                if path in skill_entries:
+                    raise CatalogError(f"skill is registered more than once: {path}")
+                skill_entries[path] = entry
+    return skill_entries
+
+
+def _bundle_files(
+    source: CatalogSource,
+    files: tuple[PurePosixPath, ...],
+    skill_dirs: set[PurePosixPath],
+    policy: BundlePolicy,
+) -> dict[PurePosixPath, list[PurePosixPath]]:
+    """List each skill's bundle files: policy-kept listed files plus included local ones.
+
+    A listed file belongs only to its nearest skill directory; paths in the
+    result are relative to that directory.
+    """
+
+    files_by_skill: dict[PurePosixPath, list[PurePosixPath]] = {
+        directory: [] for directory in skill_dirs
+    }
+    for path in files:
+        owner = next((ancestor for ancestor in path.parents if ancestor in skill_dirs), None)
+        if owner is None:
+            continue
+        relative = path.relative_to(owner)
+        if policy.keep(relative):
+            files_by_skill[owner].append(relative)
+
+    if isinstance(source, LocalSource) and policy.include_lines:
+        # Git hides ignored files from ``list_files``; an explicit include can
+        # still restore them (``.env`` etc.) from the local checkout. With no
+        # includes there is nothing to rescue, so the walk is skipped entirely.
+        for skill_dir in skill_dirs:
+            bundled = set(files_by_skill[skill_dir])
+            candidates = dict.fromkeys(source.include_candidates(skill_dir, policy))
+            files_by_skill[skill_dir].extend(path for path in candidates if path not in bundled)
+    return files_by_skill
+
+
+def _skill_record(
+    source: CatalogSource,
+    skill_path: PurePosixPath,
+    entry: _RegistryEntry,
+    files: list[PurePosixPath],
+) -> SkillRecord:
+    """Read one SKILL.md and combine it with its bundle files into a record."""
+
+    skill_dir = skill_path.parent
+    bundled_files = tuple(sorted(files))
+    if PurePosixPath("SKILL.md") not in bundled_files:
+        raise CatalogError(f"{skill_path} did not include its SKILL.md")
+    name, description, status, meta, body = _parse_skill_document(
+        source.read_file(skill_path), skill_path.as_posix()
+    )
+    bundle = SkillBundle(
+        canonical_id=skill_path.as_posix(),
+        name=skill_dir.name,
+        directory=skill_dir,
+        files=bundled_files,
+        version=_skill_version(meta),
+    )
+    return SkillRecord(
+        bundle=bundle,
+        name=name,
+        description=description,
+        body=body,
+        status=status,
+        tool=entry.tool,
+        plugin=entry.plugin,
+        needs=_skill_needs(meta),
+        related_skills=_names(meta, "requires_skills"),
+        repo_tools=_names(meta, "requires_repo_tools"),
+    )
+
+
 def discover_catalog(source: CatalogSource) -> tuple[SkillRecord, ...]:
     """Discover registered skills and their deployable bundle files."""
 
@@ -252,76 +341,14 @@ def discover_catalog(source: CatalogSource) -> tuple[SkillRecord, ...]:
     roots = tuple(entry.root for entry in active)
     policy = load_bundle_policy(source)
     files = tuple(sorted(source.list_files(roots)))
-    skill_entries: dict[PurePosixPath, _RegistryEntry] = {}
-    for entry in active:
-        for path in files:
-            if path.name == "SKILL.md" and path.is_relative_to(entry.root):
-                if path.as_posix() in excluded_skills:
-                    continue
-                if path in skill_entries:
-                    raise CatalogError(f"skill is registered more than once: {path}")
-                skill_entries[path] = entry
-
-    skill_dirs = set(path.parent for path in skill_entries)
-    files_by_skill: dict[PurePosixPath, list[PurePosixPath]] = {
-        directory: [] for directory in skill_dirs
-    }
-    bundled: dict[PurePosixPath, set[PurePosixPath]] = {
-        directory: set() for directory in skill_dirs
-    }
-    for path in files:
-        owner = next((ancestor for ancestor in path.parents if ancestor in skill_dirs), None)
-        if owner is None:
-            continue
-        relative = path.relative_to(owner)
-        if not policy.keep(relative):
-            continue
-        files_by_skill[owner].append(relative)
-        bundled[owner].add(relative)
-
-    if isinstance(source, LocalSource) and policy.include_lines:
-        # Git hides ignored files from ``list_files``; an explicit include can
-        # still restore them (``.env`` etc.) from the local checkout. With no
-        # includes there is nothing to rescue, so the walk is skipped entirely.
-        for skill_dir in skill_dirs:
-            for relative in source.include_candidates(skill_dir, policy):
-                if relative in bundled[skill_dir]:
-                    continue
-                files_by_skill[skill_dir].append(relative)
-                bundled[skill_dir].add(relative)
-
-    records: list[SkillRecord] = []
-    for skill_path in sorted(skill_entries):
-        skill_dir = skill_path.parent
-        bundled_files = tuple(sorted(files_by_skill[skill_dir]))
-        if PurePosixPath("SKILL.md") not in bundled_files:
-            raise CatalogError(f"{skill_path} did not include its SKILL.md")
-        name, description, status, meta, body = _parse_skill_document(
-            source.read_file(skill_path), skill_path.as_posix()
+    skill_entries = _skill_entries(files, active, excluded_skills)
+    files_by_skill = _bundle_files(source, files, {path.parent for path in skill_entries}, policy)
+    return tuple(
+        _skill_record(
+            source, skill_path, skill_entries[skill_path], files_by_skill[skill_path.parent]
         )
-        bundle = SkillBundle(
-            canonical_id=skill_path.as_posix(),
-            name=skill_dir.name,
-            directory=skill_dir,
-            files=bundled_files,
-            version=_skill_version(meta),
-        )
-        entry = skill_entries[skill_path]
-        records.append(
-            SkillRecord(
-                bundle=bundle,
-                name=name,
-                description=description,
-                body=body,
-                status=status,
-                tool=entry.tool,
-                plugin=entry.plugin,
-                needs=_skill_needs(meta),
-                related_skills=_names(meta, "requires_skills"),
-                repo_tools=_names(meta, "requires_repo_tools"),
-            )
-        )
-    return tuple(records)
+        for skill_path in sorted(skill_entries)
+    )
 
 
 def discover_bundles(source: CatalogSource) -> tuple[SkillBundle, ...]:
