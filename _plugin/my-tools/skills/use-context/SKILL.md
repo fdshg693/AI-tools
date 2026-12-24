@@ -1,6 +1,6 @@
 ---
 name: use-context
-description: Resolve and fetch current, version-aware library/framework documentation, API references, setup instructions, migration guidance, and code examples from Context7 via the self-built `ctx7` CLI (Context7's REST API directly — not the official Context7 MCP server/plugin). Activate when a task depends on an external package's current API, setup, or migration behavior. Prefer `ms-learn` for Microsoft/Azure, `aws-docs` for AWS, and `gdev-docs` for Google Cloud and Google Workspace developer documentation; do not use for general web research or local-code reading. For shipped implementation or a PyPI wheel's contents, use `inspecting-python-libraries`. Skip this skill if the official `context7-mcp` skill, the `docs-researcher` agent, or the `/context7:docs` command has already handled the same lookup in this session, to avoid duplicate calls.
+description: Resolve and fetch current, version-aware library/framework documentation, API references, setup instructions, migration guidance, and code examples from Context7 via the self-built `ctx7` CLI (Context7's REST API directly — not the official Context7 MCP server/plugin). Activate when a task depends on an external package's current API, setup, or migration behavior. Prefer `ms-learn` for Microsoft/Azure, `aws-docs` for AWS, and `gdev-docs` for Google Cloud and Google Workspace developer documentation; do not use for general web research or local-code reading. For shipped implementation or a published package's contents, use `inspecting-python-libraries` (PyPI) or `inspecting-npm-packages` (npm). Skip this skill if the official `context7-mcp` skill, the `docs-researcher` agent, or the `/context7:docs` command has already handled the same lookup in this session, to avoid duplicate calls.
 
 # 前提条件: `ctx7`コマンドがPATH上にインストール済み
 # (`uv tool install --editable tools/web-research/ctx7`)であること。このスキルはインストール・
@@ -17,7 +17,7 @@ meta:
   requires_skills: none
   status: experimental
   description: no description
-  version: 1.0.6
+  version: 1.0.7
 ---
 
 ## エントリポイント: `ctx7` コマンド
@@ -39,8 +39,8 @@ ctx7 --help
 ```text
 1. 外部ライブラリ/フレームワーク/パッケージのAPIに依存する質問か?
    No  -> Context7を呼ばず、通常の知識または別のツールを使う
-   Yes -> 配布物の中身・実装・公開モジュールなら inspecting-python-libraries
-          （このスキルは使わない）。ドキュメント・セットアップ・移行なら 2へ
+   Yes -> 配布物の中身・実装・公開モジュールなら PyPI は inspecting-python-libraries、
+          npm は inspecting-npm-packages（このスキルは使わない）。ドキュメント・セットアップ・移行なら 2へ
 
 2. Microsoft/Azure/.NET/M365、AWS、または GCP / Google Workspace の開発者向け公式ドキュメントが対象か?
    Yes -> Microsoft 系は ms-learn、AWS は aws-docs、GCP と Workspace の開発者ドキュメントは gdev-docs を優先(このスキルは使わない。
@@ -193,7 +193,7 @@ Uncertainty:
 
 ## 避けるべき利用
 
-- 配布物の中身・実装・実際の公開モジュールを読む（`inspecting-python-libraries`）
+- 配布物の中身・実装・実際の公開モジュールを読む（PyPI は`inspecting-python-libraries`、npm は`inspecting-npm-packages`）
 - すべての質問で機械的にContext7を呼ぶ
 - `ctx7 library`の候補を確認せず最初の結果を採用する
 - ライブラリIDを知らないまま`ctx7 docs`を呼ぶ
@@ -212,7 +212,7 @@ Microsoft/Azure/.NET/M365 の**公式ドキュメント・公式コードサン�
 クライアントライブラリの版付き API は従来どおりこのスキルを使う。それ以外の
 外部ライブラリ・フレームワークの公式ドキュメント・セットアップ・移行ガイドが対象なら
 このスキル(`use-context`)を使う。配布物の中身・実装・公開モジュールは
-`inspecting-python-libraries`。どちらでもない一般的なWeb調査(ニュース、障害状況、製品
+PyPI なら`inspecting-python-libraries`、npm なら`inspecting-npm-packages`。どちらでもない一般的なWeb調査(ニュース、障害状況、製品
 比較、複数サイト横断調査)は`tav-cli`を使う。Context7に未登録のライブラリや、
 `ctx7`の結果だけでは裏取りが不十分な一次情報の確認にも`tav-cli`を補完的に使ってよい。
 

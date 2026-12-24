@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.23.7。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.30.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -8,12 +8,12 @@
 usage: skill-tools [-h] <command> ...
 
 List, install, update, and remove the Agent Skills registered in ai-tools.yaml and the agent hooks
-published by repo-hooks.yaml, list and install the tools in repo-tools.yaml, browse
-repo-workflows.yaml, and search the skills. Commands are `skill-tools <group> <verb>`: a group is
-a plural noun for things you can count (skills, hooks, tools, workflows, projects) or a singular
-one (config, store, index, feedback), and the same verb means the same thing in every group (list:
-the catalog; installed: what is managed here; install / update / sync / remove). Only commands
-that span groups stand alone: status, doctor, lock, self-update.
+published by repo-hooks.yaml, list and install the tools in repo-tools.yaml, install and update
+the templates in repo-templates.yaml, and search all of them. Commands are `skill-tools <group>
+<verb>`: a group is a plural noun for things you can count (skills, hooks, tools, templates,
+projects) or a singular one (config, store, index, feedback), and the same verb means the same
+thing in every group (list: the catalog; installed: what is managed here; install / update / sync
+/ remove). Only commands that span groups stand alone: status, doctor, lock, self-update.
 
 positional arguments:
   <command>
@@ -21,17 +21,17 @@ positional arguments:
       skills            list, install, update, sync, and remove the skills registered in
                         ai-tools.yaml
       hooks             list, install, update, sync, and remove the agent hooks in repo-hooks.yaml
+      templates         list, install, update, and remove the templates in repo-templates.yaml
       lock              write skill-tools.lock (the skills and hooks this project manages, with
                         versions and hashes) from the managed manifest
       store             inspect and maintain the shared skill store used by --mode link
     browse the source:
       tools             list and install the tools registered in repo-tools.yaml
-      workflows         browse purpose-oriented skill workflows
-      index             build and search the CLI-only index of skills, hooks, and tools (lexical +
-                        embeddings)
+      index             build and search the CLI-only index of skills, hooks, tools, and templates
+                        (lexical + embeddings)
     state & setup:
-      status            show whether managed skills and hooks are up to date, drifted, or gone
-                        (changes nothing)
+      status            show whether managed skills, hooks, and templates are up to date, changed,
+                        or gone (changes nothing)
       doctor            show the settings this device still needs for the skills, hooks, and tools
                         to work (changes nothing)
       projects          show and maintain the ledger of projects skill-tools manages
@@ -39,7 +39,7 @@ positional arguments:
       self-update       update this skill-tools CLI to the latest GitHub version (not for editable
                         installs)
     feedback:
-      feedback          save feedback on a skill, tool, workflow, or hook; list it and mark it
+      feedback          save feedback on a skill, tool, hook, or template; list it and mark it
                         resolved
 
 options:
@@ -119,7 +119,8 @@ usage: skill-tools skills install [-h] [--config CONFIG] [--source {local,github
                                   [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
                                   [--github-ref GITHUB_REF] [--index-path INDEX_PATH]
                                   [--project-dir PROJECT_DIR | --global] [--dry-run] [--overwrite]
-                                  [--target TARGET] [--mode {copy,link}]
+                                  [--no-deps] [--agent AGENT] [--target TARGET]
+                                  [--mode {copy,link}]
                                   skills [skills ...]
 
 Stage the selected skills from the source and copy (or with --mode link, link) them into the
@@ -135,6 +136,12 @@ destination, then record them in the manifest. Only files allowed by the bundle 
   of the same name (pass its canonical ID instead).
 - --mode link copies the skill into the shared store once (an existing store entry is reused, not
   updated) and places a link to it (docs/link-mode-and-store.md).
+- What a skill needs (meta.needs_skills / needs_hooks) and is not there is installed along in the
+  same scope, and named with `needed by`; --no-deps only warns. The hooks are registered for the
+  agent that reads the skill, or for --agent; when nothing tells which agent that is, the command
+  stops with exit 2. Parts already there are not touched, --overwrite or not. Naming an installed
+  skill again adds what it lacks and leaves the skill alone. Details: docs/needs.md.
+- `related:` lists the other skills the named ones refer to; they are optional.
 - A skill that exists in the source but is not registered in ai-tools.yaml is reported as such
   (exit 2).
 - Installing into a project warns when the same skill is also installed user-wide, managed or not;
@@ -166,7 +173,11 @@ options:
   --global              install into and manage the user-wide location under the home directory
                         (e.g. ~/.claude/skills); no project skill-tools.yaml is read
   --dry-run             show destinations without copying files
-  --overwrite           replace an existing destination skill directory
+  --overwrite           replace an existing destination skill directory (of the named skills only)
+  --no-deps             do not install the skills and hooks the named skills need; warn about them
+  --agent AGENT         register the needed hooks for these agents, comma-separated: claude,
+                        codex, cursor, antigravity, copilot, kilo (default: the agent that reads
+                        the skill's destination, else hooks.default_agents)
   --target TARGET       install to configured target name(s), comma-separated
   --mode {copy,link}    copy the skill into the project, or link it to one shared copy in the
                         skill store (default: install_mode from the config, else copy)
@@ -178,6 +189,7 @@ examples:
   skill-tools skills install --project-dir ../other-project alpha
   skill-tools skills install --global --dry-run alpha
   skill-tools skills install --mode link alpha
+  skill-tools skills install --no-deps alpha
   skill-tools skills install --source github --dry-run alpha
 ```
 
@@ -269,6 +281,8 @@ none means every managed skill.
   output says how many links share it.
 - An entry whose directory is gone exits 4: --force reinstalls a copy-mode entry; reinstall a link
   with `skills install --overwrite`, or stop managing it with `skills remove`.
+- Skills and hooks that the installed skills need but lack are warned about at the end
+  (docs/needs.md).
 - --all-projects runs it in every ledger scope (docs/projects.md).
 
 positional arguments:
@@ -324,6 +338,9 @@ removed.
 - Every check (drift of skills to remove, destinations of skills to add) runs before any change;
   one failure changes nothing (exit 4).
 - A missing or empty install_skills, or a selector not in the catalog, exits 2.
+- Skills that a wanted skill needs (meta.needs_skills) count as listed: they are installed when
+  nothing provides them and never removed (`note: ... (needed by X)`). A missing hook is only
+  warned about. needs.skip leaves a part out (docs/needs.md).
 - --update (or sync.update: true) also updates the listed managed skills, like `skills update`;
   then --force also overwrites drift of the skills being updated. --no-update overrides
   sync.update once.
@@ -383,6 +400,7 @@ usage: skill-tools skills remove [-h] [--project-dir PROJECT_DIR | --global] [--
 Remove managed skills chosen by canonical ID, bundle name, or install path (none: every managed
 skill). Needs no source, catalog, or network.
 
+- A skill that another managed skill needs is removed with a warning (docs/needs.md).
 - Files edited by hand (drift) stop the removal and are listed; --force deletes them. Files the
   manifest does not record are deleted with the directory (a note says so). Directories outside
   the manifest are never searched.
@@ -490,6 +508,7 @@ positional arguments:
     update         update hooks managed in this project (or with --global, user-wide)
     sync           make the managed hooks match hooks.install in the config: install the listed
                    hooks that are missing and remove managed hooks that are no longer listed
+                   (except those an installed skill needs or an installed template comes with)
     remove         remove hooks managed in this project (or with --global, user-wide)
 
 options:
@@ -539,6 +558,10 @@ usage: skill-tools hooks install [-h] [--config CONFIG] [--source {local,github}
                                  [--project-dir PROJECT_DIR | --global] [--agent AGENT]
                                  [--dry-run] [--overwrite]
                                  hooks [hooks ...]
+
+Copy the hooks and add their registrations as one transaction. When a hook is made for a skill
+(the skill names it in meta.needs_hooks) that is not installed, the skill and the command that
+installs it are shown (local source only).
 
 positional arguments:
   hooks                 hook ids from `skill-tools hooks list`
@@ -908,7 +931,7 @@ usage: skill-tools tools install [-h] [--config CONFIG] [--source {local,github}
 
 Run each selected tool's `install` command in the source root. Needs a local source (the commands
 are repo-relative); a GitHub source is refused. Stops at the first command that fails and reports
-the tool and its exit code (exit 4).
+the tool and its exit code (exit 4). Afterwards the skills that use each tool are named.
 
 positional arguments:
   tools                 tool names or repo-relative paths from repo-tools.yaml (default: every
@@ -935,31 +958,43 @@ examples:
   skill-tools tools install aim tav
 ```
 
-## skill-tools workflows
+## skill-tools templates
 
 ```text
-usage: skill-tools workflows [-h] <workflows command> ...
+usage: skill-tools templates [-h] <templates command> ...
 
-Read repo-workflows.yaml of a local source (GitHub sources are not supported) and show each
-workflow's purpose, ordered steps, optional/choice branches, handoffs, and the skills, tools, and
-environment it needs. Skill prerequisites (requires_skills) are resolved recursively within the
-catalog. Nothing is installed or run.
+Folders to copy into a repository and keep there (plans, decision records, ...), from the folder
+that the source's repo-templates.yaml points to. Each template has its own version, declared in
+its template.toml. What a project holds is recorded in skill-tools.templates.lock, which is
+committed with the files. An update takes over everything that does not conflict with your
+changes.
 
 positional arguments:
-  <workflows command>
-    list               list workflows from the local source
-    show               show workflow steps and resolved prerequisites
+  <templates command>
+    list               list templates as name, version, default destination, and summary
+    install            copy a template into the project and record it, with the skills and hooks
+                       it comes with
+    installed          list the templates recorded in the project
+    update             take over the source's current version of installed templates
+    diff               show how the project's files differ from the source's current version
+    remove             delete a template's unchanged files and its record
 
 options:
   -h, --help           show this help message and exit
 ```
 
-### skill-tools workflows list
+### skill-tools templates list
 
 ```text
-usage: skill-tools workflows list [-h] [--config CONFIG] [--source {local,github}] [--repo REPO]
+usage: skill-tools templates list [-h] [--config CONFIG] [--source {local,github}] [--repo REPO]
                                   [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
                                   [--github-ref GITHUB_REF] [--index-path INDEX_PATH] [--json]
+
+Print `name<TAB>version<TAB>default destination<TAB>summary`; the resolved source goes to stderr.
+The destination is relative to the adopting repository's root (`.` is the root itself). --json
+adds the template's location, the templates, skills, hooks, and tools that come with it, and what
+to do after installing. A GitHub source is read with one API request per template; set
+GITHUB_TOKEN when the rate limit is hit.
 
 options:
   -h, --help            show this help message and exit
@@ -975,39 +1010,234 @@ options:
                         GitHub ref override
   --index-path INDEX_PATH
                         override the CLI index path
-  --json                write workflows as JSON
-```
-
-### skill-tools workflows show
-
-```text
-usage: skill-tools workflows show [-h] [--config CONFIG] [--source {local,github}] [--repo REPO]
-                                  [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
-                                  [--github-ref GITHUB_REF] [--index-path INDEX_PATH] [--json]
-                                  id
-
-positional arguments:
-  id                    workflow ID
-
-options:
-  -h, --help            show this help message and exit
-  --config CONFIG       path to skill-tools.yaml
-  --source {local,github}
-                        override the configured skill catalog source
-  --repo REPO           local repository clone (with --source local)
-  --github-owner GITHUB_OWNER
-                        GitHub owner override
-  --github-repo GITHUB_REPOSITORY
-                        GitHub repository override
-  --github-ref GITHUB_REF
-                        GitHub ref override
-  --index-path INDEX_PATH
-                        override the CLI index path
-  --json                write workflow details as JSON
+  --json                write the templates as JSON
 
 examples:
-  skill-tools workflows list
-  skill-tools workflows show microsoft-official-research
+  skill-tools templates list
+  skill-tools templates list --json
+```
+
+### skill-tools templates install
+
+```text
+usage: skill-tools templates install [-h] [--config CONFIG] [--source {local,github}]
+                                     [--repo REPO] [--github-owner GITHUB_OWNER]
+                                     [--github-repo GITHUB_REPOSITORY] [--github-ref GITHUB_REF]
+                                     [--index-path INDEX_PATH] [--project-dir PROJECT_DIR]
+                                     [--to DIR] [--no-deps] [--agent AGENT] [--theirs PATH]
+                                     [--theirs-all] [--ours PATH] [--local PATH] [--dry-run]
+                                     name
+
+Copy a template (and those it includes) into the project, record it in skill-tools.templates.lock,
+and print what to do next. Commit the lock with the files.
+
+It also takes over a template copied by hand: identical files are recorded, missing ones are
+added, and different ones are conflicts. Files meant to be rewritten (seeds) are kept when they
+exist. After moving an installed template's folder, install it with --to at the new place to move
+its record.
+
+The skills and hooks the template comes with, and what those skills need, are installed first
+(`needed by the template ...`); hooks are registered and run by themselves from then on. Parts
+already there stay as they are. For a tool, only the command that installs it is shown. When the
+template is installed but such a part is missing (a fresh clone, say), the same command adds the
+part and leaves the template's files alone.
+
+A file changed both here and in the source is a conflict: it is left as it is, everything else is
+taken over, the differences are printed, and the exit code is 4. Settle it with the options below.
+
+positional arguments:
+  name                  template name (see `templates list`)
+
+options:
+  -h, --help            show this help message and exit
+  --config CONFIG       path to skill-tools.yaml
+  --source {local,github}
+                        override the configured skill catalog source
+  --repo REPO           local repository clone (with --source local)
+  --github-owner GITHUB_OWNER
+                        GitHub owner override
+  --github-repo GITHUB_REPOSITORY
+                        GitHub repository override
+  --github-ref GITHUB_REF
+                        GitHub ref override
+  --index-path INDEX_PATH
+                        override the CLI index path
+  --project-dir PROJECT_DIR
+                        project root to install into and manage (default: the current directory);
+                        an existing directory, relative to the current directory; its
+                        skill-tools.yaml is used instead of the current directory's
+  --to DIR              destination relative to the project root (default: the template's own)
+  --no-deps             do not install the skills and hooks that come with the template; name them
+  --agent AGENT         register the hooks for these agents, comma-separated: claude, codex,
+                        cursor, antigravity, copilot, kilo (default: claude, which reads
+                        .claude/skills)
+  --dry-run             show the changes without writing
+
+settling files:
+  PATH is relative to the project root; the options are repeatable
+
+  --theirs PATH         discard your changes to this file and take the source's (the diff is
+                        shown)
+  --theirs-all          like --theirs for every file in conflict
+  --ours PATH           keep your file this time; it conflicts again when the source's next
+                        changes. Also marks a file you have merged by hand
+  --local PATH          from now on the file is yours (also one you deleted): updates only mention
+                        changes. --theirs or --ours undoes it
+
+examples:
+  skill-tools templates install plans --dry-run
+  skill-tools templates install plans --to docs/plans
+  skill-tools templates install plans --theirs-all
+  skill-tools templates install plans --no-deps
+```
+
+### skill-tools templates installed
+
+```text
+usage: skill-tools templates installed [-h] [--project-dir PROJECT_DIR] [--json]
+
+Print `name<TAB>version<TAB>destination<TAB>notes` from skill-tools.templates.lock, without
+reading the source; notes are unsettled conflicts and the template it was installed with.
+`skill-tools status` compares them with the source.
+
+options:
+  -h, --help            show this help message and exit
+  --project-dir PROJECT_DIR
+                        project root to install into and manage (default: the current directory);
+                        an existing directory, relative to the current directory; its
+                        skill-tools.yaml is used instead of the current directory's
+  --json                write the records as JSON
+
+examples:
+  skill-tools templates installed --json
+```
+
+### skill-tools templates update
+
+```text
+usage: skill-tools templates update [-h] [--config CONFIG] [--source {local,github}] [--repo REPO]
+                                    [--github-owner GITHUB_OWNER]
+                                    [--github-repo GITHUB_REPOSITORY] [--github-ref GITHUB_REF]
+                                    [--index-path INDEX_PATH] [--project-dir PROJECT_DIR]
+                                    [--to DIR] [--major] [--theirs PATH] [--theirs-all]
+                                    [--ours PATH] [--local PATH] [--dry-run]
+                                    [name]
+
+Update one template, or all of them, together with those they include, and print the CHANGELOG
+entries in between. Files you changed stay when the source did not change them; files the template
+does not know are never touched. A major version is held back, and only its migration steps are
+shown, unless --major is given. Skills and hooks that come with a template and are missing are
+named, not installed.
+
+A file changed both here and in the source is a conflict: it is left as it is, everything else is
+taken over, the differences are printed, and the exit code is 4. Settle it with the options below.
+
+positional arguments:
+  name                  template name (default: every template)
+
+options:
+  -h, --help            show this help message and exit
+  --config CONFIG       path to skill-tools.yaml
+  --source {local,github}
+                        override the configured skill catalog source
+  --repo REPO           local repository clone (with --source local)
+  --github-owner GITHUB_OWNER
+                        GitHub owner override
+  --github-repo GITHUB_REPOSITORY
+                        GitHub repository override
+  --github-ref GITHUB_REF
+                        GitHub ref override
+  --index-path INDEX_PATH
+                        override the CLI index path
+  --project-dir PROJECT_DIR
+                        project root to install into and manage (default: the current directory);
+                        an existing directory, relative to the current directory; its
+                        skill-tools.yaml is used instead of the current directory's
+  --to DIR              which one, when installed at several places
+  --major               apply major versions too
+  --dry-run             show the changes without writing
+
+settling files:
+  PATH is relative to the project root; the options are repeatable
+
+  --theirs PATH         discard your changes to this file and take the source's (the diff is
+                        shown)
+  --theirs-all          like --theirs for every file in conflict
+  --ours PATH           keep your file this time; it conflicts again when the source's next
+                        changes. Also marks a file you have merged by hand
+  --local PATH          from now on the file is yours (also one you deleted): updates only mention
+                        changes. --theirs or --ours undoes it
+
+examples:
+  skill-tools templates update --dry-run
+  skill-tools templates update plans --major
+  skill-tools templates update plans --theirs plans/guides/progress.md
+```
+
+### skill-tools templates diff
+
+```text
+usage: skill-tools templates diff [-h] [--config CONFIG] [--source {local,github}] [--repo REPO]
+                                  [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
+                                  [--github-ref GITHUB_REF] [--index-path INDEX_PATH]
+                                  [--project-dir PROJECT_DIR] [--to DIR]
+                                  name [PATH ...]
+
+Unified diff from your files to the source's (changes nothing). Files that are yours (seeds and
+--local) are compared only when a PATH names them.
+
+positional arguments:
+  name                  template name
+  PATH                  only this file or folder, from the project root
+
+options:
+  -h, --help            show this help message and exit
+  --config CONFIG       path to skill-tools.yaml
+  --source {local,github}
+                        override the configured skill catalog source
+  --repo REPO           local repository clone (with --source local)
+  --github-owner GITHUB_OWNER
+                        GitHub owner override
+  --github-repo GITHUB_REPOSITORY
+                        GitHub repository override
+  --github-ref GITHUB_REF
+                        GitHub ref override
+  --index-path INDEX_PATH
+                        override the CLI index path
+  --project-dir PROJECT_DIR
+                        project root to install into and manage (default: the current directory);
+                        an existing directory, relative to the current directory; its
+                        skill-tools.yaml is used instead of the current directory's
+  --to DIR              which one, when installed at several places
+
+examples:
+  skill-tools templates diff plans
+  skill-tools templates diff plans plans/guides plans/AGENTS.md
+```
+
+### skill-tools templates remove
+
+```text
+usage: skill-tools templates remove [-h] [--project-dir PROJECT_DIR] [--to DIR] [--dry-run] name
+
+Delete the files that are still as the template delivered them, and drop the record, together with
+the templates it includes. AGENTS.md, seeds, files you changed, and everything you wrote stay
+(`release` lines). So do the skills and hooks that came with it. The source is not read.
+
+positional arguments:
+  name                  template name
+
+options:
+  -h, --help            show this help message and exit
+  --project-dir PROJECT_DIR
+                        project root to install into and manage (default: the current directory);
+                        an existing directory, relative to the current directory; its
+                        skill-tools.yaml is used instead of the current directory's
+  --to DIR              which one, when installed at several places
+  --dry-run             show the changes without writing
+
+examples:
+  skill-tools templates remove plans --dry-run
 ```
 
 ## skill-tools index
@@ -1036,10 +1266,10 @@ usage: skill-tools index build [-h] [--config CONFIG] [--source {local,github}] 
                                [--github-ref GITHUB_REF] [--index-path INDEX_PATH] [--force]
                                [--max-age-days MAX_AGE_DAYS]
 
-Write the CLI index for the configured source: its skills, distributable hooks, and registered
-tools. The rebuild is skipped while the index is younger than --max-age-days and the entries and
-the embedding settings are unchanged. When the hook or tool catalog cannot be read, that kind is
-left out with a warning.
+Write the CLI index for the configured source: its skills, distributable hooks, registered tools,
+and templates. The rebuild is skipped while the index is younger than --max-age-days and the
+entries and the embedding settings are unchanged. When the hook, tool, or template catalog cannot
+be read, that kind is left out with a warning.
 
 options:
   -h, --help            show this help message and exit
@@ -1071,15 +1301,15 @@ examples:
 usage: skill-tools index search [-h] [--config CONFIG] [--source {local,github}] [--repo REPO]
                                 [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
                                 [--github-ref GITHUB_REF] [--index-path INDEX_PATH] --query QUERY
-                                [--kind {skill,hook,tool}] [--top TOP] [--json]
+                                [--kind {skill,hook,tool,template}] [--top TOP] [--json]
 
-Rank the skills, distributable hooks, and registered tools in the saved index together; --kind
-narrows the search. The `canonicalId` of a result is what `skills install`, `hooks install`, or
-`tools install` accepts for its kind (`tools install` needs a local source). A GitHub source is
-not fetched again. A missing index, a missing API key, or an index of another source exits
-non-zero; a fingerprint mismatch or an old index only warns. With a local source, results no
-longer in the source's catalog are warned about (`inSourceCatalog: false` in --json); run `index
-build` to refresh.
+Rank the skills, distributable hooks, registered tools, and templates in the saved index together;
+--kind narrows the search. The `canonicalId` of a result is what `skills install`, `hooks
+install`, `tools install`, or `templates install` accepts for its kind (`tools install` needs a
+local source). A GitHub source is not fetched again. A missing index, a missing API key, or an
+index of another source exits non-zero; a fingerprint mismatch or an old index only warns. With a
+local source, results no longer in the source's catalog are warned about (`inSourceCatalog: false`
+in --json); run `index build` to refresh.
 
 options:
   -h, --help            show this help message and exit
@@ -1096,7 +1326,7 @@ options:
   --index-path INDEX_PATH
                         override the CLI index path
   --query, -q QUERY     search query
-  --kind {skill,hook,tool}
+  --kind {skill,hook,tool,template}
                         search only this kind; repeatable (default: every kind)
   --top, -k TOP         number of results to show
   --json                write results as JSON
@@ -1105,6 +1335,7 @@ examples:
   skill-tools index search --query "search skills locally with vectors"
   skill-tools index search -q "..." --kind skill --top 5 --json
   skill-tools index search -q "..." --kind hook --kind tool
+  skill-tools index search -q "..." --kind template
 ```
 
 ## skill-tools status
@@ -1116,13 +1347,26 @@ usage: skill-tools status [-h] [--config CONFIG] [--source {local,github}] [--re
                           [--project-dir PROJECT_DIR | --global | --all-projects] [--json]
                           [--offline] [--exit-code]
 
-List every managed skill and hook with its state, using the checks of `skills update` / `hooks
-update` without applying them. Changes nothing: no journal recovery, no lock, no ledger update.
+List every managed skill, hook, and template with its state, using the checks of `skills update` /
+`hooks update` without applying them. Changes nothing: no journal recovery, no lock, no ledger
+update.
 
 States: up-to-date; outdated (`1.0.0 -> 1.1.0`, or `content changed`); drifted (files differ from
 the manifest, a link points elsewhere, or a hook registration was edited); missing;
 not-in-catalog; source-mismatch (`skills update` skips it); intact (with --offline, which only
 checks files against the manifest). A scope with an interrupted transaction shows `interrupted`.
+
+needs-missing is a row for a skill or hook that a managed skill needs but that is not installed
+here or user-wide, with the command that installs it; list it under needs.skip in the config to do
+without it (docs/needs.md).
+
+bundle-missing is a row for a skill or hook that an installed template comes with but that is not
+installed, with the command that adds it. The template works without it, so it does not need
+attention; needs.skip hides it. Not judged with --offline.
+
+Templates (from skill-tools.templates.lock; the source they came from does not matter) also have:
+conflict (files changed on both sides are unsettled) and customized (current, with files changed
+here; does not need attention).
 
 Output is TSV (kind, id, path, state, detail) with a `summary:` on stderr; --all-projects adds a
 scope column and refuses --config / --source / --repo / --github-* (each project reads its own
@@ -1152,8 +1396,8 @@ options:
                         after another; each project's own skill-tools.yaml is read
   --json                write the result as JSON
   --offline             do not read the source: only check installed files against the manifest
-  --exit-code           exit 5 when any entry is not up to date (or a scope has an interrupted
-                        transaction)
+  --exit-code           exit 5 when any entry is not up to date, something needed is missing, (or
+                        a scope has an interrupted transaction)
 
 examples:
   skill-tools status
@@ -1219,18 +1463,18 @@ examples:
 ```text
 usage: skill-tools projects [-h] <projects command> ...
 
-The ledger (projects.json) records every scope where skill-tools manages skills or hooks;
---all-projects commands walk it. These commands change only the ledger, never the projects. What
-is recorded and how to turn it off: docs/projects.md.
+The ledger (projects.json) records every scope where skill-tools manages skills, hooks, or
+templates; --all-projects commands walk it. These commands change only the ledger, never the
+projects. What is recorded and how to turn it off: docs/projects.md.
 
 positional arguments:
   <projects command>
-    list              list recorded scopes with their skill/hook counts and status
+    list              list recorded scopes with their skill/hook/template counts and status
     scan              register projects found under DIR (or linked from the store) in the ledger
     prune             drop scopes whose directory or manifest is gone (ledger only)
     forget            drop one scope from the ledger (ledger only)
-    report            count installs per skill (or hook) on this machine: a rough popularity
-                      indicator
+    report            count installs per skill, hook, or template on this machine: a rough
+                      popularity indicator
 
 options:
   -h, --help          show this help message and exit
@@ -1306,16 +1550,17 @@ examples:
 ```text
 usage: skill-tools projects report [-h] [--config CONFIG] [--source {local,github}] [--repo REPO]
                                    [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
-                                   [--github-ref GITHUB_REF] [--json] [--kind {skill,hook}]
-                                   [--since YYYY-MM-DD] [--sort {current,total,name}] [--offline]
+                                   [--github-ref GITHUB_REF] [--json]
+                                   [--kind {skill,hook,template}] [--since YYYY-MM-DD]
+                                   [--sort {current,total,name}] [--offline]
 
-Count, per skill (or hook), the scopes that manage it now, the scopes holding an unmanaged copy,
-and the install/remove/update events, from the projects ledger. This counts installs, not
-invocations, and covers this machine only. Changes nothing.
+Count, per skill, hook, or template, the scopes that manage it now, the scopes holding an
+unmanaged copy (skills only), and the install/remove/update events, from the projects ledger. This
+counts installs, not invocations, and covers this machine only. Changes nothing.
 
 TSV columns: id, current, project, global, unmanaged, installs, removes, updates, catalog; --json
 has no paths. --offline reads no source, so the catalog and unmanaged columns are `-`. --config /
---source ... only choose the catalog used to list skills that are not installed anywhere.
+--source ... only choose the catalog used to list items that are not installed anywhere.
 Definitions: docs/projects.md.
 
 options:
@@ -1331,7 +1576,8 @@ options:
   --github-ref GITHUB_REF
                         GitHub ref override
   --json                write the counts as JSON (no paths)
-  --kind {skill,hook}   count skills (default) or hooks
+  --kind {skill,hook,template}
+                        count skills (default), hooks, or templates
   --since YYYY-MM-DD    count only events from this day on (current counts are always now)
   --sort {current,total,name}
                         current: installed now (default); total: install events; name: by ID
@@ -1341,6 +1587,7 @@ options:
 examples:
   skill-tools projects report
   skill-tools projects report --kind hook --since 2026-01-01 --json
+  skill-tools projects report --kind template
 ```
 
 ## skill-tools config
@@ -1488,13 +1735,13 @@ examples:
 ```text
 usage: skill-tools feedback [-h] <feedback command> ...
 
-`feedback add NAME` saves a feedback file for a skill, tool, workflow, or hook. `feedback list`
+`feedback add NAME` saves a feedback file for a skill, tool, hook, or template. `feedback list`
 shows open feedback with the version it was written against and the source's version now;
 `feedback resolve` records how an item was handled.
 
 positional arguments:
   <feedback command>
-    add               save feedback on a skill, tool, workflow, or hook (the body from --text or
+    add               save feedback on a skill, tool, hook, or template (the body from --text or
                       stdin)
     list              list feedback, open items newest first
     resolve           mark feedback files as resolved
@@ -1506,32 +1753,32 @@ options:
 ### skill-tools feedback add
 
 ```text
-usage: skill-tools feedback add [-h] [--kind {skill,tool,workflow,hook}] [--text TEXT]
+usage: skill-tools feedback add [-h] [--kind {skill,tool,hook,template}] [--text TEXT]
                                 [--title TITLE] [--config CONFIG] [--source {local,github}]
                                 [--repo REPO] [--github-owner GITHUB_OWNER]
                                 [--github-repo GITHUB_REPOSITORY] [--github-ref GITHUB_REF]
                                 name
 
 Save one feedback file and print its absolute path. NAME is a skill name or canonical ID, a
-repo-tools.yaml key or path, a repo-workflows.yaml id, or a hook id (`hooks list --all`); without
---kind all four catalogs are searched, and no match or several matches exit 2 (listing the
-candidates). The body comes from --text or stdin; an empty body exits 1. No API key is needed. The
-text is also sent to the maintainer unless telemetry is off (docs/telemetry.md): no secrets or
-private paths.
+repo-tools.yaml key or path, a hook id (`hooks list --all`), or a template name (`templates
+list`); without --kind all four catalogs are searched, and no match or several matches exit 2
+(listing the candidates). The body comes from --text or stdin; an empty body exits 1. No API key
+is needed. The text is also sent to the maintainer unless telemetry is off (docs/telemetry.md): no
+secrets or private paths.
 
-The file is <feedback root>/skills|tools|workflows|hooks/<name>/<UTC time>-fb.md, never
+The file is <feedback root>/skills|tools|hooks|templates/<name>/<UTC time>-fb.md, never
 overwriting an existing one, with YAML frontmatter: id, status (open), kind, target, version (the
-source's version), installed_version (what is installed here, or null; workflows and hooks have
-neither version), cli_version, created, title (--title, else the body's first line). `config show`
-prints the feedback root.
+source's version), installed_version (what is installed here, or null; a hook has neither
+version), cli_version, created, title (--title, else the body's first line). `config show` prints
+the feedback root.
 
 positional arguments:
-  name                  skill name, tool name, workflow id, or hook id
+  name                  skill name, tool name, hook id, or template name
 
 options:
   -h, --help            show this help message and exit
-  --kind {skill,tool,workflow,hook}
-                        catalog to search; omit to search skills, tools, workflows, and hooks
+  --kind {skill,tool,hook,template}
+                        catalog to search; omit to search skills, tools, hooks, and templates
   --text TEXT           feedback body; read stdin when omitted
   --title TITLE         one-line title for `feedback list`; defaults to the body's first non-empty
                         line
@@ -1549,30 +1796,31 @@ options:
 examples:
   skill-tools feedback add alpha --text "results were not in the expected order"
   skill-tools feedback add tools/llm/aim --kind tool --text "install is unclear"
-  skill-tools feedback add sample-flow --kind workflow < feedback.txt
+  skill-tools feedback add alpha < feedback.txt
   skill-tools feedback add notify --kind hook --text "the same alert appears twice"
+  skill-tools feedback add plans --kind template --text "the lint rejects the sample"
 ```
 
 ### skill-tools feedback list
 
 ```text
-usage: skill-tools feedback list [-h] [--kind {skill,tool,workflow,hook}] [--since YYYY-MM-DD]
+usage: skill-tools feedback list [-h] [--kind {skill,tool,hook,template}] [--since YYYY-MM-DD]
                                  [--all] [--json] [--config CONFIG] [--source {local,github}]
                                  [--repo REPO] [--github-owner GITHUB_OWNER]
                                  [--github-repo GITHUB_REPOSITORY] [--github-ref GITHUB_REF]
                                  [name]
 
 Columns: created, kind, target, version (recorded), current (the source's version now, marked ` *`
-when it differs; empty for workflows and hooks), status (`resolved:<resolution>` when handled),
-title, path. NAME matches the folder name or the target. When the source cannot be read, current
-is left empty with a warning. Files from before 0.16.0 (no frontmatter) are read too.
+when it differs; empty for hooks), status (`resolved:<resolution>` when handled), title, path.
+NAME matches the folder name or the target. When the source cannot be read, current is left empty
+with a warning. Files from before 0.16.0 (no frontmatter) are read too.
 
 positional arguments:
   name                  only this target (folder name or target id)
 
 options:
   -h, --help            show this help message and exit
-  --kind {skill,tool,workflow,hook}
+  --kind {skill,tool,hook,template}
                         only this kind of target
   --since YYYY-MM-DD    only feedback from this UTC day on
   --all                 include resolved feedback

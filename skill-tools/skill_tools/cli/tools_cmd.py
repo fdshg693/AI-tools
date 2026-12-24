@@ -23,6 +23,7 @@ from .arguments import (
     _source_description,
 )
 from .doctor_cmd import warn_missing_setup
+from .needs_notice import note_skills_using_tools
 
 
 def _add_tools_command(commands) -> None:
@@ -65,7 +66,8 @@ def _add_install_tools_command(sub) -> None:
         description=(
             "Run each selected tool's `install` command in the source root. Needs a local "
             "source (the commands are repo-relative); a GitHub source is refused. Stops at "
-            "the first command that fails and reports the tool and its exit code (exit 4)."
+            "the first command that fails and reports the tool and its exit code (exit 4). "
+            "Afterwards the skills that use each tool are named."
         ),
         epilog=_examples(
             "skill-tools tools install --dry-run", "skill-tools tools install aim tav"
@@ -115,6 +117,7 @@ def _command_install_tools(args: argparse.Namespace, cwd: Path) -> int:
         return 0
     install_repo_tools(selected, root)
     print(f"source: {_source_description(source)}", file=sys.stderr)
+    note_skills_using_tools(source, selected)
     warn_missing_setup(source, tools=[tool.key for tool in selected])
     return 0
 

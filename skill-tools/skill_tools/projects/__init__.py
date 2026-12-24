@@ -1,7 +1,7 @@
 """Per-machine record of where skill-tools works and what it did there.
 
 ``ledger`` keeps ``projects.json`` (managed project roots and the global
-scope); ``events`` keeps ``events.jsonl`` (one line per skill/hook operation).
+scope); ``events`` keeps ``events.jsonl`` (one line per skill/hook/template operation).
 Both live in the state directory beside ``global/`` and ``store/``.
 """
 

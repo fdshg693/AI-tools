@@ -273,4 +273,4 @@ def test_all_projects_lists_projects_before_the_global_scope(
 def test_empty_scope(env, capsys) -> None:
     _, project, config = env
     assert main(["status", "--config", str(config)], cwd=project) == 0
-    assert "(no managed skills or hooks)" in capsys.readouterr().out
+    assert "(no managed skills, hooks, or templates)" in capsys.readouterr().out

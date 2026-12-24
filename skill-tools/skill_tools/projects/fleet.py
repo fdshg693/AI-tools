@@ -30,6 +30,7 @@ from ..models import (
     SkillToolsError,
     SourceError,
 )
+from ..templates.lock import has_template_lock
 from .ledger import LedgerEntry, load_ledger
 
 SCOPE_OK = "ok"
@@ -62,7 +63,8 @@ def ledger_scopes(path: Path | None = None) -> list[FleetScope]:
     comes last so problems in projects are shown first.
 
     A project whose directory is gone is ``missing``; a scope without a
-    manifest is ``no-manifest``. Cleaning the ledger is ``projects prune``'s job,
+    manifest is ``no-manifest``, unless it is a project with a templates lock
+    (committed, so a fresh clone has it before any manifest). Cleaning the ledger is ``projects prune``'s job,
     so these are reported, not dropped. A project rooted at the home directory
     (or above it; recorded by an older skill-tools) is ``home`` and has no
     scope: it is the old per-home manifest, not a project, so every fleet
@@ -86,7 +88,9 @@ def ledger_scopes(path: Path | None = None) -> list[FleetScope]:
                 continue
             scope = InstallScope.project(entry.root, explicit=True)
         try:
-            has_manifest = manifest_path(scope.root, state_dir=scope.state_dir).is_file()
+            has_manifest = manifest_path(scope.root, state_dir=scope.state_dir).is_file() or (
+                not scope.is_global and has_template_lock(scope.root)
+            )
         except OSError:
             has_manifest = False
         result.append(FleetScope(entry, scope, SCOPE_OK if has_manifest else SCOPE_NO_MANIFEST))
@@ -184,7 +188,7 @@ class FleetTally:
 
 _SKIP_REASONS = {
     SCOPE_MISSING: "the directory is gone (`skill-tools projects prune` drops it)",
-    SCOPE_NO_MANIFEST: "no managed manifest (`skill-tools projects prune` drops it)",
+    SCOPE_NO_MANIFEST: "nothing is managed there (`skill-tools projects prune` drops it)",
     SCOPE_HOME: "the home directory (or an ancestor) is not a project; see --global",
 }
 

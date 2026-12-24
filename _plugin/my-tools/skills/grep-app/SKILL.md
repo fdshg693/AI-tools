@@ -16,7 +16,7 @@ meta:
   requires_skills: none
   status: stable
   description: no description
-  version: 1.0.7
+  version: 1.0.8
 ---
 
 ## エントリポイント: `grepapp` コマンド
@@ -47,7 +47,7 @@ grepapp --help
 ```markdown
 1. 探しているのは「本物のプロジェクトが実際にどう書いているか」の実例か?
    Yes -> grepapp search "<リテラルなコードパターン>" [--language <lang>] [--repo <owner/repo>] [--path <path>]
-   No(配布物の中身・実装・公開モジュール) -> inspecting-python-libraries
+   No(配布物の中身・実装・公開モジュール) -> PyPI は inspecting-python-libraries、npm は inspecting-npm-packages
    No(概念・手順の説明が欲しい) -> このスキルの対象外。ドキュメント検索が必要なら
    ms-learn 等、対象製品に合ったスキルを使う
 
@@ -139,7 +139,7 @@ grepapp --help
 - 一般的なWeb調査(非Microsoft系サイト、複数サイト横断のクロール、AI要約付きリサーチなど)は
   `tav-cli`/`web-lookup`。
 - ライブラリの配布物・実装・公開モジュールを一次ソースとして読むなら
-  `inspecting-python-libraries`。
+  `inspecting-python-libraries`（PyPI）か `inspecting-npm-packages`（npm）。
 - 「実際のプロジェクトのソースコードで、あるAPI/パターンがどう使われているか」を公開
   GitHub横断で見たい場合はこの `grep-app` を使う。ドキュメントの例ではなく実コードが欲しい
   ときに使う。

@@ -1,4 +1,4 @@
-"""Install counts per skill (or hook) on this machine: ``skill-tools projects report``.
+"""Install counts per skill, hook, or template on this machine: ``skill-tools projects report``.
 
 A rough indicator of which skills are used, from what skill-tools already
 keeps: never whether a skill was actually invoked.
@@ -7,7 +7,8 @@ keeps: never whether a skill was actually invoked.
   apart). Read from every ledger scope's manifest each time, never derived
   from events: events miss installs from before the ledger and removals made
   by hand. One scope counts once, however many targets (or agents, for hooks)
-  it placed the ID in.
+  it placed the ID in. Templates are read from ``skill-tools.templates.lock``
+  instead of the manifest, and have no global scope.
 - **unmanaged**: scopes holding an unmanaged copy that unmanaged discovery
   matched to the ID (``identical``, or ``modified`` with a single same-named
   candidate). One scope counts once.
@@ -15,7 +16,7 @@ keeps: never whether a skill was actually invoked.
   events in the ``project`` and ``global`` scopes. ``reinstall``, ``skills adopt`` and
   the ``store`` scope are not counted.
 
-The unit is the canonical ID (the hook id for hooks): a skill whose canonical
+The unit is the canonical ID (the hook id for hooks, the name for templates): a skill whose canonical
 ID changed counts as two skills. Nothing here holds a path, so the JSON form
 can be shared or summed across machines.
 """
@@ -27,14 +28,16 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..install.scope import InstallScope
 from ..install.state import load_project_manifest
 from ..install.unmanaged import IDENTICAL, MODIFIED
 from ..models import SkillToolsError
+from ..templates.lock import load_template_lock
 from .events import Event
 from .fleet import SCOPE_OK, FleetScope, ledger_scopes
 from .ledger import GLOBAL_SCOPE, PROJECT_SCOPE
 
-KINDS = ("skill", "hook")
+KINDS = ("skill", "hook", "template")
 SORT_KEYS = ("current", "total", "name")
 COUNTED_OPERATIONS = ("install", "remove", "update")
 COUNTED_SCOPES = (PROJECT_SCOPE, GLOBAL_SCOPE)
@@ -49,7 +52,7 @@ class ReportRow:
     project: int = 0
     global_: int = 0
     unmanaged: int | None = None
-    """None when not counted (``--offline``, or hooks)."""
+    """None when not counted (``--offline``, hooks, or templates)."""
     installs: int = 0
     removes: int = 0
     updates: int = 0
@@ -105,22 +108,30 @@ def managed_ids(manifest: Mapping[str, Any], kind: str) -> set[str]:
     return {str(entry["canonicalId"]) for entry in manifest.get("entries", ())}
 
 
+def _scope_ids(scope: InstallScope, kind: str) -> set[str]:
+    if kind == "template":
+        return {entry["name"] for entry in load_template_lock(scope.root).values()}
+    return managed_ids(load_project_manifest(scope.root, state_dir=scope.state_dir), kind)
+
+
 def count_current(kind: str, items: Iterable[FleetScope] | None = None) -> CurrentCounts:
-    """Read every ledger scope's manifest (without locking or recovering anything)."""
+    """Read every ledger scope's manifest or templates lock (without locking or recovering anything)."""
 
     counts = CurrentCounts()
     for item in ledger_scopes() if items is None else items:
+        if kind == "template" and item.entry.root is None:
+            continue
         if item.status != SCOPE_OK or item.scope is None:
             counts.skipped[item.status] = counts.skipped.get(item.status, 0) + 1
             continue
         try:
-            manifest = load_project_manifest(item.scope.root, state_dir=item.scope.state_dir)
+            identifiers = _scope_ids(item.scope, kind)
         except (SkillToolsError, OSError):
             counts.skipped[SKIP_UNREADABLE] = counts.skipped.get(SKIP_UNREADABLE, 0) + 1
             continue
         counts.usable.append(item)
         target = counts.global_ if item.scope.is_global else counts.project
-        for identifier in managed_ids(manifest, kind):
+        for identifier in identifiers:
             target[identifier] = target.get(identifier, 0) + 1
     return counts
 

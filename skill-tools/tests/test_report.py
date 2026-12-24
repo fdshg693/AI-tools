@@ -210,3 +210,32 @@ def test_list_skills_with_counts(env, tmp_path, capsys) -> None:
     assert _cli(config, tmp_path, "skills", "list") == 0
     plain = capsys.readouterr().out.splitlines()
     assert all(len(line.split("\t")) == 3 for line in plain)
+
+
+def test_templates_are_counted_from_the_lock(template_project, capsys) -> None:
+    project = template_project
+    assert project.templates("install", "plans")[0] == 0
+    assert project.templates("install", "plans", "--to", "other")[0] == 0
+    other = project.tmp_path / "clone"
+    other.mkdir()
+    shutil.copyfile(
+        project.root / "skill-tools.templates.lock", other / "skill-tools.templates.lock"
+    )
+    assert project.run("templates", "installed", cwd=other)[0] == 0
+    shutil.rmtree(project.root / ".skill-tools")
+
+    code, payload, err = _report(
+        project.config, project.tmp_path, "--kind", "template", capsys=capsys
+    )
+    assert code == 0 and "not counted" not in err
+    plans, threads = _items(payload)["plans"], _items(payload)["threads"]
+    assert plans["current"] == {"project": 2, "global": 0, "total": 2}
+    assert (plans["installs"], plans["unmanaged"], plans["inCatalog"]) == (1, None, True)
+    assert threads["current"]["total"] == 0
+
+    (other / "skill-tools.templates.lock").write_text("broken: [", encoding="utf-8")
+    _, payload, err = _report(
+        None, project.tmp_path, "--kind", "template", "--offline", capsys=capsys
+    )
+    assert _items(payload)["plans"]["current"]["total"] == 1
+    assert "1 unreadable" in err

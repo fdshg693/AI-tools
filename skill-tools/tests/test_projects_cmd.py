@@ -61,7 +61,7 @@ def test_list_reports_counts_and_status(tmp_path: Path, env, capsys) -> None:
 
     assert main(["projects", "list"], cwd=tmp_path) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0] == "scope\troot\tlast_seen\tskills\thooks\tstatus"
+    assert lines[0] == "scope\troot\tlast_seen\tskills\thooks\ttemplates\tstatus"
     assert any(line.startswith(f"project\t{project.resolve()}\t") for line in lines)
 
 

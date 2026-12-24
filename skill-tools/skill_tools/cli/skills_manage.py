@@ -33,6 +33,7 @@ from .arguments import (
     _manifest_source_label,
 )
 from .lock_cmd import check_lock
+from .needs_notice import warn_still_needed
 from .recording import SkillChange, record_skill_changes
 from .skills_adopt import _print_unmanaged, _UnmanagedScanner
 from .skills_common import (
@@ -133,6 +134,7 @@ def _command_remove(args: argparse.Namespace, cwd: Path, scope: InstallScope) ->
                 "reinstall them with `skills install --mode copy --overwrite` first"
             )
     plan = _plan_remove(scope, selected, args.force, args.dry_run, keep_files=args.keep_files)
+    warn_still_needed(args, cwd, scope, skills=selected, keep_files=args.keep_files)
     if not args.dry_run:
         _apply_remove(scope, selected, plan, args.force)
     return 0

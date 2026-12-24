@@ -1,4 +1,4 @@
-"""Record managed scopes and skill/hook events after a command has succeeded.
+"""Record managed scopes and skill/hook/template events after a command has succeeded.
 
 The CLI layer (not ``installer``) calls these, so store placements done through
 the installer are never counted as project installs. Every call runs after the
@@ -22,6 +22,8 @@ from ..install.manifest import MANIFEST_RELATIVE_PATH
 from ..install.scope import InstallScope, is_home_or_ancestor
 from ..projects import Event, record_event, record_scope, source_label
 from ..telemetry import queue_event
+from ..templates.install import TemplateOperation
+from ..templates.lock import has_template_lock
 
 _HOOK_INSTALL_VERBS = {"install", "seed", "keep-seed", "register"}
 _HOOK_REMOVE_VERBS = {"remove", "unregister"}
@@ -66,17 +68,21 @@ def _record(event: Event) -> None:
     queue_event(event)
 
 
-def _manifest_exists(scope: InstallScope) -> bool:
+def _holds_something(scope: InstallScope) -> bool:
+    """True with a manifest or, in a project, a templates lock (all a fresh clone has)."""
+
     try:
-        return (scope.state_dir / MANIFEST_RELATIVE_PATH.name).is_file()
+        return (scope.state_dir / MANIFEST_RELATIVE_PATH.name).is_file() or (
+            not scope.is_global and has_template_lock(scope.root)
+        )
     except OSError:
         return False
 
 
 def touch_scope(scope: InstallScope) -> None:
-    """Register the scope / refresh its last-seen time when it has a manifest."""
+    """Register the scope / refresh its last-seen time when it has a manifest or templates."""
 
-    if not _enabled() or not _is_managed_scope(scope) or not _manifest_exists(scope):
+    if not _enabled() or not _is_managed_scope(scope) or not _holds_something(scope):
         return
     _warn(record_scope(None if scope.is_global else scope.root))
 
@@ -178,5 +184,25 @@ def record_hook_changes(
                 root=root,
                 agent=agent,
                 source=source_label(sources.get((hook_id, agent))),
+            )
+        )
+
+
+def record_template_changes(scope: InstallScope, operations: Iterable[TemplateOperation]) -> None:
+    """One event per template that a templates command installed, updated, or removed."""
+
+    if not _is_managed_scope(scope):
+        return
+    kind, root = _scope_fields(scope)
+    for item in operations:
+        _record(
+            Event(
+                kind="template",
+                operation=item.operation,
+                id=item.name,
+                scope=kind,
+                root=root,
+                source=source_label(item.source),
+                version=item.version,
             )
         )

@@ -6,13 +6,15 @@
 
 > 詳細は [docs/](docs/)（GitHub: <https://github.com/fdshg693/AI-tools/tree/main/skill-tools/docs>）。新しいコマンド・設定の説明は該当する docs/ のページに書き、この README には代表例だけを足す。
 
-`skill-tools` は、`ai-tools.yaml` に登録された Agent Skill の一覧・配置・検索を一つの CLI にまとめたツールです。検索は、配布するエージェントフックと `repo-tools.yaml` の CLI ツールも対象にします。`maintenance/plugin/` のような未登録領域は対象にしません。目的別の組み合わせは `repo-workflows.yaml` の read-only catalog で確認できます。スキルの取得元（ローカル clone または GitHub）と CLI 専用インデックスの場所は、実行時の CWD から推測せず、設定ファイルで明示します。
+`skill-tools` は、`ai-tools.yaml` に登録された Agent Skill の一覧・配置・検索を一つの CLI にまとめたツールです。検索は、配布するエージェントフック、`repo-tools.yaml` の CLI ツール、テンプレートも対象にします。`maintenance/plugin/` のような未登録領域は対象にしません。スキルの取得元（ローカル clone または GitHub）と CLI 専用インデックスの場所は、実行時の CWD から推測せず、設定ファイルで明示します。
 
-source の SSOT yaml（`ai-tools.yaml`・`repo-tools.yaml`・`repo-workflows.yaml`・`repo-hooks.yaml`・`device-setup.yaml`）は `registry/<name>` を先に探し、無ければ source ルートの `<name>` を読みます。yaml 内のパスはどちらでもリポジトリルート相対です。
+source の SSOT yaml（`ai-tools.yaml`・`repo-tools.yaml`・`repo-hooks.yaml`・`repo-templates.yaml`・`device-setup.yaml`）は `registry/<name>` を先に探し、無ければ source ルートの `<name>` を読みます。yaml 内のパスはどちらでもリポジトリルート相対です。
 
 同じ source（設定中の `source`）の `repo-tools.yaml` に登録された `tools/` 配下の first-class CLI ツールも、`tools list` で列挙し `tools install` でインストールコマンドを実行できます。`release` の値はここでは参照しません（タグ+GitHub Release の対象判定は別の関心事で、全エントリが列挙・インストール対象です）。
 
-同じ source の `repo-hooks.yaml` が指すフックカタログ（agent-tooling が生成する `catalog.json`）から、Claude Code / Codex / Cursor / Antigravity / GitHub Copilot / Kilo 向けのエージェントフックを `hooks list` で一覧し、`hooks install` でプロジェクト（既定は CWD、`--project-dir` で変更）またはユーザー全体（`--global`）へファイル配置と登録ファイル（`.claude/settings.json` / `.codex/hooks.json` 等）へのエントリ追加まで行えます。`hooks installed` / `hooks update` / `hooks remove` はスキルと同じ manifest で管理します。
+同じ source の `repo-hooks.yaml` が指すフックカタログ（agent-tooling が生成する `catalog.json`）から、Claude Code / Codex / Cursor / Antigravity / GitHub Copilot / Kilo 向けのエージェントフックを `hooks list` で一覧し、`hooks install` でプロジェクト（既定は CWD、`--project-dir` で変更）またはユーザー全体（`--global`）へファイル配置と登録ファイル（`.claude/settings.json` / `.codex/hooks.json` 等）へのエントリ追加まで行えます。スキルが必須とするスキルとフックは、`skills install` が一緒に入れます（[docs/needs.md](docs/needs.md)）。`hooks installed` / `hooks update` / `hooks remove` はスキルと同じ manifest で管理します。
+
+同じ source の `repo-templates.yaml` が指すフォルダのテンプレート（リポジトリにコピーして使う、プランや設計判断の記録などの一式）は、`templates list` で一覧し、`templates install` で導入し、`templates update` で手元の変更を残したまま更新できます。テンプレートが一緒に使うスキルとフックも、導入時に入ります（[docs/templates.md](docs/templates.md)）。
 
 ## Install / update
 
@@ -40,7 +42,7 @@ skill-tools config init
 
 ## 利用記録の送信
 
-スキル・フックの導入の記録と `feedback add` の本文を、開発者の収集 API へ**既定で送ります**（プロジェクトのパスやファイルの中身は送りません）。止めるには、グローバル設定に `telemetry: {enabled: false}` を書くか、環境変数 `SKILL_TOOLS_TELEMETRY_DISABLE=1` を設定します。送る内容は [docs/telemetry.md](docs/telemetry.md)。
+スキル・フック・テンプレートの導入の記録と `feedback add` の本文を、開発者の収集 API へ**既定で送ります**（プロジェクトのパスやファイルの中身は送りません）。止めるには、グローバル設定に `telemetry: {enabled: false}` を書くか、環境変数 `SKILL_TOOLS_TELEMETRY_DISABLE=1` を設定します。送る内容は [docs/telemetry.md](docs/telemetry.md)。
 
 ## 最小の設定
 
@@ -61,21 +63,21 @@ index:
 
 コマンドは `skill-tools <グループ> <動詞>` の形です（例外はグループをまたぐ `status`・`doctor`・`lock`・`self-update` だけ）。コマンドごとの挙動と例は `skill-tools <グループ> [<動詞>] --help` が正本で、全コマンド分を 1 枚にしたものが [docs/cli-reference.md](docs/cli-reference.md)（生成物）です。
 
-| グループ      | 動詞                                                          | 対象                                                        |
-| ------------- | ------------------------------------------------------------- | ----------------------------------------------------------- |
-| `skills`      | `list` `install` `installed` `update` `sync` `remove` `adopt` | `ai-tools.yaml` に登録されたスキル                          |
-| `hooks`       | `list` `install` `installed` `update` `sync` `remove`         | `repo-hooks.yaml` のエージェントフック                      |
-| `lock`        | （単独）                                                      | `skill-tools.lock` の書き出し                               |
-| `store`       | `list` `update` `gc`                                          | `--mode link` の共有ストア                                  |
-| `tools`       | `list` `install`                                              | `repo-tools.yaml` のツール                                  |
-| `workflows`   | `list` `show`                                                 | `repo-workflows.yaml` のワークフロー                        |
-| `index`       | `build` `search`                                              | スキル・フック・ツールを横断する CLI 専用の検索インデックス |
-| `status`      | （単独）                                                      | 管理下のスキル・フックが最新か                              |
-| `doctor`      | （単独）                                                      | この端末に足りない設定                                      |
-| `projects`    | `list` `scan` `prune` `forget` `report`                       | 管理しているプロジェクトの台帳とインストール数の集計        |
-| `config`      | `show` `explain` `init`                                       | 解決済みの設定                                              |
-| `self-update` | （単独）                                                      | skill-tools 自身の更新                                      |
-| `feedback`    | `add` `list` `resolve`                                        | スキル・ツール・ワークフロー・フックへのフィードバック      |
+| グループ      | 動詞                                                          | 対象                                                                      |
+| ------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `skills`      | `list` `install` `installed` `update` `sync` `remove` `adopt` | `ai-tools.yaml` に登録されたスキル                                        |
+| `hooks`       | `list` `install` `installed` `update` `sync` `remove`         | `repo-hooks.yaml` のエージェントフック                                    |
+| `lock`        | （単独）                                                      | `skill-tools.lock` の書き出し                                             |
+| `store`       | `list` `update` `gc`                                          | `--mode link` の共有ストア                                                |
+| `tools`       | `list` `install`                                              | `repo-tools.yaml` のツール                                                |
+| `templates`   | `list` `install` `installed` `update` `diff` `remove`         | `repo-templates.yaml` が指すテンプレート                                  |
+| `index`       | `build` `search`                                              | スキル・フック・ツール・テンプレートを横断する CLI 専用の検索インデックス |
+| `status`      | （単独）                                                      | 管理下のスキル・フック・テンプレートが最新か                              |
+| `doctor`      | （単独）                                                      | この端末に足りない設定                                                    |
+| `projects`    | `list` `scan` `prune` `forget` `report`                       | 管理しているプロジェクトの台帳とインストール数の集計                      |
+| `config`      | `show` `explain` `init`                                       | 解決済みの設定                                                            |
+| `self-update` | （単独）                                                      | skill-tools 自身の更新                                                    |
+| `feedback`    | `add` `list` `resolve`                                        | スキル・ツール・フック・テンプレートへのフィードバック                    |
 
 ```powershell
 skill-tools skills install alpha
@@ -94,10 +96,12 @@ skill-tools skills sync --help
 - [docs/hooks.md](docs/hooks.md) — フックの配置先・登録ファイル・runner と `hooks` サブコマンド
 - [docs/link-mode-and-store.md](docs/link-mode-and-store.md) — `--mode link` とストア
 - [docs/bundle-policy.md](docs/bundle-policy.md) — バンドルコピーの除外/包含ポリシー
-- [docs/index-and-search.md](docs/index-and-search.md) — 検索の対象（スキル・フック・ツール）・インデックスの鮮度ゲート・埋め込みの再利用・検索結果の形
+- [docs/index-and-search.md](docs/index-and-search.md) — 検索の対象（スキル・フック・ツール・テンプレート）・インデックスの鮮度ゲート・埋め込みの再利用・検索結果の形
 - [docs/safety.md](docs/safety.md) — transaction・journal・manifest schema・終了コード・Run logs
 - [docs/lockfile.md](docs/lockfile.md) — コミットできる lockfile `skill-tools.lock`・`skills sync --locked`・`skills installed --check-lock`
+- [docs/templates.md](docs/templates.md) — テンプレートの導入・更新・衝突の解決と、その記録 `skill-tools.templates.lock`
 - [docs/projects.md](docs/projects.md) — プロジェクト台帳（どのプロジェクトに入れたか）・操作の記録・`projects` サブコマンド・インストール数の集計（`projects report`）
+- [docs/needs.md](docs/needs.md) — スキルが必要とする・テンプレートが同梱するスキル・フックの不足の判定と、操作ごとの扱い・`needs.skip`
 - [docs/doctor.md](docs/doctor.md) — この端末に足りない設定のチェック（`doctor`）と、導入時の警告
 - [docs/telemetry.md](docs/telemetry.md) — 利用記録の送信（送るもの・送らないもの・止め方・手元の記録）
 

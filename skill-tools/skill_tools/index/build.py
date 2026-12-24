@@ -21,7 +21,7 @@ from .embedding import (
     build_embedding_text,
     hash_embedding_text,
 )
-from .entries import ENTRY_KINDS, KIND_HOOK, KIND_SKILL, KIND_TOOL
+from .entries import ENTRY_KINDS, KIND_HOOK, KIND_SKILL, KIND_TEMPLATE, KIND_TOOL
 from ..models import IndexEntry, IndexError
 from ..source import CatalogSource, fingerprint_key
 
@@ -76,8 +76,18 @@ _ROW_STRING_KEYS = (
     "lexicalHash",
     "lexicalText",
 )
-_KIND_STRING_KEYS = {KIND_SKILL: ("tool", "plugin"), KIND_HOOK: (), KIND_TOOL: ("install",)}
-_KIND_LIST_KEYS = {KIND_SKILL: ("files",), KIND_HOOK: ("agents", "requiresTools"), KIND_TOOL: ()}
+_KIND_STRING_KEYS = {
+    KIND_SKILL: ("tool", "plugin"),
+    KIND_HOOK: (),
+    KIND_TOOL: ("install",),
+    KIND_TEMPLATE: ("version", "installTo"),
+}
+_KIND_LIST_KEYS = {
+    KIND_SKILL: ("files",),
+    KIND_HOOK: ("agents", "requiresTools"),
+    KIND_TOOL: (),
+    KIND_TEMPLATE: (),
+}
 
 
 def _validate_row(row: object) -> None:

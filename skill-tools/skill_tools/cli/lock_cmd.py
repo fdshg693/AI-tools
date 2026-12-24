@@ -99,7 +99,9 @@ MUTATING_COMMANDS = {
     ("hooks", "update"),
     ("hooks", "remove"),
     ("hooks", "sync"),
+    ("templates", "install"),
 }
+"""``templates install`` calls ``auto_write_lockfile`` itself, when it added skills or hooks."""
 
 
 def auto_write_lockfile(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> None:

@@ -1,0 +1,15 @@
+# npminspect settings example. Copy to one of:
+#   global : ~/.config/npminspect/config.toml   ($NPMINSPECT_CONFIG_HOME/config.toml or
+#            $XDG_CONFIG_HOME/npminspect/config.toml if set)
+#   project: <any dir from the cwd up to the git root>/.npminspect.toml   (nearest wins per key)
+# Precedence: env var (NPMINSPECT_*) > nearest .npminspect.toml > global config.toml > default.
+# Check what is in effect with `npminspect --show-config`.
+
+# Cache root. Default "temp/npm-inspect". Env: NPMINSPECT_OUTPUT_DIR
+# A relative path in a project .npminspect.toml starts at the directory of that file. Anywhere
+# else it starts at the git root of the cwd (the cwd itself outside a git repository).
+output_dir = "temp/npm-inspect"
+
+# Largest tarball to download, in bytes. Default 50000000. Env: NPMINSPECT_MAX_BYTES
+# The unpacked files may be up to 10 times as large.
+max_bytes = 50000000

@@ -171,7 +171,7 @@ meta:
   requires_skills: none
   status: stable
   description: no description
-  version: 1.0.7
+  version: 1.0.8
 ---
 
 - imagegen-cli
@@ -199,17 +199,40 @@ meta:
   version: 1.0.0
 ---
 
+- inspecting-npm-packages
+---
+name: inspecting-npm-packages
+description: "Downloads an npm package tarball and writes a local index of its files, entry points, public names, and signatures so the agent can read a JavaScript/TypeScript library as a primary source. Also locates one definition by name and compares two versions. Use when you need to inspect shipped files, public exports, type definitions, signatures, implementation, or what changed between versions of an npm package — not docs. Triggers: npm パッケージの中身を読む, 型定義やシグネチャを確認する, npm の版の違いを調べる, inspect a published npm package, read the actual source of an npm library. Prefer `use-context` for official docs, setup, and migration guides; `grep-app` for how other repos use the library; `inspecting-python-libraries` for PyPI."
+
+# 前提条件: `npminspect` が PATH 上にインストール済み（Node.js 22 以上と pnpm が要る）であること。
+# このスキルはインストール・セットアップは一切行わない。API キー不要。`NPMINSPECT_OUTPUT_DIR` と
+# `NPMINSPECT_MAX_BYTES` は任意上書き（未設定でも動く。requires_env には書かない）。
+# このスキルの設計意図・前提条件の背景は同階層の README.md 参照（人間のメンテナ向け）。
+allowed-tools: "Bash(npminspect *) PowerShell(npminspect *)"
+meta:
+  tag: []
+  requires_repo_tools: npminspect
+  requires_env: none
+  dependencies: none
+  requires_install: cd tools/npminspect && pnpm install && pnpm build && pnpm add -g .
+  requires_hooks: none
+  requires_skills: none
+  status: experimental
+  description: npm パッケージの配布物を取得し、公開名・シグネチャ・実装・版の違いを一次ソースとして読む
+  version: 1.0.2
+---
+
 - inspecting-python-libraries
 ---
 name: inspecting-python-libraries
-description: "Downloads a PyPI wheel and writes a local file-tree index so the agent can read a Python library's distribution as a primary source. Use when you need to inspect shipped files, public module surface, or implementation — not docs. Triggers: wheel をダウンロードする, 配布物の中身を読む, inspect a published package, read the actual source of a PyPI library. Prefer `use-context` for official docs, setup, and migration guides; `grep-app` for how other repos use the library."
+description: "Downloads a PyPI distribution (wheel, or sdist when there is no wheel) and writes a local index of its files, public names, and signatures so the agent can read a Python library as a primary source. Also locates one definition by name and compares two versions. Use when you need to inspect shipped files, public module surface, signatures, implementation, or what changed between versions — not docs. Triggers: wheel をダウンロードする, 配布物の中身を読む, inspect a published package, read the actual source of a PyPI library. Prefer `use-context` for official docs, setup, and migration guides; `grep-app` for how other repos use the library."
 
 # 前提条件: `pyinspect` が PATH 上にインストール済み
 # (`uv tool install --editable tools/pyinspect`)であること。このスキルはインストール・
 # セットアップは一切行わない。API キー不要。`PYINSPECT_MAX_BYTES` は任意上書き
 # （未設定でも動く。requires_env には書かない）。
 # このスキルの設計意図・前提条件の背景は同階層の README.md 参照（人間のメンテナ向け）。
-allowed-tools: "Bash(pyinspect *)"
+allowed-tools: "Bash(pyinspect *) PowerShell(pyinspect *)"
 meta:
   tag: []
   requires_repo_tools: pyinspect
@@ -220,14 +243,14 @@ meta:
   requires_skills: none
   status: experimental
   description: no description
-  version: 1.0.6
+  version: 1.0.10
 ---
 
 - interactive-cli-wrapper
 ---
 name: interactive-cli-wrapper
 description: Drive an interactive (TTY-only, REPL-style) CLI process from an AI agent one Bash-tool call per turn — start it as a background session, send one line of input, wait for the turn to settle, get the accumulated output back. Use when a CLI has no non-interactive/print flag and must be operated as a live REPL (e.g. Cursor CLI's `agent` run without `-p`). Not for one-shot non-interactive delegation to Cursor CLI (use cursor-cli-use for `agent -p`) and not for CLIs that already support a scriptable non-interactive mode.
-allowed-tools: Bash(icw *), Bash(agent *)
+allowed-tools: Bash(icw *), Bash(agent *), PowerShell(icw *), PowerShell(agent *)
 disable-model-invocation: true
 # 前提条件: `icw`コマンドがPATH上にインストール済み（`uv tool install --editable tools/interactive-cli-wrapper`）であること。
 # このスキルはインストール・セットアップは一切行わない。実体は tools/interactive-cli-wrapper/ を参照。
@@ -245,7 +268,7 @@ meta:
   requires_skills: none
   status: stable
   description: no description
-  version: 1.1.2
+  version: 1.1.3
 ---
 
 - linear-cli
@@ -347,7 +370,7 @@ meta:
 - skill-tools-cli
 ---
 name: skill-tools-cli
-description: ai-tools.yamlに登録済みのAgent Skillを一覧・他プロジェクトへ配置し、スキル・フック・CLIツールを横断検索し、目的別workflowを確認し、repo-hooks.yamlのエージェントフックを配置・登録する`skill-tools` CLIの使い方を説明する。手元のプロジェクトへスキルやフックを導入したい、配布対象やworkflowを確認したい、自然文や本文語彙でスキル・フック・ツールを検索したい、source（local clone / GitHub）やindexの解決結果を確認したい、入れたスキルやフックが黙って動かない・端末に足りない設定を`skill-tools doctor`で調べたい、スキル・ツール・workflow・フックの使い方フィードバックを`skill-tools feedback add`で残したい場合に使う。スキルの新規作成・SKILL.mdの編集自体は対象外。
+description: ai-tools.yamlに登録済みのAgent Skillを一覧・他プロジェクトへ配置し、スキル・フック・CLIツール・テンプレートを横断検索し、repo-hooks.yamlのエージェントフックを配置・登録し、テンプレートを導入・更新する`skill-tools` CLIの使い方を説明する。手元のプロジェクトへスキル・フック・テンプレートを導入したい、テンプレートの更新で出た衝突を片付けたい、配布対象を確認したい、自然文や本文語彙でスキル・フック・ツールを検索したい、source（local clone / GitHub）やindexの解決結果を確認したい、入れたスキルやフックが黙って動かない・端末に足りない設定を`skill-tools doctor`で調べたい、スキル・ツール・フック・テンプレートの使い方フィードバックを`skill-tools feedback add`で残したい場合に使う。スキルの新規作成・SKILL.mdの編集自体は対象外。
 # 前提条件: `skill-tools`コマンドがPATH上にインストール済み（`uv tool install --editable tools/skill-tools`）であり、
 # index search / index build を使う場合は OPENROUTER_API_KEY が設定済みであること。このスキルはインストール・セットアップは一切行わない
 # このスキルの設計意図・前提条件の背景は同階層のREADME.md参照（人間のメンテナ向け）
@@ -361,7 +384,7 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・使い方FBの判断基準
-  version: 1.5.0
+  version: 1.9.0
 ---
 
 - task-tracker
@@ -377,10 +400,11 @@ meta:
   dependencies: python3
   requires_install: none
   requires_hooks: task_tracker_session (UserPromptExpansion)
+  needs_hooks: task_tracker_session
   requires_skills: none
   status: draft
   description: no description
-  version: 1.0.5
+  version: 1.0.6
 ---
 
 - tav-cli
@@ -436,7 +460,7 @@ meta:
 - use-context
 ---
 name: use-context
-description: Resolve and fetch current, version-aware library/framework documentation, API references, setup instructions, migration guidance, and code examples from Context7 via the self-built `ctx7` CLI (Context7's REST API directly — not the official Context7 MCP server/plugin). Activate when a task depends on an external package's current API, setup, or migration behavior. Prefer `ms-learn` for Microsoft/Azure, `aws-docs` for AWS, and `gdev-docs` for Google Cloud and Google Workspace developer documentation; do not use for general web research or local-code reading. For shipped implementation or a PyPI wheel's contents, use `inspecting-python-libraries`. Skip this skill if the official `context7-mcp` skill, the `docs-researcher` agent, or the `/context7:docs` command has already handled the same lookup in this session, to avoid duplicate calls.
+description: Resolve and fetch current, version-aware library/framework documentation, API references, setup instructions, migration guidance, and code examples from Context7 via the self-built `ctx7` CLI (Context7's REST API directly — not the official Context7 MCP server/plugin). Activate when a task depends on an external package's current API, setup, or migration behavior. Prefer `ms-learn` for Microsoft/Azure, `aws-docs` for AWS, and `gdev-docs` for Google Cloud and Google Workspace developer documentation; do not use for general web research or local-code reading. For shipped implementation or a published package's contents, use `inspecting-python-libraries` (PyPI) or `inspecting-npm-packages` (npm). Skip this skill if the official `context7-mcp` skill, the `docs-researcher` agent, or the `/context7:docs` command has already handled the same lookup in this session, to avoid duplicate calls.
 
 # 前提条件: `ctx7`コマンドがPATH上にインストール済み
 # (`uv tool install --editable tools/web-research/ctx7`)であること。このスキルはインストール・
@@ -453,5 +477,5 @@ meta:
   requires_skills: none
   status: experimental
   description: no description
-  version: 1.0.6
+  version: 1.0.7
 ---

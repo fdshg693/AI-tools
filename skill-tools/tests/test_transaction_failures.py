@@ -173,7 +173,7 @@ def _file_route(project: Path) -> Route:
         project,
         lambda: execute_file_transaction(project, changes, manifest),
         _break_file_write,
-        "could not update managed hook files",
+        "could not update managed files",
         3,
     )
 

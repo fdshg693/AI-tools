@@ -284,6 +284,37 @@ def test_feedback_is_queued_without_local_paths(env, api, tmp_path: Path) -> Non
     assert str(tmp_path) not in json.dumps(record, ensure_ascii=False)
 
 
+def test_templates_are_queued_in_the_shape_the_api_accepts(
+    template_project, api, monkeypatch
+) -> None:
+    project = template_project
+    monkeypatch.setenv("SKILL_TOOLS_FB_DIR", str(project.tmp_path / "fb"))
+    api.reply = None
+    assert project.templates("install", "plans")[0] == 0
+    assert project.run("feedback", "add", "plans", "--text", "body")[0] == 0
+    records = {record["type"]: record for record in _waiting()}
+    event, feedback = records["event"], records["fb"]
+    assert (event["kind"], event["operation"], event["target"], event["version"]) == (
+        "template",
+        "install",
+        "plans",
+        "1.0.0",
+    )
+    assert (event["scope"], event["mode"], event["agent"]) == ("project", None, None)
+    assert re.fullmatch(r"[0-9a-f]{16}", event["project"])
+    assert (feedback["kind"], feedback["target"], feedback["folder"]) == (
+        "template",
+        "plans",
+        "plans",
+    )
+    assert (feedback["version"], feedback["installed_version"]) == ("1.0.0", "1.0.0")
+    assert project.tmp_path.name not in json.dumps(records)
+
+    monkeypatch.setenv("SKILL_TOOLS_TELEMETRY_DISABLE", "1")
+    assert project.templates("remove", "plans")[0] == 0
+    assert len(_waiting()) == 2
+
+
 # --- sending ----------------------------------------------------------------
 
 
