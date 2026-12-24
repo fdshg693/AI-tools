@@ -16,11 +16,12 @@ from __future__ import annotations
 import hashlib
 import shutil
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from ..config import HooksConfig
+from .changes import HookChangeSet
 from .registrars import (
     RegistrationDocument,
     command_path,
@@ -50,14 +51,6 @@ class HookTarget:
     @property
     def key(self) -> tuple[str, str]:
         return (self.hook.id, self.spec.agent)
-
-
-@dataclass
-class HookChangeSet:
-    """What a hooks command did (or would do with --dry-run)."""
-
-    actions: list[tuple[str, ...]] = field(default_factory=list)
-    warnings: list[str] = field(default_factory=list)
 
 
 def parse_agents(value: str | None, config: HooksConfig) -> tuple[str, ...]:
