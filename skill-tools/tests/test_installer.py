@@ -15,6 +15,7 @@ from skill_tools.install.store_links import install_links
 from skill_tools.install.installer import execute_install
 from skill_tools.install.plan import build_plan, resolve_install_target
 from skill_tools.install.installer import execute_remove
+from skill_tools.install.manifest import validate_manifest
 from skill_tools.install.state import load_project_manifest
 from skill_tools.install.transaction import recover_transaction
 from skill_tools.models import ConfigError, InstallError, SkillBundle, SourceError
@@ -641,3 +642,131 @@ def test_remove_keep_files_leaves_the_directory_unchecked(tmp_path: Path, make_r
     assert [entry["bundleName"] for entry in load_project_manifest(project)["entries"]] == [
         beta["bundleName"]
     ]
+
+
+def _manifest_entry(**changes: object) -> dict:
+    return {
+        "canonicalId": "repo/alpha",
+        "bundleName": "alpha",
+        "target": None,
+        "destination": ".claude/skills",
+        "installPath": ".claude/skills/alpha",
+        "source": {"type": "local", "path": "src"},
+        "files": {"SKILL.md": "a" * 64},
+        **changes,
+    }
+
+
+def _hook_entry(**changes: object) -> dict:
+    return {
+        "hookId": "guard",
+        "agent": "claude",
+        "installDir": ".claude/hooks/guard",
+        "files": {"run.py": "b" * 64},
+        "seedFiles": ["config.yaml"],
+        "registrations": [
+            {
+                "file": ".claude/settings.json",
+                "event": "PreToolUse",
+                "matcher": None,
+                "sha256": "c" * 64,
+            }
+        ],
+        "source": {"type": "local", "path": "src"},
+        **changes,
+    }
+
+
+def _manifest(entries: list | None = None, hooks: list | None = None) -> dict:
+    return {"schemaVersion": 4, "entries": entries or [], "hooks": hooks or []}
+
+
+def test_manifest_returns_valid_skill_and_hook_entries() -> None:
+    validated = validate_manifest(_manifest([_manifest_entry()], [_hook_entry()]))
+
+    assert validated == _manifest([_manifest_entry(mode="copy")], [_hook_entry()])
+
+
+@pytest.mark.parametrize("directory", ["a/.skill-tools", ".skill-tools-x"])
+def test_manifest_reserves_only_the_first_path_part(directory: str) -> None:
+    entry = _manifest_entry(destination=directory, installPath=f"{directory}/alpha")
+    hook = _hook_entry(installDir=directory)
+
+    validated = validate_manifest(_manifest([entry], [hook]))
+
+    assert validated["entries"][0]["installPath"] == f"{directory}/alpha"
+    assert validated["hooks"][0]["installDir"] == directory
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        (
+            {"destination": ".skill-tools", "installPath": ".skill-tools/alpha"},
+            "managed install path overlaps skill-tools metadata",
+        ),
+        (
+            {"destination": "other", "installPath": ".Skill-Tools/beta"},
+            "managed install path overlaps skill-tools metadata",
+        ),
+        (
+            {"installPath": ".claude/skills/beta"},
+            "managed manifest install path does not match its destination and bundle",
+        ),
+        (
+            {"destination": ".claude/other"},
+            "managed manifest install path does not match its destination and bundle",
+        ),
+        (
+            {"destination": "", "installPath": ".skill-tools/alpha"},
+            "managed manifest has an invalid destination path",
+        ),
+        (
+            {"installPath": None},
+            "managed manifest has an invalid install path",
+        ),
+        (
+            {"destination": ".", "installPath": ".skill-tools/alpha"},
+            "managed manifest destination path must stay inside the install root: '.'",
+        ),
+    ],
+)
+def test_manifest_rejects_bad_install_paths(changes: dict, message: str) -> None:
+    with pytest.raises(InstallError) as caught:
+        validate_manifest(_manifest([_manifest_entry(**changes)]))
+
+    assert str(caught.value) == message
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        (
+            {"installDir": ".skill-tools"},
+            "managed hook install directory overlaps skill-tools metadata",
+        ),
+        (
+            {"installDir": ".Skill-Tools/x", "files": {}},
+            "managed hook install directory overlaps skill-tools metadata",
+        ),
+        (
+            {"installDir": "../x", "files": {}},
+            "managed manifest hook install path must stay inside the install root: '../x'",
+        ),
+        ({"hookId": ""}, "managed manifest hook entry has an invalid hookId"),
+        ({"agent": None}, "managed manifest hook entry has an invalid agent"),
+        ({"extra": 1}, "managed manifest contains an invalid hook entry"),
+        ({"files": {}}, "managed manifest hook entry has an invalid files mapping"),
+        ({"files": []}, "managed manifest hook entry has an invalid files mapping"),
+        ({"seedFiles": None}, "managed manifest hook entry has an invalid seedFiles list"),
+        (
+            {"registrations": None},
+            "managed manifest hook entry has an invalid registrations list",
+        ),
+    ],
+)
+def test_manifest_rejects_bad_hook_entries(changes: dict, message: str) -> None:
+    with pytest.raises(InstallError) as caught:
+        validate_manifest(_manifest(hooks=[_hook_entry(**changes)]))
+
+    assert str(caught.value) == message
