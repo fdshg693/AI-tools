@@ -1,4 +1,4 @@
-"""The repository's ``.textgraph.toml``: which files textgraph leaves out.
+"""The repository's ``.textgraph.toml``: which files and links textgraph leaves out.
 
 Only the file at the repository root is read. A run covers the whole
 repository, so a CWD walk or a global file would make the same commit give
@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 CONFIG_NAME = ".textgraph.toml"
-KNOWN_KEYS = ("exclude", "scripts_exclude")
+KNOWN_KEYS = ("exclude", "scripts_exclude", "ignore_targets")
 
 
 class ConfigError(ValueError):
@@ -29,25 +29,39 @@ class Config:
     ``--scripts`` scan. ``scripts_exclude`` only removes paths from the
     ``--scripts`` scan. Neither changes the file set links resolve against,
     so a link to an excluded file still resolves exactly.
+
+    ``ignore_targets`` is matched against link targets as written, not against
+    files: a matching link is not checked, the rest of its file still is.
     """
 
     path: Path | None = None
     exclude: tuple[str, ...] = ()
     scripts_exclude: tuple[str, ...] = ()
+    ignore_targets: tuple[str, ...] = ()
     _exclude_re: tuple[re.Pattern[str], ...] = field(default=(), repr=False, compare=False)
     _scripts_re: tuple[re.Pattern[str], ...] = field(default=(), repr=False, compare=False)
+    _targets_re: tuple[re.Pattern[str], ...] = field(default=(), repr=False, compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "_exclude_re", tuple(compile_glob(p) for p in self.exclude))
         object.__setattr__(
             self, "_scripts_re", tuple(compile_glob(p) for p in self.scripts_exclude)
         )
+        object.__setattr__(self, "_targets_re", tuple(compile_glob(p) for p in self.ignore_targets))
 
     def excludes(self, path: str) -> bool:
         return any(pattern.fullmatch(path) for pattern in self._exclude_re)
 
     def excludes_script(self, path: str) -> bool:
         return self.excludes(path) or any(pattern.fullmatch(path) for pattern in self._scripts_re)
+
+    def ignores_target(self, target: str) -> bool:
+        """Whether a link target, written without its ``#anchor``, is ignored."""
+        written = _normalize(target)
+        return any(
+            pattern.fullmatch(written) or pattern.fullmatch(written.rstrip("/"))
+            for pattern in self._targets_re
+        )
 
     def sources(self, paths: Iterable[str]) -> list[str]:
         """Paths that are not excluded, in the given order."""
@@ -76,6 +90,7 @@ def load_config(root: Path) -> Config:
         path=shown,
         exclude=_glob_list(data, "exclude", shown),
         scripts_exclude=_glob_list(data, "scripts_exclude", shown),
+        ignore_targets=_glob_list(data, "ignore_targets", shown),
     )
 
 

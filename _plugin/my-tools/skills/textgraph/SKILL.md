@@ -13,7 +13,7 @@ meta:
   requires_skills: none
   status: experimental
   description: テキストローカルリンクの impact / check / fix 判断
-  version: 1.2.0
+  version: 1.2.1
 ---
 
 # textgraph CLI の使い方
@@ -25,7 +25,7 @@ meta:
 - `textgraph` コマンドが既にインストールされ、PATH 上で実行可能であること。このリポジトリの中で入っていなければ、`textgraph` を `uv run --project tools/textgraph textgraph` に置き換えて実行する（インストールはしない）
 - 対象は git リポジトリ。索引は作らない（0.2 以前の `init`・`sync`・`status`・`files` は無い）
 - 上の 2 通りとも使えない場合はこのスキルでは対処しない。ユーザーに `tools/textgraph/README.md` のセットアップを案内する
-- 除外はリポジトリルートの `.textgraph.toml` だけで決まる。生成物で `check` が埋まるなら、除外を足すのはユーザーに確認してから
+- 除外はリポジトリルートの `.textgraph.toml` だけで決まる。生成物で `check` が埋まるなら、除外を足すのはユーザーに確認してから。雛形のわざと架空にしたリンクは、ファイルごとの `exclude` ではなく `ignore_targets`（書かれたリンク先に当てる glob）で外す
 
 ## どれを使うか
 

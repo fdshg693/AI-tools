@@ -989,3 +989,18 @@ def test_check_rejects_paths_it_cannot_check(
     assert "nothing to check in tool.py" in capsys.readouterr().err
     assert main(["check", "tool.py", "--scripts"]) == 1
     assert "nothing to check" not in capsys.readouterr().err
+
+
+def test_ignore_targets_skips_only_the_matching_links(
+    git_repo: Path, write, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(git_repo, ".textgraph.toml", 'ignore_targets = ["YYYY-MM-DD.md", "page-name"]\n')
+    write(
+        git_repo,
+        "template.md",
+        "[log](./YYYY-MM-DD.md#today) [[page-name]] [gone](./missing.md)\n",
+    )
+    write(git_repo, "tool.py", "# [log](./YYYY-MM-DD.md)\n")
+    data = _check_json(git_repo, capsys, "--scripts")
+    assert [f["raw"] for f in data["findings"]] == ["./missing.md"]
+    assert data["external"] == 0

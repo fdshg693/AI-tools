@@ -16,3 +16,9 @@ exclude = [
 scripts_exclude = [
   "**/tests/**",
 ]
+
+# Links whose target, as written in the document, matches are not checked.
+# Use this for a deliberate placeholder; the file's other links stay checked.
+ignore_targets = [
+  "YYYY-MM-DD_*.md",
+]

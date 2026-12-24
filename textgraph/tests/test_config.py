@@ -81,3 +81,21 @@ def test_invalid_config_names_the_file(tmp_path: Path, body: str, fragment: str)
 
 def test_config_is_comparable_without_regex_fields() -> None:
     assert Config(exclude=("a/**",)) == Config(exclude=("a/**",))
+
+
+@pytest.mark.parametrize(
+    ("pattern", "target", "expected"),
+    [
+        ("YYYY-*.md", "YYYY-MM-DD.md", True),
+        ("YYYY-*.md", "./YYYY-MM-DD.md", True),
+        ("YYYY-*.md", "log/YYYY-MM-DD.md", False),
+        ("**/YYYY-*.md", "../log/YYYY-MM-DD.md", True),
+        ("../shared/**", "../shared/a/b.md", True),
+        (".cline/", ".cline/", True),
+        (".cline", ".cline/", True),
+        (".cline/", ".cline/skills/a.md", True),
+        ("article-domain", "article-domain", True),
+    ],
+)
+def test_ignore_targets(pattern: str, target: str, expected: bool) -> None:
+    assert Config(ignore_targets=(pattern,)).ignores_target(target) is expected

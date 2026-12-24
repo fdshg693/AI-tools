@@ -80,7 +80,12 @@ def find_broken_links(
             for link in scan_links(tree, _under(script_paths(tree, config), under))
             if not is_script_noise(link.raw)
         )
-    broken = [link for link in links if not _is_intended_resolution(link)]
+    broken = [
+        link
+        for link in links
+        if not _is_intended_resolution(link)
+        and not config.ignores_target(_split_target(link.raw)[0])
+    ]
     external = _external_reasons(tree, broken)
     renames = RenameIndex(tree.root, tree.files)
     findings = [
