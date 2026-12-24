@@ -1050,6 +1050,124 @@ def test_unmatched_finding_is_skipped_by_preview_and_failed_by_apply(tmp_path: P
     assert (tmp_path / "a.md").read_text(encoding="utf-8") == "nothing here\n[b](n.md)\n"
 
 
+def _link_finding(
+    source: str,
+    line: int,
+    raw: str = "p.md",
+    replacement: str | None = "n.md",
+) -> Finding:
+    return Finding(
+        source=source,
+        raw=raw,
+        kind="markdown",
+        line=line,
+        status="suggested",
+        confidence="unique-suffix",
+        suggested=(),
+        replacement=replacement,
+    )
+
+
+def test_apply_findings_empty_input_returns_empty_list(tmp_path: Path) -> None:
+    assert apply_findings(tmp_path, []) == []
+
+
+def test_apply_findings_line_boundaries_and_failed_order(tmp_path: Path, write) -> None:
+    write(tmp_path, "b.md", "[a](p.md)\n[b](p.md)\n")
+    write(tmp_path, "docs/a.md", "[a](p.md)\n[b](p.md)")
+    b_past_end = _link_finding("b.md", 3)
+    b_first = _link_finding("b.md", 1)
+    a_zero = _link_finding("docs/a.md", 0)
+    a_none = _link_finding("docs/a.md", 1, replacement=None)
+    a_last = _link_finding("docs/a.md", 2)
+    a_negative = _link_finding("docs/a.md", -1)
+    a_unmatched = _link_finding("docs/a.md", 1, raw="absent.md")
+
+    failed = apply_findings(
+        tmp_path, [a_zero, b_past_end, b_first, a_none, a_last, a_negative, a_unmatched]
+    )
+
+    # Sources are processed in ascending order ("b.md" < "docs/a.md").
+    assert failed == [b_past_end, a_zero, a_none, a_negative, a_unmatched]
+    assert (tmp_path / "docs" / "a.md").read_bytes() == b"[a](p.md)\n[b](n.md)"
+    assert (tmp_path / "b.md").read_bytes() == b"[a](n.md)\n[b](p.md)\n"
+
+
+def test_apply_findings_chains_same_line_in_input_order(tmp_path: Path) -> None:
+    path = tmp_path / "a.md"
+    path.write_bytes("見出し\r\n[x](p.md) [y](q.md)\r\ntail\rmore\n".encode())
+    too_early = _link_finding("a.md", 2, raw="n.md", replacement="m.md")
+    first = _link_finding("a.md", 2)
+    second = _link_finding("a.md", 2, raw="n.md", replacement="z.md")
+    third = _link_finding("a.md", 2, raw="q.md", replacement="r.md")
+
+    assert apply_findings(tmp_path, [too_early, first, second, third]) == [too_early]
+    assert path.read_bytes() == "見出し\r\n[x](z.md) [y](r.md)\r\ntail\rmore\n".encode()
+
+
+@pytest.mark.parametrize(
+    ("raw", "rewritten"),
+    [("p.md", True), ("absent.md", False)],
+    ids=["same-content-is-written", "all-failed-is-not-written"],
+)
+def test_apply_findings_writes_only_after_a_match(
+    tmp_path: Path, write, raw: str, rewritten: bool
+) -> None:
+    write(tmp_path, "a.md", "[a](p.md)\n")
+    path = tmp_path / "a.md"
+    os.utime(path, (1_000_000, 1_000_000))
+
+    apply_findings(tmp_path, [_link_finding("a.md", 1, raw=raw, replacement=raw)])
+
+    assert (path.stat().st_mtime != 1_000_000) is rewritten
+    assert path.read_bytes() == b"[a](p.md)\n"
+
+
+def test_apply_findings_read_error_stops_at_that_source(tmp_path: Path, write) -> None:
+    write(tmp_path, "a.md", "[a](p.md)\n")
+    write(tmp_path, "c.md", "[c](p.md)\n")
+    findings = [_link_finding(name, 1) for name in ("c.md", "b.md", "a.md")]
+
+    with pytest.raises(OSError) as info:
+        apply_findings(tmp_path, findings)
+
+    assert type(info.value) is OSError
+    assert isinstance(info.value.__cause__, FileNotFoundError)
+    assert str(info.value) == f"failed to read b.md: {info.value.__cause__}"
+    assert (tmp_path / "a.md").read_bytes() == b"[a](n.md)\n"
+    assert (tmp_path / "c.md").read_bytes() == b"[c](p.md)\n"
+
+
+def test_apply_findings_write_error_stops_at_that_source(tmp_path: Path, write) -> None:
+    for name in ("a.md", "b.md", "c.md"):
+        write(tmp_path, name, "[a](p.md)\n")
+    findings = [_link_finding(name, 1) for name in ("c.md", "b.md", "a.md")]
+    locked = tmp_path / "b.md"
+    locked.chmod(0o444)
+    try:
+        with pytest.raises(OSError) as info:
+            apply_findings(tmp_path, findings)
+    finally:
+        locked.chmod(0o644)
+
+    assert type(info.value) is OSError
+    assert isinstance(info.value.__cause__, PermissionError)
+    assert str(info.value) == f"failed to write b.md: {info.value.__cause__}"
+    assert (tmp_path / "a.md").read_bytes() == b"[a](n.md)\n"
+    assert locked.read_bytes() == b"[a](p.md)\n"
+    assert (tmp_path / "c.md").read_bytes() == b"[a](p.md)\n"
+
+
+def test_apply_findings_does_not_wrap_decode_error(tmp_path: Path) -> None:
+    path = tmp_path / "a.md"
+    path.write_bytes(b"\xff [a](p.md)\n")
+
+    with pytest.raises(UnicodeDecodeError):
+        apply_findings(tmp_path, [_link_finding("a.md", 1)])
+
+    assert path.read_bytes() == b"\xff [a](p.md)\n"
+
+
 def test_check_clean_repo_json_is_empty(
     git_repo: Path, write, capsys: pytest.CaptureFixture[str]
 ) -> None:
