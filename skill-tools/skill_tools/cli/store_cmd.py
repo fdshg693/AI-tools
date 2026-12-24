@@ -23,6 +23,7 @@ from .arguments import (
     _add_runtime_arguments,
     _entry_matches_source,
     _load_runtime_config,
+    describe_source,
 )
 from .recording import record_store_updates
 from .skills_common import _select_managed_entries
@@ -98,12 +99,6 @@ def _store(args: argparse.Namespace, cwd: Path) -> tuple[Store, object]:
     return Store.from_config(config), config
 
 
-def _source_label(source: dict) -> str:
-    if source.get("type") == "local":
-        return f"local {source.get('path')}"
-    return f"github {source.get('owner')}/{source.get('repository')}@{source.get('ref')}"
-
-
 def _command_store_list(args: argparse.Namespace, cwd: Path) -> int:
     store, _ = _store(args, cwd)
     entries = store.list_entries()
@@ -130,7 +125,7 @@ def _command_store_list(args: argparse.Namespace, cwd: Path) -> int:
         for item in entries:
             print(
                 f"{item.store_path}\t{item.canonical_id}\t{len(item.referrers)}"
-                f"\t{_source_label(item.entry['source'])}"
+                f"\t{describe_source(item.entry['source'])}"
             )
     return 0
 
