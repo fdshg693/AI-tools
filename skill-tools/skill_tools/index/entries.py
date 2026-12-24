@@ -1,22 +1,25 @@
-"""Turn the skill, hook, and tool catalogs into the common entries the index stores."""
+"""Turn the skill, hook, tool, and template catalogs into the common entries the index stores."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 
 from ..catalog import discover_catalog
 from ..hooks.catalog import filter_hooks, load_hook_catalog
-from ..models import CatalogError, HookRecord, IndexEntry, SkillRecord, SourceError
+from ..models import CatalogError, HookRecord, IndexEntry, SkillRecord, SourceError, TemplateRecord
 from ..registry import registry_file
 from ..repo_tools.descriptions import resolve_description
 from ..repo_tools.load import REPO_TOOLS_FILENAME, RepoTool, load_repo_tools
 from ..source import CatalogSource
+from ..templates.catalog import bundle_payload, load_template_catalog
 
 KIND_SKILL = "skill"
 KIND_HOOK = "hook"
 KIND_TOOL = "tool"
-ENTRY_KINDS = (KIND_SKILL, KIND_HOOK, KIND_TOOL)
+KIND_TEMPLATE = "template"
+ENTRY_KINDS = (KIND_SKILL, KIND_HOOK, KIND_TOOL, KIND_TEMPLATE)
 
 
 @dataclass(frozen=True)
@@ -75,8 +78,8 @@ def hook_entries(hooks: Iterable[HookRecord]) -> tuple[IndexEntry, ...]:
     return tuple(entries)
 
 
-def _read_readme(tool: RepoTool, source: CatalogSource) -> str:
-    path = tool.path / "README.md"
+def _read_readme(directory: PurePosixPath, source: CatalogSource) -> str:
+    path = directory / "README.md"
     if not source.list_files((path,)):
         return ""
     try:
@@ -97,9 +100,37 @@ def tool_entries(tools: Iterable[RepoTool], source: CatalogSource) -> tuple[Inde
                 name=tool.key,
                 description=description,
                 lexical_text="\n".join(
-                    part for part in (tool.key, description, _read_readme(tool, source)) if part
+                    part
+                    for part in (tool.key, description, _read_readme(tool.path, source))
+                    if part
                 ),
                 attributes={"install": tool.install},
+            )
+        )
+    return tuple(entries)
+
+
+def template_entries(
+    templates: Iterable[TemplateRecord], source: CatalogSource
+) -> tuple[IndexEntry, ...]:
+    entries = []
+    for template in templates:
+        readme = _read_readme(template.directory, source)
+        entries.append(
+            IndexEntry(
+                kind=KIND_TEMPLATE,
+                canonical_id=template.name,
+                path=template.directory.as_posix(),
+                name=template.name,
+                description=template.description,
+                lexical_text="\n".join(
+                    part for part in (template.name, template.description, readme) if part
+                ),
+                attributes={
+                    "version": template.version,
+                    "installTo": template.install_to.as_posix(),
+                    "bundle": bundle_payload(template.bundle),
+                },
             )
         )
     return tuple(entries)
@@ -116,6 +147,10 @@ def _load_tools(source: CatalogSource) -> tuple[IndexEntry, ...]:
     return tool_entries(load_repo_tools(source), source)
 
 
+def _load_templates(source: CatalogSource) -> tuple[IndexEntry, ...]:
+    return template_entries(load_template_catalog(source), source)
+
+
 def _load_skills(source: CatalogSource) -> tuple[IndexEntry, ...]:
     return skill_entries(discover_catalog(source))
 
@@ -124,6 +159,7 @@ _LOADERS: dict[str, Callable[[CatalogSource], tuple[IndexEntry, ...]]] = {
     KIND_SKILL: _load_skills,
     KIND_HOOK: _load_hooks,
     KIND_TOOL: _load_tools,
+    KIND_TEMPLATE: _load_templates,
 }
 
 
@@ -138,8 +174,8 @@ def collect_entries(
 ) -> tuple[tuple[IndexEntry, ...], tuple[SkippedKind, ...]]:
     """Read every catalog of ``source``; returns the entries and the kinds skipped.
 
-    A broken skill catalog raises as before. Hooks and tools are registered across
-    submodules, so a clone with some of them uninitialized cannot read those
+    A broken skill catalog raises as before. Hooks, tools, and templates live
+    in submodules, so a clone with some of them uninitialized cannot read those
     catalogs: such a kind is skipped instead of stopping the skill index.
     """
 

@@ -10,7 +10,6 @@ from .manifest import validate_manifest, write_manifest
 from .manifest_entries import make_link_entry
 from .plan import InstallPlan, _validate_plan_target
 from .state import (
-    _journal_path,
     _project_install_lock,
     _safe_project_entry_path,
     load_project_manifest,
@@ -19,8 +18,7 @@ from .state import (
 )
 from .transaction import (
     LINK_TRANSACTION_SCHEMA_VERSION,
-    _remove_directory,
-    _write_journal,
+    journaled_transaction,
     recover_transaction,
 )
 from ..models import InstallError
@@ -64,22 +62,15 @@ def execute_link_install_locked(
 
     root = cwd.resolve()
     try:
-        allow_overwrite = (
-            overwrite if overwrite is not None else all(item.overwrite for item in plan)
-        )
         recover_transaction(root, state_dir=state_dir)
         for item in plan:
             if item.mode != "link" or item.link_target is None or item.store_path is None:
                 raise InstallError(f"install plan is not a link plan: {item.target}")
             if is_link_like(item.link_target) or not item.link_target.is_dir():
                 raise InstallError(f"skill store entry is missing: {item.link_target}")
-            _validate_plan_target(item, root, allow_overwrite)
+            _validate_plan_target(item, root, overwrite)
         manifest_file = manifest_path(root, state_dir=state_dir)
         manifest = load_project_manifest(root, state_dir=state_dir)
-        previous_manifest = (
-            manifest_file.read_text(encoding="utf-8") if manifest_file.exists() else None
-        )
-        journal_file = _journal_path(root, state_dir=state_dir)
         operations: list[dict] = []
         for item in plan:
             had_target = os.path.lexists(item.target)
@@ -96,22 +87,21 @@ def execute_link_install_locked(
                     "replaced": False,
                 }
             )
-        journal = {
-            "schemaVersion": LINK_TRANSACTION_SCHEMA_VERSION,
-            "phase": "applying",
-            "manifestBefore": previous_manifest,
-            "operations": operations,
-        }
-        _write_journal(journal_file, journal)
-        try:
+        with journaled_transaction(
+            root,
+            operations,
+            schema_version=LINK_TRANSACTION_SCHEMA_VERSION,
+            os_error_message="could not create skill link",
+            state_dir=state_dir,
+        ) as record:
             for item, operation in zip(plan, operations, strict=True):
-                _validate_plan_target(item, root, allow_overwrite)
+                _validate_plan_target(item, root, overwrite)
                 target = _safe_project_entry_path(root, operation["target"])
                 if operation["backup"] is not None:
                     # A directory or link moves as itself; nothing is followed.
                     target.rename(_safe_project_entry_path(root, operation["backup"]))
                     operation["replaced"] = True
-                    _write_journal(journal_file, journal)
+                    record()
                 create_dir_link(target, item.link_target)
 
             entries = list(manifest["entries"])
@@ -135,22 +125,6 @@ def execute_link_install_locked(
                 ]
                 entries.append(entry)
             write_manifest(manifest_file, validate_manifest({**manifest, "entries": entries}))
-            journal["phase"] = "committed"
-            _write_journal(journal_file, journal)
-            for operation in operations:
-                if operation["backup"] is not None:
-                    _remove_directory(_safe_project_entry_path(root, operation["backup"]))
-            journal_file.unlink(missing_ok=True)
-        except Exception as exc:
-            try:
-                recover_transaction(root, state_dir=state_dir)
-            except Exception as recovery_exc:
-                raise InstallError(f"{exc}; transaction recovery stopped: {recovery_exc}") from exc
-            if isinstance(exc, InstallError):
-                raise
-            if isinstance(exc, OSError):
-                raise InstallError(f"could not create skill link: {exc}") from exc
-            raise
     except InstallError:
         raise
     except OSError as exc:

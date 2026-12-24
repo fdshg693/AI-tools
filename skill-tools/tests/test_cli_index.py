@@ -410,7 +410,9 @@ def mixed(tmp_path: Path, capsys, make_repo, make_hook_repo, write_config, embed
     source = make_hook_repo(make_repo(tmp_path / "source"))
     config = write_config(tmp_path / "cfg.yaml", source, tmp_path / "index.json")
     assert main(["index", "build", "--config", str(config)], cwd=tmp_path, embedder=embedder) == 0
-    assert "Wrote 6 entries (skills: 2, hooks: 1, tools: 3)" in capsys.readouterr().out
+    assert (
+        "Wrote 6 entries (skills: 2, hooks: 1, tools: 3, templates: 0)" in capsys.readouterr().out
+    )
 
     def search(*extra: str, query: str = "alpha"):
         argv = ["index", "search", "--config", str(config), "--query", query, "--json", *extra]
@@ -513,7 +515,7 @@ def test_build_index_warns_and_drops_an_unreadable_kind(
     (source / "tools" / "beta-tool").rename(tmp_path / "beta-tool")
     assert main(build, cwd=tmp_path, embedder=embedder) == 0
     captured = capsys.readouterr()
-    assert "(skills: 2, hooks: 0, tools: 0)" in captured.out
+    assert "(skills: 2, hooks: 0, tools: 0, templates: 0)" in captured.out
     assert "warning: tools are left out of the index" in captured.err
     assert "tools/beta-tool" in captured.err
     assert "skill-tools index build" in captured.err

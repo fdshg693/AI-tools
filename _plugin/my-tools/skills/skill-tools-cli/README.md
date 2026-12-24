@@ -60,7 +60,7 @@ Claudeが会話の中からすぐ使えるようにするためのコンパニ�
 
 ## 使い方フィードバック（`feedback add`）
 
-各ツールにFBの入口を持たせず、`skill-tools feedback add`へ一本化した。スキル名・ツール名・workflow id・フックidを
+各ツールにFBの入口を持たせず、`skill-tools feedback add`へ一本化した。スキル名・ツール名・フックid・テンプレート名を
 同じ入口で受け、保存先も`fb.path` / `SKILL_TOOLS_FB_DIR`で実行ログと同様に設定できる。
 同名のスキルとツール（`linear-cli`等）を混ぜないよう、ツール利用中の不満はツール名宛て、
 直す対象がスキル本文ならスキル名宛て、とSKILL.mdで分けている。個別スキルはFBの入口に言及しない。

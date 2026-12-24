@@ -1,10 +1,10 @@
 [project]
 name = "gdevdocs-cli"
-version = "0.1.3"
+version = "0.1.4"
 description = "fastmcp-based CLI wrapper around the Google Developer Knowledge MCP server"
 requires-python = ">=3.11"
 dependencies = [
-    "fastmcp",
+    "fastmcp>=4.2.11,<5",
 ]
 
 [project.scripts]

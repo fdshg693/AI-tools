@@ -27,6 +27,8 @@ from ..locations import project_root
 from ..models import SkillToolsError
 from ..repo_tools.load import RepoTool, load_repo_tools
 from ..source import CatalogSource
+from ..templates.catalog import load_template_catalog
+from ..templates.lock import load_template_lock
 
 VERSION_COMMAND_TIMEOUT = 5.0
 """Seconds to wait for ``<command> --version`` before recording no version."""
@@ -99,6 +101,7 @@ class SourceVersions:
         self._source = source
         self._skills: dict[str, list[str | None]] | None = None
         self._tools: dict[str, tuple[str | None, tuple[str, ...]]] | None = None
+        self._templates: dict[str, str] | None = None
 
     def _skill_map(self) -> dict[str, list[str | None]]:
         if self._skills is None:
@@ -125,13 +128,26 @@ class SourceVersions:
                     self._tools[tool.key] = _tool_manifest(self._source, tool)
         return self._tools
 
+    def _template_map(self) -> dict[str, str]:
+        if self._templates is None:
+            self._templates = {}
+            if self._source is not None:
+                try:
+                    templates = load_template_catalog(self._source)
+                except _LOOKUP_ERRORS:
+                    templates = ()
+                self._templates = {template.name: template.version for template in templates}
+        return self._templates
+
     def version(self, kind: str, name: str) -> str | None:
-        """The source version of a skill (name or canonical ID) or tool (registry key)."""
+        """The source version of a skill (name or canonical ID), tool (registry key), or template."""
 
         if kind == "skill":
             return join_versions(self._skill_map().get(name, ()))
         if kind == "tool":
             return self._tool_map().get(name, (None, ()))[0]
+        if kind == "template":
+            return self._template_map().get(name)
         return None
 
     def tool_commands(self, key: str) -> tuple[str, ...]:
@@ -175,6 +191,16 @@ def installed_skill_version(canonical_id: str, cwd: Path) -> str | None:
     if project is not None:
         return project
     return join_versions(_scope_skill_versions(InstallScope.global_(), canonical_id))
+
+
+def installed_template_version(name: str, cwd: Path) -> str | None:
+    """The versions the CWD project's templates lock records (one per destination)."""
+
+    try:
+        entries = load_template_lock(InstallScope.project(cwd).root)
+    except _LOOKUP_ERRORS:
+        return None
+    return join_versions(entry["version"] for entry in entries.values() if entry["name"] == name)
 
 
 def command_version(command: str, *, timeout: float = VERSION_COMMAND_TIMEOUT) -> str | None:

@@ -99,6 +99,16 @@ def test_invalid_events_are_refused(state_home: Path, tmp_path: Path, overrides)
     assert not (state_home / "events.jsonl").exists()
 
 
+def test_templates_have_a_version_but_no_mode_or_agent(state_home: Path) -> None:
+    event = append_event(Event("template", "update", "plans", "global", at=1.0, version="1.1.0"))
+    assert read_events() == (event,)
+    for overrides in ({"mode": "copy"}, {"agent": "claude"}, {"version": ""}):
+        with pytest.raises(EventsError):
+            append_event(Event("template", "update", "plans", "global", at=1.0, **overrides))
+    with pytest.raises(EventsError):
+        append_event(Event("hook", "update", "h", "global", agent="claude", version="1.0.0"))
+
+
 def test_unfinished_last_line_is_skipped(state_home: Path, tmp_path: Path) -> None:
     kept = append_event(skill_event(tmp_path))
     with (state_home / "events.jsonl").open("a", encoding="utf-8") as stream:

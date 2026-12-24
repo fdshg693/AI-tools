@@ -63,14 +63,14 @@ def test_over_size_writes_index_without_download(tmp_path: Path) -> None:
     assert not any(u.startswith("https://files.example.test/") for u in session.calls)
 
 
-def test_no_wheel_is_metadata_only(tmp_path: Path) -> None:
+def test_no_wheel_and_no_supported_sdist_is_metadata_only(tmp_path: Path) -> None:
     payload = project_payload(wheel=b"unused")
     payload["urls"] = [
         {
             "packagetype": "sdist",
-            "filename": "demo-1.0.0.tar.gz",
+            "filename": "demo-1.0.0.tar.bz2",
             "size": 10,
-            "url": "https://files.example.test/demo-1.0.0.tar.gz",
+            "url": "https://files.example.test/demo-1.0.0.tar.bz2",
             "yanked": False,
             "digests": {"sha256": "00"},
         }
@@ -208,6 +208,27 @@ def test_later_import_skips_redownload(tmp_path: Path) -> None:
     assert downloads_after == downloads
 
 
+def test_large_tree_keeps_import_result_and_deep_large_file(tmp_path: Path) -> None:
+    extra = {f"demo/api/types/module_{i:04}.py": "" for i in range(800)}
+    extra["demo/api/types/huge.py"] = "#" * 60_000
+    session, _ = _session_for(wheel=build_wheel_bytes(extra_files=extra))
+    run_inspect(
+        "demo",
+        do_import=True,
+        output_dir=tmp_path,
+        session=session,
+        import_runner=_ok_importer,
+    )
+    # The second run rebuilds the index from the cache.
+    outcome = run_inspect("demo", output_dir=tmp_path, session=session)
+    text = outcome.index_path.read_text(encoding="utf-8")
+    assert "- tree/demo/api/types/ (collapsed: 801 files, 60000 bytes)" in text
+    assert "- tree/demo/api/types/huge.py (60000 bytes)" in text
+    assert text.index("## File tree") < text.index("## Import")
+    assert text.count("## Import\n") == 1
+    assert "Public names: VALUE" in text
+
+
 def test_module_required_when_ambiguous(tmp_path: Path) -> None:
     content = build_wheel_bytes(modules=["alpha", "beta"])
     session, _ = _session_for(wheel=content)
@@ -331,6 +352,8 @@ def test_fresh_fetch_writes_snapshot_and_state(tmp_path: Path) -> None:
         "import_wheel": None,
         "import_done": False,
         "import_ok": False,
+        "import_module": None,
+        "skipped_links": 0,
     }
     assert (cache / "wheels" / wheel_filename("demo", "1.0.0")).read_bytes() == content
 
@@ -355,6 +378,8 @@ def test_over_size_state_records_no_wheel_names(tmp_path: Path) -> None:
         "import_wheel": None,
         "import_done": True,
         "import_ok": False,
+        "import_module": None,
+        "skipped_links": 0,
     }
     assert "metadata-only; not importing" in outcome.index_path.read_text(encoding="utf-8")
     assert not (cache / "wheels").exists()
@@ -430,3 +455,73 @@ def test_import_size_exceeded_skips_entity(tmp_path: Path) -> None:
     )
     assert outcome.exit_code == EXIT_METADATA_ONLY
     assert not any(u.startswith("https://files.example.test/") for u in session.calls)
+
+
+class _RecordingImporter:
+    def __init__(self) -> None:
+        self.modules: list[str] = []
+
+    def __call__(self, _wheel: Path, module: str) -> ImportResult:
+        self.modules.append(module)
+        return ImportResult(True, module, [f"FROM_{module}"], "")
+
+
+def test_other_module_is_imported_again(tmp_path: Path) -> None:
+    session, _ = _session_for(wheel=build_wheel_bytes(modules=["alpha", "beta"]))
+    importer = _RecordingImporter()
+
+    def inspect(module: str | None):
+        return run_inspect(
+            "demo",
+            do_import=True,
+            module=module,
+            output_dir=tmp_path,
+            session=session,
+            import_runner=importer,
+        )
+
+    for module in ("alpha", "beta", "beta"):
+        outcome = inspect(module)
+        assert outcome.exit_code == EXIT_SUCCESS
+        text = outcome.index_path.read_text(encoding="utf-8")
+        assert text.count("## Import\n") == 1
+        assert f"FROM_{module}" in text
+    assert importer.modules == ["alpha", "beta"]
+
+    # Without --module the name is still ambiguous, whatever was imported before.
+    assert inspect(None).exit_code == EXIT_IMPORT_FAILED
+
+
+def test_inferred_and_explicit_module_share_the_result(tmp_path: Path) -> None:
+    session, _ = _session_for()
+    importer = _RecordingImporter()
+    for module in (None, "demo", None):
+        outcome = run_inspect(
+            "demo",
+            do_import=True,
+            module=module,
+            output_dir=tmp_path,
+            session=session,
+            import_runner=importer,
+        )
+        assert outcome.exit_code == EXIT_SUCCESS
+    assert importer.modules == ["demo"]
+
+
+def test_import_without_a_recorded_module_is_redone(tmp_path: Path) -> None:
+    session, _ = _session_for()
+    importer = _RecordingImporter()
+    kwargs = {
+        "do_import": True,
+        "output_dir": tmp_path,
+        "session": session,
+        "import_runner": importer,
+    }
+    first = run_inspect("demo", **kwargs)
+    marker = first.index_path.parent / ".complete"
+    state = json.loads(marker.read_text(encoding="utf-8"))
+    del state["import_module"]
+    marker.write_text(json.dumps(state), encoding="utf-8")
+
+    assert run_inspect("demo", **kwargs).exit_code == EXIT_SUCCESS
+    assert importer.modules == ["demo", "demo"]

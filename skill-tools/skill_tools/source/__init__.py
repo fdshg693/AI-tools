@@ -413,7 +413,10 @@ class GitHubSource:
             except json.JSONDecodeError:
                 message = body
             rate_remaining = exc.headers.get("X-RateLimit-Remaining")
-            suffix = " (GitHub rate limit exhausted)" if rate_remaining == "0" else ""
+            suffix = ""
+            if rate_remaining == "0":
+                hint = "" if token else "; set GITHUB_TOKEN to raise the limit"
+                suffix = f" (GitHub rate limit exhausted{hint})"
             raise SourceError(f"GitHub API returned HTTP {exc.code}: {message}{suffix}") from exc
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             raise SourceError(f"could not read GitHub API: {exc}") from exc

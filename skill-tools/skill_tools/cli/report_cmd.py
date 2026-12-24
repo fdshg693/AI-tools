@@ -1,4 +1,4 @@
-"""`projects report`: install counts per skill (or hook) on this machine.
+"""`projects report`: install counts per skill, hook, or template on this machine.
 
 How many scopes manage each ID now, how many hold an unmanaged copy of it, and
 how often it was installed / removed / updated, from the projects ledger, the
@@ -30,6 +30,7 @@ from ..projects.report import (
     sort_rows,
     unmanaged_ids,
 )
+from ..templates.catalog import load_template_catalog
 from .arguments import _examples, _add_runtime_arguments, _load_runtime_config, _source_description
 from .skills_adopt import _UnmanagedScanner
 
@@ -37,26 +38,28 @@ from .skills_adopt import _UnmanagedScanner
 def _add_report_command(subcommands) -> None:
     parser = subcommands.add_parser(
         "report",
-        help="count installs per skill (or hook) on this machine: a rough popularity indicator",
+        help="count installs per skill, hook, or template on this machine: a rough popularity indicator",
         description=(
-            "Count, per skill (or hook), the scopes that manage it now, the scopes holding an "
-            "unmanaged copy, and the install/remove/update events, from the projects ledger. "
+            "Count, per skill, hook, or template, the scopes that manage it now, the scopes "
+            "holding an unmanaged copy (skills only), and the install/remove/update events, "
+            "from the projects ledger. "
             "This counts installs, not invocations, and covers this machine only. Changes "
             "nothing.\n\n"
             "TSV columns: id, current, project, global, unmanaged, installs, removes, updates, "
             "catalog; --json has no paths. --offline reads no source, so the catalog and "
             "unmanaged columns are `-`. --config / --source ... only choose the catalog used "
-            "to list skills that are not installed anywhere. Definitions: docs/projects.md."
+            "to list items that are not installed anywhere. Definitions: docs/projects.md."
         ),
         epilog=_examples(
             "skill-tools projects report",
             "skill-tools projects report --kind hook --since 2026-01-01 --json",
+            "skill-tools projects report --kind template",
         ),
     )
     _add_runtime_arguments(parser, index_path=False)
     parser.add_argument("--json", action="store_true", help="write the counts as JSON (no paths)")
     parser.add_argument(
-        "--kind", choices=KINDS, default="skill", help="count skills (default) or hooks"
+        "--kind", choices=KINDS, default="skill", help="count skills (default), hooks, or templates"
     )
     parser.add_argument(
         "--since",
@@ -84,6 +87,8 @@ def _catalog_ids(args: argparse.Namespace, cwd: Path, kind: str) -> list[str]:
     print(f"source: {_source_description(source)}", file=sys.stderr)
     if kind == "hook":
         return [hook.id for hook in filter_hooks(load_hook_catalog(source))]
+    if kind == "template":
+        return [template.name for template in load_template_catalog(source)]
     return [record.canonical_id for record in discover_catalog(source)]
 
 

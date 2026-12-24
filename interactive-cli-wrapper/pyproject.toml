@@ -11,17 +11,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "interactive-cli-wrapper"
-version = "0.1.7"
+version = "0.1.8"
 description = "PTY-driven core driver for scripting interactive (REPL) CLIs one turn at a time"
 requires-python = ">=3.11"
 dependencies = [
     # ConPTY-backed pseudo-console spawning (Windows only). See README.md's
     # "なぜPTY駆動が必要か" section for why raw subprocess pipes and the
     # winpty CLI don't work here.
-    "pywinpty; sys_platform == 'win32'",
+    "pywinpty>=3.0.5,<4; sys_platform == 'win32'",
     # Terminal screen emulation: turns raw ANSI-laden bytes into a stable
     # screen snapshot instead of regex-stripping escape sequences.
-    "pyte",
+    "pyte>=0.8.2,<0.9",
 ]
 
 [project.scripts]

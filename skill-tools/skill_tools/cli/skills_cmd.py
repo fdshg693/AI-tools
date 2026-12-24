@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..config import INSTALL_MODES
+from ..hooks.catalog import AGENTS
 from ..install.unmanaged import DEFAULT_TARGET
 from .arguments import (
     _add_runtime_arguments,
@@ -101,6 +102,13 @@ def _add_install_command(sub) -> None:
             "a catalog skill of the same name (pass its canonical ID instead).\n"
             "- --mode link copies the skill into the shared store once (an existing store "
             "entry is reused, not updated) and places a link to it (docs/link-mode-and-store.md).\n"
+            "- What a skill needs (meta.needs_skills / needs_hooks) and is not there is installed "
+            "along in the same scope, and named with `needed by`; --no-deps only warns. The hooks "
+            "are registered for the agent that reads the skill, or for --agent; when nothing "
+            "tells which agent that is, the command stops with exit 2. Parts already there are "
+            "not touched, --overwrite or not. Naming an installed skill again adds what it "
+            "lacks and leaves the skill alone. Details: docs/needs.md.\n"
+            "- `related:` lists the other skills the named ones refer to; they are optional.\n"
             "- A skill that exists in the source but is not registered in ai-tools.yaml is "
             "reported as such (exit 2).\n"
             "- Installing into a project warns when the same skill is also installed "
@@ -115,6 +123,7 @@ def _add_install_command(sub) -> None:
             "skill-tools skills install --project-dir ../other-project alpha",
             "skill-tools skills install --global --dry-run alpha",
             "skill-tools skills install --mode link alpha",
+            "skill-tools skills install --no-deps alpha",
             "skill-tools skills install --source github --dry-run alpha",
         ),
     )
@@ -134,7 +143,18 @@ def _add_install_command(sub) -> None:
     parser.add_argument(
         "--overwrite",
         action="store_true",
-        help="replace an existing destination skill directory",
+        help="replace an existing destination skill directory (of the named skills only)",
+    )
+    parser.add_argument(
+        "--no-deps",
+        action="store_true",
+        help="do not install the skills and hooks the named skills need; warn about them",
+    )
+    parser.add_argument(
+        "--agent",
+        help="register the needed hooks for these agents, comma-separated: "
+        + ", ".join(AGENTS)
+        + " (default: the agent that reads the skill's destination, else hooks.default_agents)",
     )
     parser.add_argument(
         "--target",
@@ -222,6 +242,8 @@ def _add_update_command(sub) -> None:
             "- An entry whose directory is gone exits 4: --force reinstalls a copy-mode "
             "entry; reinstall a link with `skills install --overwrite`, or stop managing it "
             "with `skills remove`.\n"
+            "- Skills and hooks that the installed skills need but lack are warned about at the "
+            "end (docs/needs.md).\n"
             "- --all-projects runs it in every ledger scope (docs/projects.md)."
         ),
         epilog=_examples(
@@ -254,6 +276,9 @@ def _add_sync_command(sub) -> None:
             "- Every check (drift of skills to remove, destinations of skills to add) runs "
             "before any change; one failure changes nothing (exit 4).\n"
             "- A missing or empty install_skills, or a selector not in the catalog, exits 2.\n"
+            "- Skills that a wanted skill needs (meta.needs_skills) count as listed: they are "
+            "installed when nothing provides them and never removed (`note: ... (needed by X)`). "
+            "A missing hook is only warned about. needs.skip leaves a part out (docs/needs.md).\n"
             "- --update (or sync.update: true) also updates the listed managed skills, like "
             "`skills update`; then --force also overwrites drift of the skills being updated. "
             "--no-update overrides sync.update once.\n"
@@ -301,6 +326,8 @@ def _add_remove_command(sub) -> None:
         description=(
             "Remove managed skills chosen by canonical ID, bundle name, or install path (none: "
             "every managed skill). Needs no source, catalog, or network.\n\n"
+            "- A skill that another managed skill needs is removed with a warning "
+            "(docs/needs.md).\n"
             "- Files edited by hand (drift) stop the removal and are listed; --force deletes "
             "them. Files the manifest does not record are deleted with the directory "
             "(a note says so). Directories outside the manifest are never searched.\n"

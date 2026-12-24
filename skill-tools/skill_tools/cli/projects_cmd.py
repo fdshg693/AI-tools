@@ -27,6 +27,7 @@ from ..install.scope import is_home_or_ancestor
 from ..install.store import Store
 from ..models import ConfigError, InstallError
 from ..projects import LedgerEntry, forget_scopes, load_ledger, normalize_root, touch_scopes
+from ..templates.lock import has_template_lock, load_template_lock
 from .arguments import _load_runtime_config
 from .arguments import _examples
 from .report_cmd import _add_report_command, _command_report
@@ -45,8 +46,8 @@ def _add_projects_command(commands) -> None:
         "projects",
         help="show and maintain the ledger of projects skill-tools manages",
         description=(
-            "The ledger (projects.json) records every scope where skill-tools manages skills "
-            "or hooks; --all-projects commands walk it. These commands change only the "
+            "The ledger (projects.json) records every scope where skill-tools manages skills, "
+            "hooks, or templates; --all-projects commands walk it. These commands change only the "
             "ledger, never the projects. What is recorded and how to turn it off: "
             "docs/projects.md."
         ),
@@ -57,7 +58,7 @@ def _add_projects_command(commands) -> None:
 
     list_command = subcommands.add_parser(
         "list",
-        help="list recorded scopes with their skill/hook counts and status",
+        help="list recorded scopes with their skill/hook/template counts and status",
         epilog=_examples("skill-tools projects list", "skill-tools projects list --json"),
     )
     list_command.add_argument("--json", action="store_true", help="write scopes as JSON")
@@ -116,11 +117,12 @@ class ScopeStatus:
     status: str
     skills: int | None = None
     hooks: int | None = None
+    templates: int | None = None
     detail: str | None = None
 
 
 def inspect_scope(entry: LedgerEntry) -> ScopeStatus:
-    """Read a scope's manifest as it is (no journal recovery, no source, no network)."""
+    """Read a scope's manifest and templates lock as they are (no journal recovery, no source, no network)."""
 
     if entry.root is None:
         root, state_dir = Path.home(), global_state_dir()
@@ -132,12 +134,18 @@ def inspect_scope(entry: LedgerEntry) -> ScopeStatus:
         except OSError as exc:
             return ScopeStatus(entry, STATUS_UNREADABLE, detail=str(exc))
     try:
-        if not manifest_path(root, state_dir=state_dir).is_file():
+        has_templates = entry.root is not None and has_template_lock(root)
+        if not has_templates and not manifest_path(root, state_dir=state_dir).is_file():
             return ScopeStatus(entry, STATUS_NO_MANIFEST)
         manifest = load_project_manifest(root, state_dir=state_dir)
     except (InstallError, OSError) as exc:
         return ScopeStatus(entry, STATUS_UNREADABLE, detail=str(exc))
-    return ScopeStatus(entry, STATUS_OK, len(manifest["entries"]), len(manifest["hooks"]))
+    counts = len(manifest["entries"]), len(manifest["hooks"])
+    try:
+        templates = len(load_template_lock(root)) if has_templates else 0
+    except InstallError as exc:  # skills and hooks still work
+        return ScopeStatus(entry, STATUS_OK, *counts, detail=str(exc))
+    return ScopeStatus(entry, STATUS_OK, *counts, templates)
 
 
 def _sorted(entries: tuple[LedgerEntry, ...]) -> list[LedgerEntry]:
@@ -168,6 +176,7 @@ def _command_projects_list(args: argparse.Namespace, cwd: Path) -> int:
                 "status": item.status,
                 "skills": item.skills,
                 "hooks": item.hooks,
+                "templates": item.templates,
                 **({"detail": item.detail} if item.detail else {}),
             }
             for item in statuses
@@ -177,11 +186,12 @@ def _command_projects_list(args: argparse.Namespace, cwd: Path) -> int:
     if not statuses:
         print("(no recorded projects; run `skill-tools projects scan <dir>` to add existing ones)")
         return 0
-    print("scope\troot\tlast_seen\tskills\thooks\tstatus")
+    print("scope\troot\tlast_seen\tskills\thooks\ttemplates\tstatus")
     for item in statuses:
         print(
             f"{item.entry.scope}\t{_root_label(item.entry)}\t{_time(item.entry.last_seen_at)}"
-            f"\t{_count(item.skills)}\t{_count(item.hooks)}\t{item.status}"
+            f"\t{_count(item.skills)}\t{_count(item.hooks)}\t{_count(item.templates)}"
+            f"\t{item.status}"
         )
     for item in statuses:
         if item.detail:
@@ -206,8 +216,14 @@ def _has_manifest(directory: Path) -> bool:
         return False
 
 
+def _is_managed(directory: Path) -> bool:
+    return _has_manifest(directory) or has_template_lock(directory)
+
+
 def find_projects(base: Path, depth: int, store: Store | None = None) -> list[Path]:
-    """Directories under ``base`` (within ``depth`` levels) that hold a skill-tools manifest.
+    """Directories under ``base`` (within ``depth`` levels) that skill-tools manages.
+
+    That is one with a manifest or a templates lock.
 
     Links (symlinks and junctions) are never followed; dependency/cache
     directories and the store are pruned.
@@ -217,7 +233,7 @@ def find_projects(base: Path, depth: int, store: Store | None = None) -> list[Pa
     stack: list[tuple[Path, int]] = [(base, 0)]
     while stack:
         directory, level = stack.pop()
-        if _has_manifest(directory):
+        if _is_managed(directory):
             found.append(directory)
         if level >= depth:
             continue
@@ -240,7 +256,7 @@ def _skip_reason(root: Path, store: Store | None) -> str | None:
     try:
         if not root.is_dir():
             return "missing"
-        if not _has_manifest(root):
+        if not _is_managed(root):
             return "no manifest"
         if is_home_or_ancestor(root):
             return "home or its ancestor; use --global"

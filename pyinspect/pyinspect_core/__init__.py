@@ -8,6 +8,7 @@ from pyinspect_core.config import (
     EXIT_NOT_FOUND,
     EXIT_RUNTIME_ERROR,
     EXIT_SUCCESS,
+    EXIT_SYMBOL_NOT_FOUND,
     EXIT_USAGE,
 )
 from pyinspect_core.inspect import InspectOutcome, run_inspect
@@ -18,6 +19,7 @@ __all__ = [
     "EXIT_NOT_FOUND",
     "EXIT_RUNTIME_ERROR",
     "EXIT_SUCCESS",
+    "EXIT_SYMBOL_NOT_FOUND",
     "EXIT_USAGE",
     "InspectOutcome",
     "run_inspect",

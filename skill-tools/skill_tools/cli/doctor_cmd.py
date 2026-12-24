@@ -29,9 +29,9 @@ from ..device_setup.checks import MANUAL, MISSING
 from ..device_setup.evaluate import SKIPPED, STATES, evaluate_item
 from ..install.scope import InstallScope
 from ..models import SkillToolsError
+from ..needs import skill_requirements
 from ..repo_tools.load import load_repo_tools
 from ..source import LocalSource, display_skill_path
-from ..workflows import skill_requirements
 from .arguments import (
     _add_runtime_arguments,
     _examples,

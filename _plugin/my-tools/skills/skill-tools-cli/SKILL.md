@@ -1,6 +1,6 @@
 ---
 name: skill-tools-cli
-description: ai-tools.yamlに登録済みのAgent Skillを一覧・他プロジェクトへ配置し、スキル・フック・CLIツールを横断検索し、目的別workflowを確認し、repo-hooks.yamlのエージェントフックを配置・登録する`skill-tools` CLIの使い方を説明する。手元のプロジェクトへスキルやフックを導入したい、配布対象やworkflowを確認したい、自然文や本文語彙でスキル・フック・ツールを検索したい、source（local clone / GitHub）やindexの解決結果を確認したい、入れたスキルやフックが黙って動かない・端末に足りない設定を`skill-tools doctor`で調べたい、他リポジトリで使っているスキル・フック・ツールの不具合を直してsource（AIリポジトリのclone）へ反映したい（`skills upstream`・`hooks upstream`・`tools reinstall`）、直せないときに使い方フィードバックを`skill-tools feedback add`で残したい場合に使う。スキルの新規作成は対象外（配置先で直したスキルをsourceへ書き戻す手順は含む）。
+description: ai-tools.yamlに登録済みのAgent Skillを一覧・他プロジェクトへ配置し、スキル・フック・CLIツール・テンプレートを横断検索し、repo-hooks.yamlのエージェントフックを配置・登録し、テンプレートを導入・更新する`skill-tools` CLIの使い方を説明する。手元のプロジェクトへスキル・フック・テンプレートを導入したい、テンプレートの更新で出た衝突を片付けたい、配布対象を確認したい、自然文や本文語彙でスキル・フック・ツールを検索したい、source（local clone / GitHub）やindexの解決結果を確認したい、入れたスキルやフックが黙って動かない・端末に足りない設定を`skill-tools doctor`で調べたい、他リポジトリで使っているスキル・フック・ツールの不具合を直してsource（AIリポジトリのclone）へ反映したい（`skills upstream`・`hooks upstream`・`tools reinstall`）、直せないときに使い方フィードバックを`skill-tools feedback add`で残したい場合に使う。スキルの新規作成は対象外（配置先で直したスキルをsourceへ書き戻す手順は含む）。
 # 前提条件: `skill-tools`コマンドがPATH上にインストール済み（`uv tool install --editable tools/skill-tools`）であり、
 # index search / index build を使う場合は OPENROUTER_API_KEY が設定済みであること。このスキルはインストール・セットアップは一切行わない
 # このスキルの設計意図・前提条件の背景は同階層のREADME.md参照（人間のメンテナ向け）
@@ -14,14 +14,14 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・sourceへの書き戻し・使い方FBの判断基準
-  version: 1.6.0
+  version: 1.10.0
 ---
 
 # skill-tools の使い方
 
-`skill-tools`は`ai-tools.yaml`に登録された plugin / workspace root 配下の`SKILL.md`バンドルを、一覧（`skills list`）・他プロジェクトへの配置（`skills install`）で扱うCLI。スキル・配布するフック・CLIツールは、語彙と意味検索を組み合わせた横断検索（`index search` / `index build`）で探せる。加えて、同じsourceの`repo-tools.yaml`に登録された`tools/`配下のCLIツールを`tools list`/`tools install`で列挙・インストールし、`repo-workflows.yaml`の目的別workflowを表示し、`repo-hooks.yaml`が指すフックカタログのエージェントフックを`hooks`サブコマンドで配置・登録できる。配置先で直したスキル・フックは`skills upstream`／`hooks upstream`でsourceへ書き戻せる。スキル本文の新規作成や、各SSOTへの登録自体は扱わない。
+`skill-tools`は`ai-tools.yaml`に登録された plugin / workspace root 配下の`SKILL.md`バンドルを、一覧（`skills list`）・他プロジェクトへの配置（`skills install`）で扱うCLI。スキル・配布するフック・CLIツール・テンプレートは、語彙と意味検索を組み合わせた横断検索（`index search` / `index build`）で探せる。加えて、同じsourceの`repo-tools.yaml`に登録された`tools/`配下のCLIツールを`tools list`/`tools install`で列挙・インストールし、`repo-hooks.yaml`が指すフックカタログのエージェントフックを`hooks`サブコマンドで配置・登録でき、`repo-templates.yaml`が指すテンプレートを`templates`サブコマンドで導入・更新できる。配置先で直したスキル・フックは`skills upstream`／`hooks upstream`でsourceへ書き戻せる。スキル本文の新規作成や、各SSOTへの登録自体は扱わない。
 
-このスキルは skill-tools 0.23.0 以降（`index search`がフック・ツールも検索し、`--kind`が加わった版）が前提。0.18.0 でコマンドが`skills install`のような「グループ + 動詞」になり、旧名（`install-skills`・`--fb`等）は未知のコマンドとしてエラーになる。`skills upstream`は0.24.0（link方式は0.25.0、`--patch`は0.26.0）、`hooks upstream`は0.27.0、`tools reinstall`と`tools list --json`の`editable`は0.28.0から。各コマンドのフラグ・出力・例の正本は`skill-tools <group> <command> --help`（まとめたものは`tools/skill-tools/docs/cli-reference.md`）で、このスキルはその上での判断基準だけを書く。
+このスキルは skill-tools 0.30.0 以降（`templates install`が同梱のスキル・フックも入れる版）が前提。`skills upstream`・`hooks upstream`・`tools reinstall`と`tools list --json`の`editable`は0.31.0から。0.18.0 でコマンドが`skills install`のような「グループ + 動詞」になり、旧名（`install-skills`・`--fb`等）は未知のコマンドとしてエラーになる。各コマンドのフラグ・出力・例の正本は`skill-tools <group> <command> --help`（まとめたものは`tools/skill-tools/docs/cli-reference.md`）で、このスキルはその上での判断基準だけを書く。
 
 ## 前提条件
 
@@ -117,6 +117,10 @@ skill-tools skills install --global alpha --dry-run
 - **ホーム（またはその親）をプロジェクトのルートにした`skills install` / `skills update`は終了コード`2`で止まる。** ユーザーには`--global`を案内する。以前ホームで入れたものは、ホームで`skills remove`してから`--global`で入れ直す（`skills installed` / `skills remove`はホームでも動く）
 - `--target name[,name...]`を指定すると、同じbundleを複数targetへ配置する。`targets.<name>.destination`がtargetの既定配置先で、`skills.<canonical-id>.destinations.<target>`がskill単位の上書き。target指定時の優先順位は`skills.<id>.destinations.<t>` → `targets.<t>.destination` → `skills.<id>.destination` → `.claude/skills`。`--target`省略時は`skills.<id>.destination` → `.claude/skills`。`skills.<id>.destination`は旧形式ではなく「`--target`を省いたときのスキル個別の配置先」（非推奨ではない）。`--dry-run`の行末に決め手のキーが`(from targets.agents.destination)`の形で付く
 - **既存のskillディレクトリは`--overwrite`なしでは変更しない。** 上書きになる場合はまず`--dry-run`で配置先を確認し、ユーザーに上書き可否を確認してから`--overwrite`を付ける
+- **スキルが必須とするスキル・フックも一緒に入る**（`note: adding ... (needed by X)`）。フックは登録ファイルにも書かれ、以後自動で実行される。`meta.needs_hooks`のあるスキルを入れるときは先に`--dry-run`を見せ、フックが登録されることをユーザーに伝える。入れたくなければ`--no-deps`（不足の警告だけになる）
+- 必須の部品が欠けたら（`status`の`needs-missing`）、**同じ`skills install <skill>`をもう一度実行する**。スキルには触れず、欠けたものだけが入る。このために`--overwrite`を付けない（手元の変更が消える）
+- `pass --agent`と出て終了コード`2`で止まったら、そのスキルを読むエージェントを`--agent`で渡す。推測せず、分からなければユーザーに確認する
+- `related: ...`は関連するスキルの案内で、不足ではない。勝手に入れない
 - `--dry-run`はコピーせず、target指定時には`would install<TAB>source path<TAB>canonical ID<TAB>target名<TAB>最終相対path`をtargetごとに表示する。target未指定時の既存出力は変わらない
 - 全bundle×targetをstagingしてから置換し、途中で失敗したら完了済みの置換をrollbackする。project単位lockでinstallを直列化し、lock内でもdestinationを再検証する。中途半端な状態を手で片付ける前提で組まない
 - **ローカルsourceのコピーでは`.venv`/`__pycache__`/`node_modules`等の生成物を同梱しない。** 判定は`tools/skill-tools/.gitignore`（除外、gitignore構文）と`tools/skill-tools/.skill-tools`の`include:`（復帰）で決まり、利用側で推測しない。`include:`は出荷時`uv.lock`のみで、`.env`は既定除外（コピーさせたい場合だけ利用者が追記する）
@@ -168,6 +172,7 @@ skill-tools skills sync --update --dry-run
 
 - 入れたいスキルを設定のトップレベル`install_skills: [self, <canonical ID>, <name>, ...]`に書くと、`skills sync`が未管理のものを入れ、manifestにあって一覧から外れたものを消す。既存の管理スキルは既定では触らない（更新は`skills update`）。手で置いたスキルは消さない
 - **「設定どおりに全部揃えたい（中身も最新に）」なら`skills sync --update`。** 追加・削除に加えて、一覧に残る管理スキルを`skills update`と同じく更新する。drift検査は全段を先に済ませてから削除→更新→追加の順に適用する。`--update`のときの`--force`は更新するスキルの手編集も上書きするので、必ず先に`--dry-run`を見せる。毎回更新したいなら設定`sync: {update: true}`（`--no-update`で打ち消し。0.10.x以前のskill-toolsはこのキーで止まる）。`--locked`とは併用不可（終了コード`2`）
+- **スキルが必須とするスキル（`meta.needs_skills`）は、一覧に無くても入れて残す**（`note: adding|keeping ... (needed by X)`）。消したいときは一覧から外すのではなく、必要とする側を外すか、設定`needs.skip`に理由を付けて書く。必須のフックは入れず警告するので、出た`hooks install`のコマンドをユーザーに確認して実行する。`status`は不足を`needs-missing`で出す。導入済みのテンプレートが同梱するスキルも消さない（足しはしない）。0.27.x以前は`needs`のある設定で止まる。詳細は`tools/skill-tools/docs/needs.md`
 - リポジトリが`skill-tools.example.yaml`のようなサンプルに一覧を持っているなら、clone後は`cp skill-tools.example.yaml skill-tools.yaml && skill-tools skills sync`で揃える。個別に`skills install`を打ち直さない
 - 消すスキルにdriftがある・入れる先に未管理のディレクトリがある・一覧にカタログ外の選択子がある場合は、何も変えずに止まる（`--force` / `--overwrite`は`skills remove` / `skills install`と同じ意味）。`install_skills`が無い・空なら終了コード`2`
 - プロジェクトの一覧はグローバルの一覧を丸ごと置き換える（連結しない）。方式は`install_mode`、配置先は`--target`なしの`skills install`と同じ
@@ -206,7 +211,7 @@ skill-tools projects report --kind hook --json
 - 台帳（`projects.json`）は管理操作が成功するたびに自動で記録される。**台帳ができる前（0.9.0より前）から使っているプロジェクトは載らない**ので、`projects scan <dir>`で取り込む。走査先は必ず明示する（ドライブ全体を指定しない）。`--mode link`で入れたプロジェクトは`projects scan --from-store`でも拾える
 - `projects prune`はディレクトリやmanifestが消えたスコープを台帳から外すだけで、プロジェクトのファイルもイベント記録も触らない。外付けドライブのプロジェクトも外れ得るので先に`--dry-run`
 - **「全プロジェクトのスキル・フックを最新にしたい」ときは、まず`status --all-projects`で古い・drift・source違いを確認してから`skills update --all-projects` / `hooks update --all-projects`（設定どおりに揃えるなら`skills sync --all-projects --update`）。** 先に`--dry-run`を付けて結果をユーザーに見せる。各プロジェクトはそれぞれの`skill-tools.yaml`で動き、1つ失敗しても残りを続け、最後に最大の終了コードで終わる。`--all-projects`に`--source` / `--config`などの上書きは付けられない（終了コード`2`）。1プロジェクトだけなら`status`（`--project-dir`）。詳細は`tools/skill-tools/docs/projects.md`
-- **「どのスキルがよく使われているか・使われていないか」と聞かれたら`projects report`。** スキルごとに、今入れているスコープ数（`current`。プロジェクト / `--global`）・管理外のコピーを持つスコープ数（`unmanaged`）・累計の`install` / `remove` / `update`回数を出し、カタログにあって一度も入れていないスキルも0件で出る（`--sort total`で回数順、`--since YYYY-MM-DD`で期間、`--kind hook`でフック）。**呼び出し回数ではなくインストール数の指標**で、範囲はこのPCだけ、と添えて答える。`--offline`はsourceを読まない代わりに未導入と管理外のコピーを出さない。一覧に数を並べるだけなら`skills list --with-counts`
+- **「どのスキルがよく使われているか・使われていないか」と聞かれたら`projects report`。** スキルごとに、今入れているスコープ数（`current`。プロジェクト / `--global`）・管理外のコピーを持つスコープ数（`unmanaged`）・累計の`install` / `remove` / `update`回数を出し、カタログにあって一度も入れていないスキルも0件で出る（`--sort total`で回数順、`--since YYYY-MM-DD`で期間、`--kind hook`でフック、`--kind template`でテンプレート）。**呼び出し回数ではなくインストール数の指標**で、範囲はこのPCだけ、と添えて答える。`--offline`はsourceを読まない代わりに未導入と管理外のコピーを出さない。一覧に数を並べるだけなら`skills list --with-counts`
 - 台帳は絶対パスを含むローカルファイルで、外へは送られない。ただし0.20.0からは、操作の記録（絶対パスを除く）と`feedback add`の本文が既定で収集APIへ送られる。送信を止めたいユーザーにはグローバル設定の`telemetry: {enabled: false}`か`SKILL_TOOLS_TELEMETRY_DISABLE=1`を案内する（状態は`config show`の`telemetry.enabled`）。ローカルの記録を止めたいユーザーにはグローバル設定の`projects: {record: false}`か`SKILL_TOOLS_PROJECTS_DISABLE=1`を案内する（プロジェクトの`skill-tools.yaml`に書いても効かない）。詳細は`tools/skill-tools/docs/projects.md`
 
 ## `tools list` / `tools install` / `tools reinstall` — repo-tools.yaml のCLIツール
@@ -226,20 +231,6 @@ skill-tools tools reinstall aim2 --dry-run
 - あるツールのコマンドが非ゼロ終了すると、そこで停止し`install failed for <name> (exit N)`を出す。後続ツールは実行されない。失敗コマンド自体の出力はそのまま標準出力/標準エラーへ流れる
 - `--json`の`editable`は、installコマンドに`--editable`があるか（`uv tool install --editable`のもの）。`true`ならsourceのツールを直した時点で全プロジェクトに効き、`false`（`pnpm add -g .`など）なら直した後に`tools reinstall <name>`が要る。`tools reinstall`は名前が必須で、editableなツールは`skip`する（`--force`で実行）。最後にツールのパスのgitリポジトリと`git status --short`を出す
 - このCLIが扱うのは列挙と実行だけ。`repo-tools.yaml`への登録や`install`文字列の修正はしない（SSOTは`repo-tools.yaml`自身）
-
-## `workflows list` / `workflows show` — 目的から組み合わせを確認
-
-```powershell
-skill-tools workflows list
-skill-tools workflows show microsoft-official-research
-skill-tools workflows show multi-source-web-research --json
-```
-
-- `repo-workflows.yaml`をlocal sourceから読み、用途に応じたskill/toolの順序、optional/choice分岐、when/handoffを表示する。GitHub sourceでは非対応
-- Workflowはcanonical `SKILL.md` IDと`repo-tools.yaml` keyを参照する。表示時にskillの`requires_skills`を再帰解決し、必要なtoolとenvironmentも表示する
-- workflowが参照するskill closureについて、`requires_skills`は同じsource catalogにあるskill名だけ再帰解決する。catalog外の依存はsource外前提として対象に含めず、無関係なskillのcycleは表示に影響しない
-- `--json`はworkflow listでは配列、showでは単一objectを返す。未知のworkflow ID・不正schema・unknown参照・重複ID・prerequisite cycleはエラー（終了コード`2`）
-- list/showは参照表示だけで、外部API、installer、tool shell commandを実行しない
 
 ## `hooks` — エージェントフックの配置と登録
 
@@ -269,6 +260,33 @@ skill-tools hooks installed --global
 - プロジェクトと`--global`の両方に同じフックを入れると二重に発火する（skill-toolsは検出しない）。どちらか一方にする
 - ホーム（またはその親）をプロジェクトのルートにした`hooks install` / `hooks update`は終了コード`2`で止まり、`--global`を案内する
 
+## `templates` — リポジトリにコピーして使うフォルダの導入と更新
+
+```powershell
+skill-tools templates list
+skill-tools templates install plans --dry-run
+skill-tools templates install plans
+skill-tools templates update --dry-run
+skill-tools templates diff plans plans/guides
+```
+
+テンプレート（プラン運用、設計判断の記録など）は、実体をプロジェクトにコミットして使う。導入先で書き足して育てるものなので、更新はファイルごとに手元の変更を見分ける。判定の表と記録の形は`tools/skill-tools/docs/templates.md`。
+
+- **導入したら、ファイルと`skill-tools.templates.lock`を一緒にコミットし、`next:`の案内を実行する。** ルートの`AGENTS.md`への1行は自動では書かれない。`.skill-tools/`はgitignoreする
+- **テンプレートが同梱するスキル・フックも一緒に入る**（`note: adding ... (needed by the template X)`）。フックは登録され、以後自動で実行される。先に`--dry-run`を見せ、フックがあればユーザーに伝える。入れたくなければ`--no-deps`。ツールは入らないので、出た`tools install`のコマンドをユーザーに確認して実行する
+- `status`の`bundle-missing`は同梱の部品が無いだけで、対応は必須ではない。入れるなら出ているコマンド（同じ`templates install`）を実行する。テンプレートのファイルには触れない。要らなければ設定`needs.skip`に理由を付けて書く
+- 手でコピー済みのフォルダにも、同じ`templates install`（場所が違えば`--to`）を使う。違うファイルだけが衝突になる
+- 自分のプランや記録、`AGENTS.md`の「導入先固有の運用」以降は更新で変わらない。導入先の決まりはその節に書けば衝突しない
+- **終了コード`4`で`conflict:`が出たら、失敗ではなく、残りは取り込み済み。** 差分（`-`が手元、`+`が上流）を読んで、ファイルごとに`templates update <name>`へ次を付ける
+  - 手元の変更が整形だけ・不要 → `--theirs PATH`（手元の変更は消える）
+  - 両方要る → 手で統合してから`--ours PATH`
+  - 今後も自分で持つ・消したままにする → `--local PATH`
+- `--theirs-all`は、全部の衝突の差分をユーザーか自分が確かめてから使う。意図した変更か分からないものは、捨てる前にユーザーに確認する
+- `held`はメジャー更新の見送り。表示された「導入先の作業」を読み、作業ごとユーザーに確認してから`--major`を付ける
+- `keep-seed`・`seed-changed`は導入先のファイルなので書き換わらない。要る変更だけ`templates diff <name> PATH`を見て手で取り込む
+- 状態は`skill-tools status`。`customized`は手元の変更があるだけで、対応は要らない
+- テンプレート自体を直すのはこのスキルの対象外。source側の`templates/core/VERSIONING.md`に従う
+
 ## `doctor` — 端末に足りない設定を調べる
 
 ```powershell
@@ -295,18 +313,18 @@ skill-tools index search --query "ローカルでベクトル検索したい" --
 skill-tools index search --query "応答が終わったら通知したい" --kind hook --kind tool
 ```
 
-- **既定ではスキル・配布するフック・`repo-tools.yaml`のツールをまとめて順位付けする。** 何で解決できるか分からないときは`--kind`を付けない。読み込むスキルを探すなど、欲しい種類が決まっているときは`--kind skill|hook|tool`（繰り返し可）で絞る。全種類の検索で目当てが埋もれたときも、種類を絞ると上がることがある
-- 結果の`kind`で次のコマンドを選び、`canonicalId`をそのまま渡す: `skill`→`skills install`、`hook`→`hooks install --agent <agent>`（対応エージェントは`--json`の`agents`）、`tool`→`tools install`。**GitHub sourceではツールを検索できても`tools install`はできない**ので、cloneしてlocal sourceにする必要があるとユーザーに伝える
-- `--kind`が未知の引数としてエラー（終了コード`2`）になるのはCLIが0.23.0より古いため。`index build`では直らないので、skill-toolsの更新を案内する
-- `index build`が`warning: hooks（tools） are left out of the index ...`を出したら、その種類は検索に出ない。多くはサブモジュールの未初期化。スキルの検索はそのまま使える
+- **既定ではスキル・配布するフック・`repo-tools.yaml`のツール・テンプレートをまとめて順位付けする。** 何で解決できるか分からないときは`--kind`を付けない。読み込むスキルを探すなど、欲しい種類が決まっているときは`--kind skill|hook|tool|template`（繰り返し可）で絞る。全種類の検索で目当てが埋もれたときも、種類を絞ると上がることがある
+- 結果の`kind`で次のコマンドを選び、`canonicalId`をそのまま渡す: `skill`→`skills install`、`hook`→`hooks install --agent <agent>`（対応エージェントは`--json`の`agents`）、`tool`→`tools install`。`template`（プランや設計判断の記録など、リポジトリにコピーして使うフォルダ）→`templates install`（上の「`templates`」）。**GitHub sourceではツールを検索できても`tools install`はできない**ので、cloneしてlocal sourceにする必要があるとユーザーに伝える
+- `--kind`が未知の引数、または`template`が選べない値としてエラー（終了コード`2`）になるのはCLIが古いため（順に0.23.0・0.24.0より前）。`index build`では直らないので、skill-toolsの更新を案内する
+- `index build`が`warning: hooks（tools・templates） are left out of the index ...`を出したら、その種類は検索に出ない。多くはサブモジュールの未初期化。スキルの検索はそのまま使える
 
-- `index search`は**保存済みsnapshotだけ**を見る。GitHub sourceでもbranchを取り直さないので、スキル・フック・ツールを足した・変えた直後の結果が欲しいなら先に`index build`を走らせる
+- `index search`は**保存済みsnapshotだけ**を見る。GitHub sourceでもbranchを取り直さないので、項目を足した・変えた直後の結果が欲しいなら先に`index build`を走らせる
 - `index build`が書くのはCLI専用のグローバルindexだけ。`skills-site`側のindexは読み書きしない（そちらを更新する目的でこのコマンドを使わない）
 - **indexは既定で7日間キャッシュされる。** ただし各`index build`実行時に登録項目の本文hash・埋め込みmetadata hash・表示用の情報を確認するため、変更は期間内でも反映される。変更が無く7日以内なら`Index is up to date: ...`を出し終了コード`0`で終わる。項目の追加・本文変更・metadata変更を反映するために`--force`は不要（日数を変えるなら`--max-age-days N`、`0`は常に再生成）
-- 再生成が走っても全件を埋め込み直すわけではない。埋め込み対象は各項目の`name`と`description`だけで、本文（`SKILL.md`・ツールの`README.md`）は埋め込みAPIへ送られず、name/descriptionが変わっていない行は前回のベクトルを再利用する。本文は指定index pathのローカルcacheにだけ保持される。本文サイズが1 MiBを超える項目は語彙検索対象外になりstderrに警告する。本文をcacheから破棄するにはindexファイルを削除する
+- 再生成が走っても全件を埋め込み直すわけではない。埋め込み対象は各項目の`name`と`description`だけで、本文（`SKILL.md`・ツールとテンプレートの`README.md`）は埋め込みAPIへ送られず、name/descriptionが変わっていない行は前回のベクトルを再利用する。本文は指定index pathのローカルcacheにだけ保持される。本文サイズが1 MiBを超える項目は語彙検索対象外になりstderrに警告する。本文をcacheから破棄するにはindexファイルを削除する
 - `index search`はpure-Python BM25のUnicode語彙検索と既存の意味検索をRRFで統合する。`score`はRRFの値で最大でも約0.033なので、値の大きさで足切りせず順位と内容で選ぶ。JSONは`canonicalId`と一致語周辺の最大240文字の`snippet`を含み、tableにも`canonical_id`と`snippet`を表示する。本文全文やsnippetをrun logに記録しない。旧index schemaは`index build`で再構築する
 - **index未作成・APIキー未設定・別sourceのindexは非ゼロ終了**であり、空結果として扱わない。一方、fingerprint不一致とindexの古さはstderrの警告にとどまり検索は成功するので、警告だけを理由に`index build`をやり直さない。ただし`warning: N of M result(s) are not in the source's current catalog`（local sourceだけ）が出たら、警告の末尾に列挙されたID（`--json`なら`inSourceCatalog: false`の結果）は各`install`で見つからないので、`index build`してから検索し直す
-- `--json`は`kind` / `score` / `canonicalId` / `path` / `name` / `description` / `tool` / `plugin` / `status` / `snippet` / `inSourceCatalog`を返す（`tool`・`plugin`・`status`はスキル以外では`null`。`tool`は対応AIツールで、CLIツール名ではない）。フックには`agents`、ツールには`install`も付く。`path`はlocalなら絶対パス、GitHubならblob URL、`canonicalId`はスキルがsource repo相対の`SKILL.md` path、フックがフックID、ツールが登録名。table表示は`score` / `kind` / `canonical_id` / `path` / `name` / `snippet`の順。snippetは語彙一致がある場合だけ出る
+- `--json`は`kind` / `score` / `canonicalId` / `path` / `name` / `description` / `tool` / `plugin` / `status` / `snippet` / `inSourceCatalog`を返す（`tool`・`plugin`・`status`はスキル以外では`null`。`tool`は対応AIツールで、CLIツール名ではない）。フックには`agents`、ツールには`install`、テンプレートには`version`と`installTo`も付く。`path`はlocalなら絶対パス、GitHubならblob URL、`canonicalId`はスキルがsource repo相対の`SKILL.md` path、フックがフックID、ツールが登録名、テンプレートが名前。table表示は`score` / `kind` / `canonical_id` / `path` / `name` / `snippet`の順。snippetは語彙一致がある場合だけ出る
 - local sourceのファイル列挙は`git ls-files`（チェックアウト済みのサブモジュールの中も列挙する）。git管理下でないディレクトリではディレクトリ走査へフォールバックし、gitignoreを解釈しないぶん`config show`のfingerprint計算が遅くなる。install時のコピー対象はこの列挙に加えてバンドルコピーの除外/包含ポリシー（`tools/skill-tools/.gitignore`と`.skill-tools`）で絞られる
 
 このリポジトリ内での作業開始時に「関連スキルを探してTODOへ組み込む」流れ自体は`discovering-skills`（`maintenance/plugin/skills/discovering-skills/`）が持つ。検索を手順の一部として回すならそちらに従い、このスキルはCLI単体の使い方として参照する。
@@ -319,6 +337,7 @@ skill-tools index search --query "応答が終わったら通知したい" --kin
 | `2`    | catalog / configuration / index                                                                                      | `config show`で採用設定とindexの状態を確認。index未作成なら`index build`                                                                                        |
 | `3`    | source（clone パス不正、GitHub取得失敗、`upstream`の対象がlocal sourceでない等）                                     | source設定・ネットワーク・refを確認。`upstream`なら`--patch`で差分を取る                                                                                        |
 | `4`    | install（skill・フックの配置失敗、`tools install`のコマンド失敗・GitHub source、`upstream`の衝突・書き戻せない変更） | 配置先の権限・既存ディレクトリ（rollback済み）、または`install`コマンドの出力・source種別を確認。`upstream`は出力の衝突・理由を見せ、`--force`か`--patch`を選ぶ |
+| `4`    | `templates install` / `update`の衝突                                                                                 | 残りは取り込み済み。上の「`templates`」の手順で片付ける                                                                                                         |
 | `5`    | `status --exit-code`・`doctor --exit-code`が要対応を見つけた                                                         | 失敗ではなく判定結果。一覧の項目を直す                                                                                                                          |
 | `1`    | その他（APIキー未設定など）                                                                                          | メッセージに従う。`index search`系ならAPIキーを確認                                                                                                             |
 
@@ -360,7 +379,7 @@ skill-tools skills upstream alpha --patch > alpha.patch
 
 ## `feedback` — 使い方フィードバックを残す
 
-直して`upstream`できない、または直すのがこの場の作業でないときの手段。スキル・ツール・workflow・フックの使い方への不満、誤案内、抜け、紛らわしいエラーをユーザーが指摘したとき、またはエージェント自身がスキルの説明（手順・判断基準・コマンド例）と実挙動のずれ・誤り・抜けに気づいたときに使う。**気づいたその場で、作業の区切りを待たずに**次で保存する。チャットに残すだけで終わらせない。
+直して`upstream`できない、または直すのがこの場の作業でないときの手段。スキル・ツール・フック・テンプレートの使い方への不満、誤案内、抜け、紛らわしいエラーをユーザーが指摘したとき、またはエージェント自身がスキルの説明（手順・判断基準・コマンド例）と実挙動のずれ・誤り・抜けに気づいたときに使う。**気づいたその場で、作業の区切りを待たずに**次で保存する。チャットに残すだけで終わらせない。
 
 ```powershell
 skill-tools feedback list <name>          # 書く前に、同じ指摘が open で残っていないか確かめる
@@ -372,9 +391,10 @@ echo "..." | skill-tools feedback add <name> --title "<要点を1行>"
 - `--title`は「何が・どう困るか」を1行で（例: `feedback list の --since が UTC 基準だと書かれていない`）。省略すると本文の最初の行が題名になり、`feedback list`で見分けにくくなる
 - 書いた時点のsourceの版・実際に入っていた版・skill-tools自身の版は自動で記録される。本文に書き写さなくてよい
 - **題名と本文は、既定で収集APIにもそのまま送られる**（設定したユーザー名とスキルの版も付く）。秘密・絶対パス・顧客情報を書かない。止め方は「`projects`」の節のとおりで、今の状態は`config show`の`telemetry.enabled`に出る
-- `<name>`はスキル名・ツール名・workflow ID・フックID（`skill-tools hooks list --all`に出るもの）。`--kind`を省略すると4種すべてから探す。同名で曖昧なら保存せず終了コード`2`で候補が出るので、`--kind skill|tool|workflow|hook`か、スキルならcanonical IDで指定し直す
+- `<name>`はスキル名・ツール名・フックID（`skill-tools hooks list --all`に出るもの）・テンプレート名（`skill-tools templates list`）。`--kind`を省略すると4種すべてから探す。同名で曖昧なら保存せず終了コード`2`で候補が出るので、`--kind skill|tool|hook|template`か、スキルならcanonical IDで指定し直す
 - ツールを使って出た不満は、スキルではなく**ツール名**宛てにする。スキルとツールのどちらの問題か迷ったら、直す対象のほうに残す
 - 配布されたフックの不具合（通知が二重に出る、誤って止められる等）は、`skill-tools`ではなく**フックID**宛てにする。`skill-tools`宛てにするのは、`hooks install`などCLI側の問題だけ
+- 導入したテンプレートのルール・ガイド・lintの問題は**テンプレート名**宛て。導入先で書き足した部分の問題は、その場で直せばよくFBにしない
 - 本文は`--text`、またはパイプ（標準入力）。成功すると保存したファイルの絶対パスだけが出る
 - その場でするのはFBを残すところまで（前節の`upstream`を頼まれた・了承を得た場合を除く）。保存したFBを材料にスキル・ツールを自動改稿しない（直すのは別の作業）。FBファイルの削除・移動もこのスキルの仕事ではない
 - FBの指摘を直すよう頼まれて直したら、そのコミットの後に`skill-tools feedback resolve <path> --as fixed --fixed-in <直した版>`で対応済みにする。直さないと決めたものは`--as wontfix|invalid|duplicate --note "<理由>"`。`fixed`では`--fixed-in`が必須。フックには版が無いので、直したコミットを書く

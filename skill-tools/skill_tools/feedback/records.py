@@ -26,7 +26,12 @@ import yaml
 from ..fs_links import is_link_like
 from ..models import ConfigError, SkillToolsError
 
-KIND_DIRS = {"skill": "skills", "tool": "tools", "workflow": "workflows", "hook": "hooks"}
+KIND_DIRS = {
+    "skill": "skills",
+    "tool": "tools",
+    "hook": "hooks",
+    "template": "templates",
+}
 _DIR_KINDS = {folder: kind for kind, folder in KIND_DIRS.items()}
 
 FRONTMATTER_KEYS = (

@@ -86,6 +86,7 @@ def test_help_lists_subcommands_under_groups(capsys: pytest.CaptureFixture[str])
         "search",
         "report",
         "workflow",
+        "workflows",
         "fb",
     ],
 )

@@ -375,14 +375,37 @@ def _parse_doctor(data: object) -> DoctorConfig:
         return DoctorConfig(profile)
     if not isinstance(skip, dict):
         raise ConfigError("doctor.skip must map item ids to the reason for skipping them")
+    return DoctorConfig(profile, _parse_reasons(skip, "doctor.skip", "item ids"))
+
+
+def _parse_reasons(skip: dict[Any, Any], label: str, keys: str) -> dict[str, str]:
     reasons: dict[str, str] = {}
-    for item_id, reason in skip.items():
-        if not isinstance(item_id, str) or not item_id:
-            raise ConfigError("doctor.skip keys must be item ids")
+    for name, reason in skip.items():
+        if not isinstance(name, str) or not name:
+            raise ConfigError(f"{label} keys must be {keys}")
         if not isinstance(reason, str) or not reason.strip():
-            raise ConfigError(f"doctor.skip.{item_id} needs a reason (a non-empty text)")
-        reasons[item_id] = " ".join(reason.split())
-    return DoctorConfig(profile, reasons)
+            raise ConfigError(f"{label}.{name} needs a reason (a non-empty text)")
+        reasons[name] = " ".join(reason.split())
+    return reasons
+
+
+def _parse_needs(data: object) -> dict[str, str]:
+    """``needs.skip``: needed skills and hooks to do without, each with the reason."""
+
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        raise ConfigError("needs must be a mapping")
+    unknown = set(data) - {"skip"}
+    if unknown:
+        names = ", ".join(sorted(map(str, unknown)))
+        raise ConfigError(f"needs contains unknown keys: {names}")
+    skip = data.get("skip")
+    if skip is None:
+        return {}
+    if not isinstance(skip, dict):
+        raise ConfigError("needs.skip must map skill names or hook ids to the reason")
+    return _parse_reasons(skip, "needs.skip", "skill names or hook ids")
 
 
 def _parse_config(data: dict[str, Any], path: Path | None) -> SkillToolsConfig:
@@ -400,6 +423,7 @@ def _parse_config(data: dict[str, Any], path: Path | None) -> SkillToolsConfig:
         "install_skills",
         "lockfile",
         "sync",
+        "needs",
         "projects",
         "telemetry",
         "doctor",
@@ -469,5 +493,6 @@ def _parse_config(data: dict[str, Any], path: Path | None) -> SkillToolsConfig:
         install_skills=_parse_install_skills(data.get("install_skills")),
         lockfile=_parse_lockfile(data.get("lockfile", False)),
         sync_update=_parse_sync(data.get("sync")),
+        needs_skip=_parse_needs(data.get("needs")),
         config_path=path,
     )

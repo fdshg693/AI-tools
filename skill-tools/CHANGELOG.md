@@ -8,41 +8,118 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
-## 0.28.0 - 2026-12-21
-
-### Added
-
-- `tools list --json` の各ツールに `editable` を足した。install コマンドに `--editable` があれば `true` で、source の clone をそのまま実行しているので、直した時点で反映される。`false`（`pnpm add -g .` やビルドが要るもの）は直した後に入れ直しが要る。
-- `tools reinstall <name>...` で、source を直したツールの install コマンドをもう一度実行できる。名前の指定は必須。editable なツールは入れ直さずに `skip` と出す（`--force` で実行、`--dry-run` で実行せずに表示）。最後に、ツールごとにそのパスが属する git リポジトリと `git status --short` を標準エラーに出し、コミット先を示す。
-
-## 0.27.0 - 2026-12-21
-
-### Added
-
-- `hooks upstream` で、配置先で直したフックのファイルを、元のソース（agent-tooling の `scenarios/`・adapter・共通モジュール）へ書き戻せる。カタログの `sourcemap.json` で差分を元のソースの行へ対応させ、source の `build` で配布ファイルを作り直し、作り直したファイルが配置先と一致したときだけ manifest のハッシュを付け直す。一致しない・ビルドが失敗したときは元のソースを戻して再ビルドし、終了コード 4 で止まる。
-- source の配布ファイルもインストール後に変わっていたら衝突として止まる（`--force` で今のソースに当てる）。ビルダーが書いた行への変更・`sourcemap.json` の無いカタログ・`generated/` の未コミットの変更・ビルドに要るツールが無いときも終了コード 4。登録エントリの手編集は書き戻さず `hook.yaml` を直すよう案内する。
-- `hooks upstream --patch [FILE]` で、元のソースのパスに読み替えた git 形式の差分を出せる。対応できなかった変更は配布ファイルのパスのまま印を付けて残す。
-
-## 0.26.0 - 2026-12-21
-
-### Added
-
-- `skills upstream --patch [FILE]` で、source にも manifest にも書かずに、インストール時の中身から配置先の中身への差分を git 形式で標準出力（`FILE` を付けたらそのファイル）へ出せる。パスは source のルートからの相対なので、source のリポジトリで `git apply` するか、`feedback add` の本文に貼って渡せる。GitHub source（インストール時に記録した commit と比べる）・別の clone から入れた entry・衝突した entry にも使える。link 方式の entry はストアのコピーとの差分になる。
-- `--patch` では、インストール後に source 側も変わっていて元の中身が無いファイルを `base unavailable`、UTF-8 で読めないファイルを `binary` として外し、stderr に出す。`--include-new`・`--include-deleted` は書き戻すときと同じに効く。`--force` とは併用できない（終了コード 2）。
-- GitHub source・別の source の entry・衝突で止まったときの案内に、`--patch` を足した。
-
-## 0.25.0 - 2026-12-21
-
-### Added
-
-- `skills upstream` が link 方式（`--mode link`）のスキルも書き戻す。編集が入っているストアのコピーを、ストアの記録したハッシュを基準に copy 方式と同じ 3 者比較で source へ書き戻し、ストアの記録を付け直す。同じストアを指す全プロジェクトの `skills update`・`store update` が drift で止まらなくなる。プロジェクト側の entry は変わらない。ストアの記録の付け直しに失敗したときは終了コード 4 で、source に書いた分を戻す。
-
-## 0.24.0 - 2026-12-21
+## 0.31.0 - 2026-12-25
 
 ### Added
 
 - `skills upstream` で、配置先（プロジェクト・`--global`）で直した copy 方式のスキルのファイルを、設定中の local source（この端末の clone）のスキルのディレクトリへ書き戻せる。配置先・source・インストール時に記録したハッシュの 3 者を比べ、source 側も変わっていたファイルは衝突として何も書かずに終了コード 4 で止まる（`--force` で配置先の内容を優先）。書き戻したファイルのハッシュを manifest に記録し直すので、次の `skills update` は drift で止まらない。
-- `skills upstream` は、配置先で消したファイルは `--include-deleted`、新しく作ったファイルは `--include-new` を付けたときだけ source に反映する。`.skill-tools` の `include:` で入ったファイル（`.env` など）は書き戻さない。git のコミットはしない。書いたファイルが属する git リポジトリと、版を上げてコミットする案内を出す。link 方式の entry と GitHub source はこの版では扱わない。
+- `skills upstream` は、配置先で消したファイルは `--include-deleted`、新しく作ったファイルは `--include-new` を付けたときだけ source に反映する。`.skill-tools` の `include:` で入ったファイル（`.env` など）は書き戻さない。git のコミットはしない。書いたファイルが属する git リポジトリと、版を上げてコミットする案内を出す。
+- `skills upstream` が link 方式（`--mode link`）のスキルも書き戻す。編集が入っているストアのコピーを、ストアの記録したハッシュを基準に copy 方式と同じ 3 者比較で source へ書き戻し、ストアの記録を付け直す。同じストアを指す全プロジェクトの `skills update`・`store update` が drift で止まらなくなる。プロジェクト側の entry は変わらない。ストアの記録の付け直しに失敗したときは終了コード 4 で、source に書いた分を戻す。
+- `skills upstream --patch [FILE]` で、source にも manifest にも書かずに、インストール時の中身から配置先の中身への差分を git 形式で標準出力（`FILE` を付けたらそのファイル）へ出せる。パスは source のルートからの相対なので、source のリポジトリで `git apply` するか、`feedback add` の本文に貼って渡せる。GitHub source（インストール時に記録した commit と比べる）・別の clone から入れた entry・衝突した entry にも使える。link 方式の entry はストアのコピーとの差分になる。
+- `--patch` では、インストール後に source 側も変わっていて元の中身が無いファイルを `base unavailable`、UTF-8 で読めないファイルを `binary` として外し、stderr に出す。`--include-new`・`--include-deleted` は書き戻すときと同じに効く。`--force` とは併用できない（終了コード 2）。
+- GitHub source・別の source の entry・衝突で止まったときの案内に、`--patch` を足した。
+- `hooks upstream` で、配置先で直したフックのファイルを、元のソース（agent-tooling の `scenarios/`・adapter・共通モジュール）へ書き戻せる。カタログの `sourcemap.json` で差分を元のソースの行へ対応させ、source の `build` で配布ファイルを作り直し、作り直したファイルが配置先と一致したときだけ manifest のハッシュを付け直す。一致しない・ビルドが失敗したときは元のソースを戻して再ビルドし、終了コード 4 で止まる。
+- source の配布ファイルもインストール後に変わっていたら衝突として止まる（`--force` で今のソースに当てる）。ビルダーが書いた行への変更・`sourcemap.json` の無いカタログ・`generated/` の未コミットの変更・ビルドに要るツールが無いときも終了コード 4。登録エントリの手編集は書き戻さず `hook.yaml` を直すよう案内する。
+- `hooks upstream --patch [FILE]` で、元のソースのパスに読み替えた git 形式の差分を出せる。対応できなかった変更は配布ファイルのパスのまま印を付けて残す。
+- `tools list --json` の各ツールに `editable` を足した。install コマンドに `--editable` があれば `true` で、source の clone をそのまま実行しているので、直した時点で反映される。`false`（`pnpm add -g .` やビルドが要るもの）は直した後に入れ直しが要る。
+- `tools reinstall <name>...` で、source を直したツールの install コマンドをもう一度実行できる。名前の指定は必須。editable なツールは入れ直さずに `skip` と出す（`--force` で実行、`--dry-run` で実行せずに表示）。最後に、ツールごとにそのパスが属する git リポジトリと `git status --short` を標準エラーに出し、コミット先を示す。
+
+## 0.30.0 - 2026-12-24
+
+### Added
+
+- テンプレートが、一緒に使うスキル・フック・ツールを `template.toml` の `[bundle]` に書ける。詳しくは [docs/templates.md](docs/templates.md#一緒に入る部品bundle)。0.29.x 以前は警告して無視する（0.26.0 以前はエラーになる）。
+- `templates install --no-deps`: 同梱のスキル・フックを入れず、名前を知らせるだけにする。`--agent a,b`: 同梱のフックを登録するエージェントを指定する。
+- `status` が、入っていない同梱の部品を `bundle-missing` の行で、直すコマンドとともに出す（`--json` では `bundles`）。要対応には数えない。
+- `templates update` が、入っていない同梱の部品を知らせる。
+- `templates list --json` と `index search --json` に `bundle` が載る。検索結果に出るのは `index build` をし直してから。
+
+### Changed
+
+- **`templates install` が、同梱のスキル・フックと、そのスキルが必須とする部品も入れる**。フックは登録ファイル（`.claude/settings.json` など）にも書く。ツールは導入コマンドを案内する。
+- 導入済みのテンプレートへの `templates install` は、同梱の部品が欠けていれば、テンプレートのファイルには触れずに欠けたものだけを入れる。欠けが無ければ、これまでどおり止まる。
+- `skills sync`・`hooks sync` が、導入済みのテンプレートに同梱の部品を消さない。消すものがあるのに `skill-tools.templates.lock` か source のテンプレートを読めないときは、何も消さずに止まる。
+- `skills sync --locked` が、lockfile にある同梱のスキルを、`install_skills` に無くても入れる。
+
+## 0.29.0 - 2026-12-24
+
+### Added
+
+- `skills install --no-deps`: 必須のスキル・フックを入れず、不足を警告するだけにする。
+- `skills install --agent a,b`: 必須のフックを登録するエージェントを指定する。
+- `skills install` が、関連するスキル（`meta.requires_skills`）のうち入っていないものを `related:` の 1 行で知らせる。
+- `hooks install` が、そのフックを必須とするスキルが入っていなければ、名前と導入コマンドを知らせる（local source のみ）。`tools install` は、そのツールを使うスキルの名前を知らせる。
+
+### Changed
+
+- **`skills install` が、必須のスキルとフック（`meta.needs_skills`・`meta.needs_hooks`）も同じ範囲に入れる**。フックは登録ファイル（`.claude/settings.json` など）にも書く。入れたものは `needed by <名前>` と出し、`--dry-run` でも同じ内容を出す。既に入っている部品は、`--overwrite` を付けても変えない。詳しくは [docs/needs.md](docs/needs.md)。
+- 導入済みのスキルを指定した `skills install` は、必須の部品が欠けていれば、スキルには触れずに欠けたものだけを入れる。欠けが無ければ、これまでどおり `skill already exists` で止まる。
+- 必須のフックを登録するエージェントが決まらないときは、何も書かずに終了コード `2` で止まる。
+
+## 0.28.0 - 2026-12-24
+
+### Added
+
+- スキルが `SKILL.md` の `meta.needs_skills`・`meta.needs_hooks` に書いた必須のスキル・フックを扱う。詳しくは [docs/needs.md](docs/needs.md)。
+  - `status` が不足を `needs-missing` の行で、必要とするスキルと直すコマンドとともに出す（`--json` では `needs`）。`--exit-code` では要対応として `5` になる。
+  - `skills update`・`hooks update` が不足を警告する。`skills remove`・`hooks remove` は、必要とするスキルが残っていれば警告して消す。
+- 設定 `needs.skip`: 無くてよい部品を、理由を付けて外す。**0.27.x 以前はこのキーのある設定で止まる**ので、先に更新する。
+
+### Changed
+
+- **`skills sync` が、`install_skills` のスキルが必須とするスキルも入れ、消さない**。フックは入れず、不足を警告する。`--locked` は必須を足した一覧を lock と比べる。
+- `hooks sync` が、入っているスキルが必須とするフックを、`hooks.install` に無くても消さない。
+
+## 0.27.0 - 2026-12-24
+
+### Removed
+
+- **`skill-tools workflows list` / `workflows show`** と、それが読む `repo-workflows.yaml`。載っていた手順は `ms-learn`・`tav-cli` スキルにある。
+- `feedback` の種別 `workflow`（`--kind workflow`）。フィードバック置き場の `workflows/` に残っている過去の記録は消さないが、`feedback list` には出ず、`feedback resolve` でも扱えない。
+
+## 0.26.1 - 2026-12-24
+
+### Changed
+
+- `template.toml` に知らないキーがあっても、警告を stderr に出して無視する。以前は 1 件あるだけで、すべてのテンプレートが使えなくなった。`schema` が `1` 以外のときは、これまでどおりエラーになる。
+
+## 0.26.0 - 2026-12-23
+
+### Added
+
+- `feedback add` がテンプレートを受け付ける（`--kind template`）。source の版と、このプロジェクトに入っている版を記録する。`feedback list` は今の版と並べる。
+- `projects report --kind template`: テンプレートごとの今の導入数と、導入・更新・削除の累計回数。
+
+### Changed
+
+- **`templates install` / `update` / `remove` を `events.jsonl` に記録し、既定で収集 API へ送る**。送るのは操作・テンプレート名・版・プロジェクトのハッシュなどで、ファイル名や衝突の有無は送らない。止め方は今までと同じ（[docs/telemetry.md](docs/telemetry.md)）。
+- `--kind` を付けない `feedback add` がテンプレートも探す。同じ名前のスキルやツールがあれば、候補を出して止まる。
+
+## 0.25.0 - 2026-12-23
+
+### Added
+
+- **`skill-tools templates install|installed|update|diff|remove`**: テンプレートをプロジェクトに導入し、更新する。更新は、手元で変えていないファイルと、`AGENTS.md` の「導入先固有の運用」より前を新しい版にする。自分で書いたファイルと書き足しは残る。手元と上流の両方で変わったファイルだけを衝突として差分で示し、`--theirs` / `--ours` / `--local` で片付ける。メジャーの更新は `--major` を付けるまで見送る。詳しくは [docs/templates.md](docs/templates.md)。
+- 導入の記録は、プロジェクトのルートの `skill-tools.templates.lock` に置く。導入したファイルと一緒にコミットする。
+- 手でコピーしたテンプレートも、同じ場所に `templates install` を実行すれば管理に入る。
+- `status` がテンプレートの状態も出す（`--json` では `templates`）。手元だけの変更は `customized` で、`--exit-code` の対象にしない。
+
+### Changed
+
+- `projects list` に `templates` の列が `status` の前に入った（`--json` では `templates`）。`projects scan`・`status --all-projects` などは、`skill-tools.templates.lock` だけがあるプロジェクトも扱う。
+- `index search` で見つけたテンプレートの `canonicalId` を、`templates install` へそのまま渡せる。
+
+## 0.24.0 - 2026-12-23
+
+### Added
+
+- **`skill-tools templates list`**: source の `repo-templates.yaml` が指すフォルダのテンプレート（プランや設計判断の記録など、リポジトリにコピーして使うフォルダ）を、名前・版・既定の導入先・説明で一覧にする。`--json` では、場所・一緒に導入するテンプレート・導入後に行うことも出す。導入のコマンドはまだ無い。
+- `index build` / `index search` の対象にテンプレートを足した。`--kind template` で絞れる。`--json` のテンプレートの結果には `version` と `installTo` が付く。
+- GitHub API の上限に達したときのエラーで、`GITHUB_TOKEN` が未設定なら設定を案内する。
+
+### Changed
+
+- `--kind` を付けない `index search` の結果にテンプレートも混ざる。0.23.x 以前は、この版が作ったインデックスを `unknown kind` で読めない。古い版を併用する端末では、すべて更新する。
 
 ## 0.23.0 - 2026-12-20
 

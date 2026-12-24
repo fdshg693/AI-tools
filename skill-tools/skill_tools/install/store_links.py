@@ -25,7 +25,7 @@ def install_links(
     plan: Sequence[InstallPlan],
     project_root: Path,
     *,
-    overwrite: bool,
+    overwrite: bool | None = None,
     state_dir: Path | None = None,
 ) -> tuple[InstallPlan, ...]:
     """Link install: ensure the store entries, then place the links in the project.

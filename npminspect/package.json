@@ -1,0 +1,33 @@
+{
+  "name": "npminspect",
+  "version": "0.1.2",
+  "private": true,
+  "description": "Download one npm package tarball and write a local index of its metadata, files, entry points, and public names for reading",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "npminspect": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "test": "node --import tsx --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "semver": "^7.8.6",
+    "smol-toml": "^1.9.1",
+    "tar": "^8.1.9",
+    "typescript": "~6.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/semver": "^7.8.0",
+    "tsup": "^8.5.0",
+    "tsx": "^4.19.0"
+  }
+}

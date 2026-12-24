@@ -1,4 +1,4 @@
-"""Resolve a skill, tool, workflow, or hook name and save one feedback file."""
+"""Resolve a skill, tool, hook, or template name and save one feedback file."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from ..hooks.catalog import load_hook_catalog
 from ..models import CatalogError, SkillToolsError, SourceError
 from ..repo_tools.load import load_repo_tools
 from ..source import CatalogSource
-from ..workflows import list_workflow_ids
+from ..templates.catalog import load_template_catalog
 from .records import KIND_DIRS as _KIND_DIRS
 from .records import STATUS_OPEN, default_title, render, utc_text
 
@@ -132,18 +132,18 @@ def _matches(source: CatalogSource, name: str, kind: str) -> list[FbTarget]:
             for tool in load_repo_tools(source)
             if name in {tool.key, tool.path.as_posix()}
         ]
-    if kind == "workflow":
-        return [
-            FbTarget("workflow", workflow_id, workflow_id)
-            for workflow_id in list_workflow_ids(source)
-            if workflow_id == name
-        ]
     if kind == "hook":
         # Non-distributable hooks count too: they run in the source repository itself.
         return [
             FbTarget("hook", hook.id, hook.id)
             for hook in load_hook_catalog(source)
             if hook.id == name
+        ]
+    if kind == "template":
+        return [
+            FbTarget("template", template.name, template.name)
+            for template in load_template_catalog(source)
+            if template.name == name
         ]
     raise CatalogError(f"unknown feedback kind: {kind}")
 
@@ -157,7 +157,7 @@ def _missing(name: str, kind: str | None, failures: list[tuple[str, Exception]])
     subject = f"no {kind} named {name!r}" if kind else f"no feedback target named {name!r}"
     hint = (
         "Check names with `skill-tools skills list`, `skill-tools tools list`, "
-        "`skill-tools workflows list`, or `skill-tools hooks list --all`."
+        "`skill-tools hooks list --all`, or `skill-tools templates list`."
     )
     if not failures:
         return CatalogError(f"{subject}. {hint}")

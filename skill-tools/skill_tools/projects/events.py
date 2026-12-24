@@ -1,4 +1,4 @@
-"""Append-only record of skill and hook operations (``events.jsonl``).
+"""Append-only record of skill, hook, and template operations (``events.jsonl``).
 
 One JSON object per line. Lines are only ever appended, never rewritten, so
 concurrent runs cannot drop each other's records. Each append is a single
@@ -36,7 +36,8 @@ EVENTS_SCHEMA_VERSION = 1
 LOCK_FILE = "events.lock"
 LOCK_TIMEOUT_SECONDS = 2.0
 _LOCK_RETRY_SECONDS = 0.05
-KINDS = ("skill", "hook")
+KINDS = ("skill", "hook", "template")
+VERSIONED_KINDS = ("skill", "template")
 OPERATIONS = ("install", "reinstall", "update", "remove", "adopt")
 SCOPES = ("project", "global", "store")
 MODES = ("copy", "link")
@@ -48,7 +49,7 @@ class EventsError(LedgerError):
 
 @dataclass(frozen=True)
 class Event:
-    """One operation on one skill (canonical ID) or one hook (hook id x agent)."""
+    """One operation on a skill (canonical ID), a hook (hook id x agent), or a template (name)."""
 
     kind: str
     operation: str
@@ -64,7 +65,8 @@ class Event:
     source: str | None = None
     """``local`` or ``owner/repository``."""
     version: str | None = None
-    """The skill's ``meta.version`` (the removed one for ``remove``); only for skills."""
+    """The skill's ``meta.version`` or the template's version (the removed one for ``remove``);
+    not for hooks."""
 
     def validate(self) -> None:
         if self.kind not in KINDS:
@@ -90,7 +92,9 @@ class Event:
         if self.source is not None and (not isinstance(self.source, str) or not self.source):
             raise EventsError("event source must be a non-empty string")
         if self.version is not None and (
-            self.kind != "skill" or not isinstance(self.version, str) or not self.version
+            self.kind not in VERSIONED_KINDS
+            or not isinstance(self.version, str)
+            or not self.version
         ):
             raise EventsError(f"invalid event version: {self.version!r}")
 
