@@ -125,7 +125,7 @@ def _command_sync(
         if update:
             _apply_update(scope, config, source, updates, args.force)
         if plan:
-            _apply_install(scope, config, source, plan, mode, args.overwrite)
+            _apply_install(scope, config, source, plan, mode)
     # The needed skills are taken care of above; a sync leaves the hooks to `hooks install`.
     hooks = load_project_manifest(scope.root, state_dir=scope.state_dir)["hooks"]
     supports = source_hook_support(config, source, sources)

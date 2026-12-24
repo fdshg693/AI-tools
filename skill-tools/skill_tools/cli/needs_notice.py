@@ -8,18 +8,22 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from ..catalog import discover_catalog
 from ..hooks.catalog import load_hook_catalog
 from ..install.scope import InstallScope
 from ..install.state import load_project_manifest
 from ..models import SkillRecord, SkillToolsError
 from ..needs.check import (
     HOOK,
+    SKILL,
     InstalledSkill,
     MissingNeed,
     Presence,
     installed_skills,
     missing_needs,
 )
+from ..repo_tools.load import RepoTool
+from ..source import LocalSource
 from .arguments import _load_runtime_config
 
 SupportCheck = Callable[[str, str], bool]
@@ -158,5 +162,68 @@ def warn_still_needed(
             print(
                 f"warning: {_label(need.kind, need.name, need.agent)} is still needed by "
                 f"{', '.join(need.needed_by)}",
+                file=sys.stderr,
+            )
+
+
+def note_skills_using_hooks(scope: InstallScope, config, source, hook_ids: Iterable[str]) -> None:
+    """`hooks install`: name the skills made for a hook when none of them is there.
+
+    Only a hint, so a catalog that cannot be read leaves it out. So does a GitHub source,
+    where the skill catalog costs one request per skill.
+    """
+
+    if not isinstance(source, LocalSource):
+        return
+    try:
+        records = discover_catalog(source)
+        manifest = load_project_manifest(scope.root, state_dir=scope.state_dir)
+        present = Presence(scope, installed_skills(scope, manifest["entries"]), (), config=config)
+        for hook_id in dict.fromkeys(hook_ids):
+            users = [record for record in records if hook_id in record.needs.hooks]
+            if not users or any(
+                user.name in config.needs_skip
+                or present.skill(user.name, _default_destination(scope, config, user), None)
+                for user in users
+            ):
+                continue
+            commands = " or ".join(
+                f"`{fix_command(scope, MissingNeed(SKILL, user.name, None, None, ()))}`"
+                for user in users
+            )
+            print(
+                f"note: the hook {hook_id} is for the skill "
+                f"{', '.join(user.name for user in users)}, which is not installed; "
+                f"run {commands}",
+                file=sys.stderr,
+            )
+    except (SkillToolsError, OSError):
+        return
+
+
+def _default_destination(scope: InstallScope, config, record: SkillRecord) -> str:
+    if scope.is_global:
+        return config.global_destination_for(None)
+    return config.destination_for(record.canonical_id)
+
+
+def note_skills_using_tools(source, tools: Iterable[RepoTool]) -> None:
+    """`tools install`: name the skills that use each tool. Whether they are installed is
+    unknown, as the command has no scope."""
+
+    try:
+        records = discover_catalog(source)
+    except (SkillToolsError, OSError):
+        return
+    for tool in tools:
+        names = [
+            record.name
+            for record in records
+            if {tool.key, tool.path.as_posix()} & set(record.repo_tools)
+        ]
+        if names:
+            print(
+                f"note: skills that use {tool.key}: {', '.join(names)} "
+                "(`skill-tools skills install <name>`)",
                 file=sys.stderr,
             )

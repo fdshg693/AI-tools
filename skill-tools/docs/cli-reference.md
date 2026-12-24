@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.28.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.29.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -119,7 +119,8 @@ usage: skill-tools skills install [-h] [--config CONFIG] [--source {local,github
                                   [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
                                   [--github-ref GITHUB_REF] [--index-path INDEX_PATH]
                                   [--project-dir PROJECT_DIR | --global] [--dry-run] [--overwrite]
-                                  [--target TARGET] [--mode {copy,link}]
+                                  [--no-deps] [--agent AGENT] [--target TARGET]
+                                  [--mode {copy,link}]
                                   skills [skills ...]
 
 Stage the selected skills from the source and copy (or with --mode link, link) them into the
@@ -135,6 +136,12 @@ destination, then record them in the manifest. Only files allowed by the bundle 
   of the same name (pass its canonical ID instead).
 - --mode link copies the skill into the shared store once (an existing store entry is reused, not
   updated) and places a link to it (docs/link-mode-and-store.md).
+- What a skill needs (meta.needs_skills / needs_hooks) and is not there is installed along in the
+  same scope, and named with `needed by`; --no-deps only warns. The hooks are registered for the
+  agent that reads the skill, or for --agent; when nothing tells which agent that is, the command
+  stops with exit 2. Parts already there are not touched, --overwrite or not. Naming an installed
+  skill again adds what it lacks and leaves the skill alone. Details: docs/needs.md.
+- `related:` lists the other skills the named ones refer to; they are optional.
 - A skill that exists in the source but is not registered in ai-tools.yaml is reported as such
   (exit 2).
 - Installing into a project warns when the same skill is also installed user-wide, managed or not;
@@ -166,7 +173,11 @@ options:
   --global              install into and manage the user-wide location under the home directory
                         (e.g. ~/.claude/skills); no project skill-tools.yaml is read
   --dry-run             show destinations without copying files
-  --overwrite           replace an existing destination skill directory
+  --overwrite           replace an existing destination skill directory (of the named skills only)
+  --no-deps             do not install the skills and hooks the named skills need; warn about them
+  --agent AGENT         register the needed hooks for these agents, comma-separated: claude,
+                        codex, cursor, antigravity, copilot, kilo (default: the agent that reads
+                        the skill's destination, else hooks.default_agents)
   --target TARGET       install to configured target name(s), comma-separated
   --mode {copy,link}    copy the skill into the project, or link it to one shared copy in the
                         skill store (default: install_mode from the config, else copy)
@@ -178,6 +189,7 @@ examples:
   skill-tools skills install --project-dir ../other-project alpha
   skill-tools skills install --global --dry-run alpha
   skill-tools skills install --mode link alpha
+  skill-tools skills install --no-deps alpha
   skill-tools skills install --source github --dry-run alpha
 ```
 
@@ -547,6 +559,10 @@ usage: skill-tools hooks install [-h] [--config CONFIG] [--source {local,github}
                                  [--dry-run] [--overwrite]
                                  hooks [hooks ...]
 
+Copy the hooks and add their registrations as one transaction. When a hook is made for a skill
+(the skill names it in meta.needs_hooks) that is not installed, the skill and the command that
+installs it are shown (local source only).
+
 positional arguments:
   hooks                 hook ids from `skill-tools hooks list`
 
@@ -915,7 +931,7 @@ usage: skill-tools tools install [-h] [--config CONFIG] [--source {local,github}
 
 Run each selected tool's `install` command in the source root. Needs a local source (the commands
 are repo-relative); a GitHub source is refused. Stops at the first command that fails and reports
-the tool and its exit code (exit 4).
+the tool and its exit code (exit 4). Afterwards the skills that use each tool are named.
 
 positional arguments:
   tools                 tool names or repo-relative paths from repo-tools.yaml (default: every

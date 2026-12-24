@@ -162,7 +162,7 @@ def _skill_version(meta: object) -> str | None:
     return value
 
 
-def _needed_names(meta: Mapping[str, Any], key: str) -> tuple[str, ...]:
+def _names(meta: Mapping[str, Any], key: str) -> tuple[str, ...]:
     """A comma-separated ``meta`` value; ``none`` and a non-string (like a bad version) are empty."""
 
     raw = meta.get(key)
@@ -175,7 +175,7 @@ def _needed_names(meta: Mapping[str, Any], key: str) -> tuple[str, ...]:
 def _skill_needs(meta: object) -> SkillNeeds:
     if not isinstance(meta, dict):
         return SkillNeeds()
-    return SkillNeeds(_needed_names(meta, "needs_skills"), _needed_names(meta, "needs_hooks"))
+    return SkillNeeds(_names(meta, "needs_skills"), _names(meta, "needs_hooks"))
 
 
 def _frontmatter(content: bytes, display_path: str) -> tuple[dict[str, Any], str]:
@@ -209,8 +209,8 @@ def read_skill_header(content: bytes, display_path: str) -> tuple[str, SkillNeed
 
 def _parse_skill_document(
     content: bytes, display_path: str
-) -> tuple[str, str, str, str | None, SkillNeeds, str]:
-    """Return ``(name, description, status, version, needs, body)`` from a SKILL.md."""
+) -> tuple[str, str, str, dict[str, Any], str]:
+    """Return ``(name, description, status, meta, body)`` from a SKILL.md."""
 
     data, body = _frontmatter(content, display_path)
     name = data.get("name")
@@ -238,8 +238,7 @@ def _parse_skill_document(
         name.strip(),
         description.strip(),
         status,
-        _skill_version(meta),
-        _skill_needs(meta),
+        meta or {},
         body,
     )
 
@@ -297,7 +296,7 @@ def discover_catalog(source: CatalogSource) -> tuple[SkillRecord, ...]:
         bundled_files = tuple(sorted(files_by_skill[skill_dir]))
         if PurePosixPath("SKILL.md") not in bundled_files:
             raise CatalogError(f"{skill_path} did not include its SKILL.md")
-        name, description, status, version, needs, body = _parse_skill_document(
+        name, description, status, meta, body = _parse_skill_document(
             source.read_file(skill_path), skill_path.as_posix()
         )
         bundle = SkillBundle(
@@ -305,7 +304,7 @@ def discover_catalog(source: CatalogSource) -> tuple[SkillRecord, ...]:
             name=skill_dir.name,
             directory=skill_dir,
             files=bundled_files,
-            version=version,
+            version=_skill_version(meta),
         )
         entry = skill_entries[skill_path]
         records.append(
@@ -317,7 +316,9 @@ def discover_catalog(source: CatalogSource) -> tuple[SkillRecord, ...]:
                 status=status,
                 tool=entry.tool,
                 plugin=entry.plugin,
-                needs=needs,
+                needs=_skill_needs(meta),
+                related_skills=_names(meta, "requires_skills"),
+                repo_tools=_names(meta, "requires_repo_tools"),
             )
         )
     return tuple(records)

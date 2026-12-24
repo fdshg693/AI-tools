@@ -30,13 +30,17 @@ def _managed_bundle(entry: Mapping[str, Any]) -> SkillBundle:
     return SkillBundle(path.as_posix(), entry["bundleName"], path.parent, ())
 
 
-def _new_placement(scope: InstallScope, config, record: SkillRecord) -> InstalledSkill:
+def new_placement(
+    scope: InstallScope, config, record: SkillRecord, target: str | None = None
+) -> InstalledSkill:
+    """Where a skill of the source is about to go, with the needs it has there."""
+
     if scope.is_global:
-        destination = config.global_destination_for(None)
+        destination = config.global_destination_for(target)
     else:
-        destination = config.destination_for(record.canonical_id)
+        destination = config.destination_for(record.canonical_id, target)
     return InstalledSkill(
-        record.canonical_id, record.name, None, Path(destination).as_posix(), record.needs
+        record.canonical_id, record.name, target, Path(destination).as_posix(), record.needs
     )
 
 
@@ -77,7 +81,7 @@ def wanted_with_needs(
     for bundle in result.bundles:  # grows while it is walked
         placements = [skill for skill in placed if skill.canonical_id == bundle.canonical_id]
         if not placements:
-            placements = [_new_placement(scope, config, by_id[bundle.canonical_id])]
+            placements = [new_placement(scope, config, by_id[bundle.canonical_id])]
         result.skills.extend(placements)
         for skill in placements:
             for name in skill.needs.skills:

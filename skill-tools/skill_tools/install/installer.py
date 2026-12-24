@@ -136,9 +136,6 @@ def execute_install_locked(
     """
 
     try:
-        allow_overwrite = (
-            overwrite if overwrite is not None else all(item.overwrite for item in plan)
-        )
         recover_transaction(cwd, state_dir=state_dir)
         if managed_entries:
             current = load_project_manifest(cwd, state_dir=state_dir)["entries"]
@@ -152,8 +149,8 @@ def execute_install_locked(
                     continue
                 verify_entry(cwd, entry, force=force_managed)
         for item in plan:
-            _validate_plan_target(item, cwd, allow_overwrite)
-        _execute_install_locked(source, plan, cwd, allow_overwrite, state_dir=state_dir)
+            _validate_plan_target(item, cwd, overwrite)
+        _execute_install_locked(source, plan, cwd, overwrite, state_dir=state_dir)
     except InstallError:
         raise
     except OSError as exc:
@@ -319,7 +316,7 @@ def _execute_install_locked(
     source,
     plan: tuple[InstallPlan, ...],
     cwd: Path,
-    overwrite: bool,
+    overwrite: bool | None,
     *,
     state_dir: Path | None = None,
 ) -> None:

@@ -62,16 +62,13 @@ def execute_link_install_locked(
 
     root = cwd.resolve()
     try:
-        allow_overwrite = (
-            overwrite if overwrite is not None else all(item.overwrite for item in plan)
-        )
         recover_transaction(root, state_dir=state_dir)
         for item in plan:
             if item.mode != "link" or item.link_target is None or item.store_path is None:
                 raise InstallError(f"install plan is not a link plan: {item.target}")
             if is_link_like(item.link_target) or not item.link_target.is_dir():
                 raise InstallError(f"skill store entry is missing: {item.link_target}")
-            _validate_plan_target(item, root, allow_overwrite)
+            _validate_plan_target(item, root, overwrite)
         manifest_file = manifest_path(root, state_dir=state_dir)
         manifest = load_project_manifest(root, state_dir=state_dir)
         operations: list[dict] = []
@@ -98,7 +95,7 @@ def execute_link_install_locked(
             state_dir=state_dir,
         ) as record:
             for item, operation in zip(plan, operations, strict=True):
-                _validate_plan_target(item, root, allow_overwrite)
+                _validate_plan_target(item, root, overwrite)
                 target = _safe_project_entry_path(root, operation["target"])
                 if operation["backup"] is not None:
                     # A directory or link moves as itself; nothing is followed.

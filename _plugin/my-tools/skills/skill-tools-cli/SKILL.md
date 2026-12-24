@@ -14,14 +14,14 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・使い方FBの判断基準
-  version: 1.8.2
+  version: 1.8.3
 ---
 
 # skill-tools の使い方
 
 `skill-tools`は`ai-tools.yaml`に登録された plugin / workspace root 配下の`SKILL.md`バンドルを、一覧（`skills list`）・他プロジェクトへの配置（`skills install`）で扱うCLI。スキル・配布するフック・CLIツール・テンプレートは、語彙と意味検索を組み合わせた横断検索（`index search` / `index build`）で探せる。加えて、同じsourceの`repo-tools.yaml`に登録された`tools/`配下のCLIツールを`tools list`/`tools install`で列挙・インストールし、`repo-hooks.yaml`が指すフックカタログのエージェントフックを`hooks`サブコマンドで配置・登録でき、`repo-templates.yaml`が指すテンプレートを`templates`サブコマンドで導入・更新できる。スキル本文の作成・編集や、各SSOTへの登録自体は扱わない。
 
-このスキルは skill-tools 0.28.0 以降（必須の部品`needs`を扱う版）が前提。0.18.0 でコマンドが`skills install`のような「グループ + 動詞」になり、旧名（`install-skills`・`--fb`等）は未知のコマンドとしてエラーになる。各コマンドのフラグ・出力・例の正本は`skill-tools <group> <command> --help`（まとめたものは`tools/skill-tools/docs/cli-reference.md`）で、このスキルはその上での判断基準だけを書く。
+このスキルは skill-tools 0.29.0 以降（`skills install`が必須の部品`needs`も入れる版）が前提。0.18.0 でコマンドが`skills install`のような「グループ + 動詞」になり、旧名（`install-skills`・`--fb`等）は未知のコマンドとしてエラーになる。各コマンドのフラグ・出力・例の正本は`skill-tools <group> <command> --help`（まとめたものは`tools/skill-tools/docs/cli-reference.md`）で、このスキルはその上での判断基準だけを書く。
 
 ## 前提条件
 
@@ -117,6 +117,10 @@ skill-tools skills install --global alpha --dry-run
 - **ホーム（またはその親）をプロジェクトのルートにした`skills install` / `skills update`は終了コード`2`で止まる。** ユーザーには`--global`を案内する。以前ホームで入れたものは、ホームで`skills remove`してから`--global`で入れ直す（`skills installed` / `skills remove`はホームでも動く）
 - `--target name[,name...]`を指定すると、同じbundleを複数targetへ配置する。`targets.<name>.destination`がtargetの既定配置先で、`skills.<canonical-id>.destinations.<target>`がskill単位の上書き。target指定時の優先順位は`skills.<id>.destinations.<t>` → `targets.<t>.destination` → `skills.<id>.destination` → `.claude/skills`。`--target`省略時は`skills.<id>.destination` → `.claude/skills`。`skills.<id>.destination`は旧形式ではなく「`--target`を省いたときのスキル個別の配置先」（非推奨ではない）。`--dry-run`の行末に決め手のキーが`(from targets.agents.destination)`の形で付く
 - **既存のskillディレクトリは`--overwrite`なしでは変更しない。** 上書きになる場合はまず`--dry-run`で配置先を確認し、ユーザーに上書き可否を確認してから`--overwrite`を付ける
+- **スキルが必須とするスキル・フックも一緒に入る**（`note: adding ... (needed by X)`）。フックは登録ファイルにも書かれ、以後自動で実行される。`meta.needs_hooks`のあるスキルを入れるときは先に`--dry-run`を見せ、フックが登録されることをユーザーに伝える。入れたくなければ`--no-deps`（不足の警告だけになる）
+- 必須の部品が欠けたら（`status`の`needs-missing`）、**同じ`skills install <skill>`をもう一度実行する**。スキルには触れず、欠けたものだけが入る。このために`--overwrite`を付けない（手元の変更が消える）
+- `pass --agent`と出て終了コード`2`で止まったら、そのスキルを読むエージェントを`--agent`で渡す。推測せず、分からなければユーザーに確認する
+- `related: ...`は関連するスキルの案内で、不足ではない。勝手に入れない
 - `--dry-run`はコピーせず、target指定時には`would install<TAB>source path<TAB>canonical ID<TAB>target名<TAB>最終相対path`をtargetごとに表示する。target未指定時の既存出力は変わらない
 - 全bundle×targetをstagingしてから置換し、途中で失敗したら完了済みの置換をrollbackする。project単位lockでinstallを直列化し、lock内でもdestinationを再検証する。中途半端な状態を手で片付ける前提で組まない
 - **ローカルsourceのコピーでは`.venv`/`__pycache__`/`node_modules`等の生成物を同梱しない。** 判定は`tools/skill-tools/.gitignore`（除外、gitignore構文）と`tools/skill-tools/.skill-tools`の`include:`（復帰）で決まり、利用側で推測しない。`include:`は出荷時`uv.lock`のみで、`.env`は既定除外（コピーさせたい場合だけ利用者が追記する）

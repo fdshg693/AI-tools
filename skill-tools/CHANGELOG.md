@@ -8,6 +8,21 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.29.0 - 2026-12-24
+
+### Added
+
+- `skills install --no-deps`: 必須のスキル・フックを入れず、不足を警告するだけにする。
+- `skills install --agent a,b`: 必須のフックを登録するエージェントを指定する。
+- `skills install` が、関連するスキル（`meta.requires_skills`）のうち入っていないものを `related:` の 1 行で知らせる。
+- `hooks install` が、そのフックを必須とするスキルが入っていなければ、名前と導入コマンドを知らせる（local source のみ）。`tools install` は、そのツールを使うスキルの名前を知らせる。
+
+### Changed
+
+- **`skills install` が、必須のスキルとフック（`meta.needs_skills`・`meta.needs_hooks`）も同じ範囲に入れる**。フックは登録ファイル（`.claude/settings.json` など）にも書く。入れたものは `needed by <名前>` と出し、`--dry-run` でも同じ内容を出す。既に入っている部品は、`--overwrite` を付けても変えない。詳しくは [docs/needs.md](docs/needs.md)。
+- 導入済みのスキルを指定した `skills install` は、必須の部品が欠けていれば、スキルには触れずに欠けたものだけを入れる。欠けが無ければ、これまでどおり `skill already exists` で止まる。
+- 必須のフックを登録するエージェントが決まらないときは、何も書かずに終了コード `2` で止まる。
+
 ## 0.28.0 - 2026-12-24
 
 ### Added

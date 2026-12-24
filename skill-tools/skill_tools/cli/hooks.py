@@ -26,7 +26,7 @@ from ..needs.check import installed_skills, needed_hooks
 from ..install.scope import InstallScope, ensure_outside_store, ensure_project_root_allowed
 from ..projects.fleet import SourceCache
 from .doctor_cmd import warn_missing_setup
-from .needs_notice import warn_missing_after_update, warn_still_needed
+from .needs_notice import note_skills_using_hooks, warn_missing_after_update, warn_still_needed
 from .recording import record_hook_changes
 from .arguments import (
     _manifest_source_label,
@@ -89,6 +89,11 @@ def _add_hooks_command(commands) -> None:
             "skill-tools hooks install --project-dir ../other-project --agent claude "
             "nested_agents_md",
             "skill-tools hooks install --global --agent claude,codex nested_agents_md --dry-run",
+        ),
+        description=(
+            "Copy the hooks and add their registrations as one transaction. When a hook is made "
+            "for a skill (the skill names it in meta.needs_hooks) that is not installed, the "
+            "skill and the command that installs it are shown (local source only)."
         ),
     )
     _add_runtime_arguments(install)
@@ -260,6 +265,7 @@ def _command_hooks_install(args: argparse.Namespace, cwd: Path, scope: InstallSc
     _record(scope, result, args.dry_run, source=source, install=targets)
     print(f"source: {_source_description(source)}", file=sys.stderr)
     if not args.dry_run:
+        note_skills_using_hooks(scope, config, source, [target.hook.id for target in targets])
         warn_missing_setup(source, scope=scope, hooks=[target.key for target in targets])
     return 0
 

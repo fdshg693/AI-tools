@@ -75,6 +75,10 @@ class SkillRecord:
     tool: str
     plugin: str
     needs: SkillNeeds = SkillNeeds()
+    related_skills: tuple[str, ...] = ()
+    """``meta.requires_skills``: worth having along, never installed by itself."""
+    repo_tools: tuple[str, ...] = ()
+    """``meta.requires_repo_tools``: tool keys or paths of repo-tools.yaml, and other files."""
 
     @property
     def canonical_id(self) -> str:

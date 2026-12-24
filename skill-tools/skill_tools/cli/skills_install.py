@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -10,7 +11,8 @@ from pathlib import Path
 from ..catalog import discover_catalog, select_records
 from ..config import create_source
 from ..install.installer import execute_install
-from ..install.plan import InstallPlan, build_plan
+from ..hooks.install import parse_agents
+from ..install.plan import InstallPlan, build_plan, check_plan, check_targets, plan_items
 from ..install.scope import (
     InstallScope,
     ensure_outside_store,
@@ -29,6 +31,8 @@ from ..models import (
     InstallError,
     SkillBundle,
 )
+from ..needs.check import InstalledSkill, installed_skills
+from ..needs.closure import new_placement
 from ..projects.report import count_current
 from ..source import display_skill_path
 from .arguments import (
@@ -36,6 +40,15 @@ from .arguments import (
     _source_description,
 )
 from .doctor_cmd import warn_missing_setup
+from .needs_install import (
+    Additions,
+    finish_hook_stage,
+    plan_additions,
+    print_additions,
+    print_related,
+    run_hook_stage,
+    warn_left_out,
+)
 from .recording import SkillChange, record_skill_changes
 from .skills_common import SELF_SELECTOR, _forget_referrers, _managed_entries, _version_column
 
@@ -57,6 +70,13 @@ def _command_list(args: argparse.Namespace, cwd: Path) -> int:
 
 
 def _command_install(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> int:
+    """Install the named skills and, unless ``--no-deps``, what they need and lack.
+
+    Everything is resolved and checked first. Then the skills are written, then the
+    hooks: two transactions, so a failure between them leaves the hooks out, and the
+    same command adds them later.
+    """
+
     ensure_project_root_allowed(scope, "skills install")
     root, state_dir = scope.root, scope.state_dir
     with _project_install_lock(root, state_dir=state_dir):
@@ -64,16 +84,81 @@ def _command_install(args: argparse.Namespace, cwd: Path, scope: InstallScope) -
     config = _load_runtime_config(args, cwd, scope=scope)
     mode = _resolve_install_mode(args.mode, config.install_mode, scope)
     ensure_outside_store(scope, config.store.path)
+    agents = None if args.agent is None else parse_agents(args.agent, config.hooks)
     source = create_source(config)
-    selected = _select_bundles(source, config, args.skills)
+    records = discover_catalog(source)
+    selected = _select_bundles(source, config, args.skills, records)
     targets = tuple(args.target.split(",")) if args.target is not None else None
-    plan = _plan_install(
-        scope, config, source, selected, mode, args.overwrite, args.dry_run, targets=targets
+    check_targets(config, targets)
+    named = plan_items(
+        root, selected, config, args.overwrite, targets, global_scope=scope.is_global
     )
+    manifest = load_project_manifest(root, state_dir=state_dir)
+    by_id = {record.canonical_id: record for record in records}
+
+    def additions_for(skills: list[InstalledSkill]) -> Additions:
+        return plan_additions(scope, config, source, records, skills, manifest, agents)
+
+    # A named skill that is there already stops the command, unless something it needs is
+    # missing: then it stays as it is and only the missing parts are added.
+    kept: dict[Path, InstalledSkill] = {}
+    if not args.no_deps and not args.overwrite:
+        kept = _already_installed(scope, named, manifest["entries"], by_id)
+        if kept and not additions_for(list(kept.values())):
+            kept = {}
+    new = [item for item in named if item.target not in kept]
+    check_plan(root, new, state_dir=state_dir)
+    roots = [
+        kept.get(item.target)
+        or new_placement(scope, config, by_id[item.bundle.canonical_id], item.target_name)
+        for item in named
+    ]
+    additions = Additions() if args.no_deps else additions_for(roots)
+    plan = (*new, *additions.skills)
+    check_plan(root, plan, state_dir=state_dir)
+    hooks = None
+    if additions.hooks:
+        hooks = run_hook_stage(scope, config, source, additions, dry_run=True)
+    for skill in kept.values():
+        print(
+            f"note: {skill.canonical_id} is already installed; adding only what is missing",
+            file=sys.stderr,
+        )
+    print_additions(additions)
+    _show_plan(scope, config, source, plan, mode, args.dry_run)
     if not args.dry_run:
-        _apply_install(scope, config, source, plan, mode, args.overwrite)
-        warn_missing_setup(source, scope=scope, skills=selected)
+        if plan:
+            _apply_install(scope, config, source, plan, mode)
+        if additions.hooks:
+            hooks = run_hook_stage(scope, config, source, additions, dry_run=False)
+    if hooks is not None:
+        finish_hook_stage(scope, source, additions, hooks, dry_run=args.dry_run)
+    if args.no_deps:
+        warn_left_out(scope, config, source, roots, manifest, agents)
+    print_related(scope, config, records, roots, additions.skills, manifest)
+    if not args.dry_run:
+        warn_missing_setup(
+            source,
+            scope=scope,
+            skills=list({item.bundle.canonical_id: item.bundle for item in plan}.values()),
+            hooks=[target.key for target in additions.hooks],
+        )
     return 0
+
+
+def _already_installed(
+    scope: InstallScope, named: Sequence[InstallPlan], entries: Sequence[dict], by_id
+) -> dict[Path, InstalledSkill]:
+    """The named placements that this scope already manages and that are still on disk."""
+
+    managed = {(entry["installPath"].casefold(), entry["canonicalId"]): entry for entry in entries}
+    found: dict[Path, InstalledSkill] = {}
+    for item in named:
+        path = item.target.relative_to(scope.root).as_posix().casefold()
+        entry = managed.get((path, item.bundle.canonical_id))
+        if entry is not None and os.path.lexists(item.target):
+            (found[item.target],) = installed_skills(scope, [entry], fallback=by_id)
+    return found
 
 
 def _select_bundles(source, config, tokens: Sequence[str], records=None) -> tuple[SkillBundle, ...]:
@@ -98,21 +183,26 @@ def _plan_install(
     mode: str,
     overwrite: bool,
     dry_run: bool,
-    *,
-    targets: tuple[str, ...] | None = None,
 ) -> tuple[InstallPlan, ...]:
     """Validate and print the install plan; nothing is written."""
 
-    root = scope.root
     plan = build_plan(
-        root,
+        scope.root,
         tuple(selected),
         config,
         overwrite,
-        targets=targets,
         state_dir=scope.state_dir,
         global_scope=scope.is_global,
     )
+    _show_plan(scope, config, source, plan, mode, dry_run)
+    return plan
+
+
+def _show_plan(
+    scope: InstallScope, config, source, plan: Sequence[InstallPlan], mode: str, dry_run: bool
+) -> None:
+    """Print a validated plan, and refuse a destination inside the link store."""
+
     store = Store.from_config(config)
     for item in plan:
         action = "would install" if dry_run else "install"
@@ -143,7 +233,6 @@ def _plan_install(
     if mode == "link":
         for item in plan:
             store.ensure_outside(item.target.parent, "skill destination")
-    return plan
 
 
 def _apply_install(
@@ -152,16 +241,17 @@ def _apply_install(
     source,
     plan: tuple[InstallPlan, ...],
     mode: str,
-    overwrite: bool,
 ) -> None:
+    """Write a validated plan; each item's own ``overwrite`` decides about its target."""
+
     root, state_dir = scope.root, scope.state_dir
     store = Store.from_config(config)
     managed = _managed_entries(scope)
     previous = {entry["installPath"].casefold(): entry for entry in managed}
     if mode == "link":
-        install_links(store, source, plan, root, overwrite=overwrite, state_dir=state_dir)
+        install_links(store, source, plan, root, state_dir=state_dir)
     else:
-        execute_install(source, plan, root, overwrite=overwrite, state_dir=state_dir)
+        execute_install(source, plan, root, state_dir=state_dir)
     # A skill this scope already manages (another target, --overwrite, copy <-> link)
     # is a reinstall, so the install count is not inflated by placing it again.
     managed_ids = {entry["canonicalId"] for entry in managed}

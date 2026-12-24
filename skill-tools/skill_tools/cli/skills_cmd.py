@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..config import INSTALL_MODES
+from ..hooks.catalog import AGENTS
 from ..install.unmanaged import DEFAULT_TARGET
 from .arguments import (
     _add_runtime_arguments,
@@ -98,6 +99,13 @@ def _add_install_command(sub) -> None:
             "a catalog skill of the same name (pass its canonical ID instead).\n"
             "- --mode link copies the skill into the shared store once (an existing store "
             "entry is reused, not updated) and places a link to it (docs/link-mode-and-store.md).\n"
+            "- What a skill needs (meta.needs_skills / needs_hooks) and is not there is installed "
+            "along in the same scope, and named with `needed by`; --no-deps only warns. The hooks "
+            "are registered for the agent that reads the skill, or for --agent; when nothing "
+            "tells which agent that is, the command stops with exit 2. Parts already there are "
+            "not touched, --overwrite or not. Naming an installed skill again adds what it "
+            "lacks and leaves the skill alone. Details: docs/needs.md.\n"
+            "- `related:` lists the other skills the named ones refer to; they are optional.\n"
             "- A skill that exists in the source but is not registered in ai-tools.yaml is "
             "reported as such (exit 2).\n"
             "- Installing into a project warns when the same skill is also installed "
@@ -112,6 +120,7 @@ def _add_install_command(sub) -> None:
             "skill-tools skills install --project-dir ../other-project alpha",
             "skill-tools skills install --global --dry-run alpha",
             "skill-tools skills install --mode link alpha",
+            "skill-tools skills install --no-deps alpha",
             "skill-tools skills install --source github --dry-run alpha",
         ),
     )
@@ -131,7 +140,18 @@ def _add_install_command(sub) -> None:
     parser.add_argument(
         "--overwrite",
         action="store_true",
-        help="replace an existing destination skill directory",
+        help="replace an existing destination skill directory (of the named skills only)",
+    )
+    parser.add_argument(
+        "--no-deps",
+        action="store_true",
+        help="do not install the skills and hooks the named skills need; warn about them",
+    )
+    parser.add_argument(
+        "--agent",
+        help="register the needed hooks for these agents, comma-separated: "
+        + ", ".join(AGENTS)
+        + " (default: the agent that reads the skill's destination, else hooks.default_agents)",
     )
     parser.add_argument(
         "--target",
