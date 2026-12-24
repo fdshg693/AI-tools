@@ -12,13 +12,12 @@ from .check import (
     EXTERNAL,
     BaselineError,
     Finding,
-    apply_findings,
     compare_baseline,
     find_broken_links,
     findings_to_json,
     load_baseline,
-    preview_hunks,
 )
+from .fix import apply_findings, preview_hunks
 from .query import (
     ImpactResult,
     collapse_paths,

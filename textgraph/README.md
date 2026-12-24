@@ -113,6 +113,7 @@ scripts_exclude = ["**/tests/**"]
 - `textgraph/scan.py` — git 走査と増分 sync
 - `textgraph/store.py` — SQLite 索引
 - `textgraph/query.py` — `files` / `impact` の読み取り
-- `textgraph/check.py` — `check` / `fix` と git rename 候補
+- `textgraph/check.py` — `check` の判定と git rename 候補
+- `textgraph/fix.py` — `fix` の書き換え
 - `textgraph/config.py` — `.textgraph.toml` の読み込み・検証と glob の一致
 - `tests/` — 抽出・解決・設定・init/sync/status・files/impact・check/fix・`check --baseline`
