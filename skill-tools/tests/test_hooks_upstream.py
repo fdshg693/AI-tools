@@ -230,6 +230,101 @@ def test_edited_registration_is_skipped_with_a_note(env, capsys) -> None:
     assert "(no changed hook files)" in captured.out
 
 
+def _registration_skip(event: str) -> str:
+    return (
+        "skip: nested_rules (claude): registration edited: "
+        f".claude/settings.json {event}; registrations are not written "
+        "back: change scenarios/nested_rules/hook.yaml in the source instead"
+    )
+
+
+def _skip_lines(err: str) -> list[str]:
+    return [line for line in err.splitlines() if line.startswith("skip:")]
+
+
+def test_untouched_registrations_print_no_note(env, capsys) -> None:
+    _, project, config = env
+    capsys.readouterr()
+
+    assert _run(project, config, "upstream") == 0
+
+    captured = capsys.readouterr()
+    assert _skip_lines(captured.err) == []
+    assert "(no changed hook files)" in captured.out
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        None,  # the file was deleted
+        b"",
+        b"{ // JSONC\n}",
+        b"[]",
+        b"\xff\xfe\x00",
+        b'{"hooks": []}',
+        b'{"hooks": {"PreToolUse": {}, "CwdChanged": {}}}',
+        # An integer too long to convert: a plain ValueError from the JSON parser.
+        b'{"n": ' + b"1" * 5000 + b"}",
+    ],
+)
+def test_unusable_registration_file_is_noted_per_registration(env, capsys, content) -> None:
+    _, project, config = env
+    settings = project / ".claude" / "settings.json"
+    if content is None:
+        settings.unlink()
+    else:
+        settings.write_bytes(content)
+    capsys.readouterr()
+
+    assert _run(project, config, "upstream") == 0
+
+    captured = capsys.readouterr()
+    assert _skip_lines(captured.err) == [
+        _registration_skip("PreToolUse"),
+        _registration_skip("CwdChanged"),
+    ]
+    assert "(no changed hook files)" in captured.out
+    if content is None:
+        assert not settings.exists()
+    else:
+        assert settings.read_bytes() == content
+
+
+def test_unreadable_registration_file_is_noted(env, capsys, monkeypatch) -> None:
+    _, project, config = env
+    read_bytes = Path.read_bytes
+
+    def deny_settings(path: Path) -> bytes:
+        if path.name == "settings.json":
+            raise PermissionError("denied")
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", deny_settings)
+    capsys.readouterr()
+
+    assert _run(project, config, "upstream") == 0
+
+    assert _skip_lines(capsys.readouterr().err) == [
+        _registration_skip("PreToolUse"),
+        _registration_skip("CwdChanged"),
+    ]
+
+
+def test_each_registration_record_is_checked_against_the_file_anew(env, capsys) -> None:
+    _, project, config = env
+    manifest_file = project / ".skill-tools" / "manifest.json"
+    data = _manifest(project)
+    entry = next(e for e in data["hooks"] if e["agent"] == "claude")
+    # Two records, one entry in the file: both are found, since nothing is consumed.
+    entry["registrations"].append(dict(entry["registrations"][0]))
+    manifest_file.write_text(json.dumps(data), encoding="utf-8")
+    capsys.readouterr()
+
+    assert _run(project, config, "upstream") == 0
+
+    assert _skip_lines(capsys.readouterr().err) == []
+
+
 def test_already_equal_file_is_only_recorded(env, capsys) -> None:
     source, project, config = env
     _edit(source / "src" / "a.py", "return 1", "return 3")
