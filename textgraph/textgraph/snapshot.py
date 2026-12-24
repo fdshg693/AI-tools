@@ -283,7 +283,15 @@ class GitTree(Snapshot):
             return _tree_entries(self.root, self.treeish)
         entries = _index_entries(self.root)
         # ``git add -N`` lists a file in the index without putting it in the commit.
-        listed = git_output(self.root, "diff-files", "--diff-filter=A", "--name-only", "-z")
+        # What is modified inside a submodule does not matter, and git is slow to find out.
+        listed = git_output(
+            self.root,
+            "diff-files",
+            "--ignore-submodules=dirty",
+            "--diff-filter=A",
+            "--name-only",
+            "-z",
+        )
         for path in split_nul(listed):
             entries.pop(path, None)
         return entries
@@ -377,7 +385,12 @@ def _index_entries(root: Path) -> dict[str, tuple[str, str]]:
     return entries
 
 
-def _tree_entries(root: Path, treeish: str) -> dict[str, tuple[str, str]]:
+@lru_cache(maxsize=None)
+def _tree_entries(root: Path, treeish: str) -> Mapping[str, tuple[str, str]]:
+    """Read once per tree: both sides of a comparison often record the same submodule commit.
+
+    ``treeish`` is always a full object name, so the answer cannot change.
+    """
     entries: dict[str, tuple[str, str]] = {}
     for record in split_nul(git_output(root, "ls-tree", "-r", "-z", "--full-tree", treeish)):
         meta, path = record.split("\t", 1)
