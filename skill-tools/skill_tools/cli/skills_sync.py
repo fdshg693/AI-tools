@@ -26,10 +26,12 @@ from ..models import (
     EmptyInstallListError,
     InstallError,
 )
+from ..needs.check import InstalledSkill
 from ..needs.closure import WantedSkills, wanted_with_needs
 from ..projects.fleet import (
     SourceCache,
 )
+from .bundle_notice import bundles_to_keep
 from .arguments import (
     _entry_matches_source,
     _load_runtime_config,
@@ -53,6 +55,8 @@ def _command_sync(
     sources: SourceCache | None = None,
 ) -> int:
     """Converge the managed skills on ``install_skills`` and the skills those need.
+
+    Managed skills that an installed template comes with are kept too.
 
     Managed skills are kept as is unless the update stage is on (``--update`` or
     ``sync.update``), which refreshes them like ``skills update``. Every check
@@ -84,22 +88,33 @@ def _command_sync(
     listed = _select_bundles(source, config, config.install_skills, records)
     locked = load_lockfile(lockfile_path(scope.root)) if args.locked else None
     managed = _managed_entries(scope)
-    result = wanted_with_needs(
-        scope,
-        config,
-        records,
-        listed,
-        managed,
-        updated=[
-            entry["canonicalId"]
-            for entry in managed
-            if update and _entry_matches_source(entry, source, scope.root)
-        ],
-        locked=[] if locked is None else [item["canonicalId"] for item in locked["skills"]],
-    )
+    managed_ids = {entry["canonicalId"] for entry in managed}
+    locked_ids = {item["canonicalId"] for item in locked["skills"]} if locked is not None else set()
+
+    def resolve(bundled: Sequence[InstalledSkill] = ()) -> WantedSkills:
+        return wanted_with_needs(
+            scope,
+            config,
+            records,
+            listed,
+            managed,
+            updated=[
+                entry["canonicalId"]
+                for entry in managed
+                if update and _entry_matches_source(entry, source, scope.root)
+            ],
+            locked=locked_ids,
+            bundled=bundled,
+        )
+
+    result = resolve()
+    if (managed_ids | locked_ids) - {bundle.canonical_id for bundle in result.bundles}:
+        # Something would go (or the lockfile has more): it may belong to a template.
+        templates = bundles_to_keep(scope, config, source, sources)
+        if templates:
+            result = resolve([root.skill for root in templates])
     wanted = result.bundles
     wanted_ids = {bundle.canonical_id for bundle in wanted}
-    managed_ids = {entry["canonicalId"] for entry in managed}
     removals = [entry for entry in managed if entry["canonicalId"] not in wanted_ids]
     missing = [bundle for bundle in wanted if bundle.canonical_id not in managed_ids]
     kept = [entry for entry in managed if entry["canonicalId"] in wanted_ids]

@@ -15,6 +15,7 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from ..config import create_source
+from ..hooks.catalog import AGENTS
 from ..install.manifest import _safe_relative
 from ..install.scope import (
     InstallScope,
@@ -22,7 +23,10 @@ from ..install.scope import (
     is_home_or_ancestor,
     resolve_scope,
 )
+from ..install.state import _project_install_lock, load_project_manifest, manifest_path
+from ..install.transaction import recover_transaction
 from ..models import CatalogError, ConfigError, InstallError
+from ..needs.bundle import bundle_roots, with_includes
 from ..source import display_skill_path
 from ..templates.catalog import load_template_catalog, template_payload
 from ..templates.install import (
@@ -43,6 +47,7 @@ from .arguments import (
     _source_description,
 )
 from .recording import record_template_changes, touch_scope
+from .templates_bundle import note_missing_bundle, plan_bundle
 
 CONFLICT_EXIT_CODE = 4
 
@@ -77,8 +82,8 @@ def _add_list_command(sub) -> None:
         description=(
             "Print `name<TAB>version<TAB>default destination<TAB>summary`; the resolved source "
             "goes to stderr. The destination is relative to the adopting repository's root "
-            "(`.` is the root itself). --json adds the template's location, the templates "
-            "installed with it, and what to do after installing. A GitHub source is read with one "
+            "(`.` is the root itself). --json adds the template's location, the templates, skills, "
+            "hooks, and tools that come with it, and what to do after installing. A GitHub source is read with one "
             "API request per template; set GITHUB_TOKEN when the rate limit is hit."
         ),
         epilog=_examples("skill-tools templates list", "skill-tools templates list --json"),
@@ -129,19 +134,27 @@ _CONFLICT_HELP = (
 def _add_install_command(sub) -> None:
     parser = sub.add_parser(
         "install",
-        help="copy a template into the project and record it",
+        help="copy a template into the project and record it, with the skills and hooks it "
+        "comes with",
         description=(
             "Copy a template (and those it includes) into the project, record it in "
             f"{TEMPLATE_LOCK_NAME}, and print what to do next. Commit the lock with the files.\n\n"
             "It also takes over a template copied by hand: identical files are recorded, missing "
             "ones are added, and different ones are conflicts. Files meant to be rewritten "
             "(seeds) are kept when they exist. After moving an installed template's folder, "
-            "install it with --to at the new place to move its record.\n\n" + _CONFLICT_HELP
+            "install it with --to at the new place to move its record.\n\n"
+            "The skills and hooks the template comes with, and what those skills need, are "
+            "installed first (`needed by the template ...`); hooks are registered and run by "
+            "themselves from then on. Parts already there stay as they are. For a tool, only the "
+            "command that installs it is shown. When the template is installed but such a part "
+            "is missing (a fresh clone, say), the same command adds the part and leaves the "
+            "template's files alone.\n\n" + _CONFLICT_HELP
         ),
         epilog=_examples(
             "skill-tools templates install plans --dry-run",
             "skill-tools templates install plans --to docs/plans",
             "skill-tools templates install plans --theirs-all",
+            "skill-tools templates install plans --no-deps",
         ),
     )
     _add_runtime_arguments(parser)
@@ -151,6 +164,17 @@ def _add_install_command(sub) -> None:
         "--to",
         metavar="DIR",
         help="destination relative to the project root (default: the template's own)",
+    )
+    parser.add_argument(
+        "--no-deps",
+        action="store_true",
+        help="do not install the skills and hooks that come with the template; name them",
+    )
+    parser.add_argument(
+        "--agent",
+        help="register the hooks for these agents, comma-separated: "
+        + ", ".join(AGENTS)
+        + " (default: claude, which reads .claude/skills)",
     )
     _add_resolution_arguments(parser)
     parser.add_argument("--dry-run", action="store_true", help="show the changes without writing")
@@ -179,8 +203,9 @@ def _add_update_command(sub) -> None:
             "Update one template, or all of them, together with those they include, and print "
             "the CHANGELOG entries in between. Files you changed stay when the source did not "
             "change them; files the template does not know are never touched. A major version "
-            "is held back, and only its migration steps are shown, unless --major is given.\n\n"
-            + _CONFLICT_HELP
+            "is held back, and only its migration steps are shown, unless --major is given. "
+            "Skills and hooks that come with a template and are missing are named, not "
+            "installed.\n\n" + _CONFLICT_HELP
         ),
         epilog=_examples(
             "skill-tools templates update --dry-run",
@@ -226,7 +251,8 @@ def _add_remove_command(sub) -> None:
         description=(
             "Delete the files that are still as the template delivered them, and drop the record, "
             "together with the templates it includes. AGENTS.md, seeds, files you changed, and "
-            "everything you wrote stay (`release` lines). The source is not read."
+            "everything you wrote stay (`release` lines). So do the skills and hooks that came "
+            "with it. The source is not read."
         ),
         epilog=_examples("skill-tools templates remove plans --dry-run"),
     )
@@ -388,9 +414,11 @@ def _command_list_templates(args: argparse.Namespace, cwd: Path) -> int:
 
 
 def _source_for(args: argparse.Namespace, cwd: Path, scope: InstallScope):
+    """The scope's config and the source it names."""
+
     config = _load_runtime_config(args, cwd, scope=scope)
     ensure_outside_store(scope, config.store.path)
-    return create_source(config)
+    return config, create_source(config)
 
 
 def _finish(scope: InstallScope, result: TemplateChangeSet, *, dry_run: bool) -> int:
@@ -402,22 +430,71 @@ def _finish(scope: InstallScope, result: TemplateChangeSet, *, dry_run: bool) ->
 
 
 def _command_install_template(args: argparse.Namespace, cwd: Path) -> int:
+    """Install the template with the skills and hooks it comes with.
+
+    Everything is planned and checked first. Then the skills, the hooks, and the template
+    are written, each as its own transaction: a failure in between leaves the rest out, and
+    the same command adds it later.
+    """
+
     scope = _writable_scope(args, cwd)
     to, resolutions = _destination(args), _resolutions(args)
-    source = _source_for(args, cwd, scope)
+    config, source = _source_for(args, cwd, scope)
+    with _project_install_lock(scope.root):
+        recover_transaction(scope.root)
     catalog = load_template_catalog(source)
-    result = apply_template_changes(
-        scope.root,
-        lambda planner: planner.install(args.name, to),
-        source=source,
-        catalog=catalog,
-        resolutions=resolutions,
-        dry_run=args.dry_run,
-    )
-    code = _finish(scope, result, dry_run=args.dry_run)
-    after = next((item.after_install for item in catalog if item.name == args.name), None)
-    if after and not args.dry_run:
-        print(f"\nnext: {after}")
+    by_name = {item.name: item for item in catalog}
+    template = by_name.get(args.name)
+    if template is None:
+        raise CatalogError(f"no template in the catalog matches {args.name!r}")
+    key = (template.install_to.as_posix() if to is None else to, template.name)
+    roots = bundle_roots(config, by_name, with_includes(by_name, key))
+    settles = bool(resolutions.paths) or resolutions.theirs_all
+    installed = key in load_template_lock(scope.root)
+    if installed and settles:
+        roots = []  # stops below: settling files is up to `templates update`
+    parts = plan_bundle(args, scope, config, source, roots)
+    code = 0
+    if installed and parts:
+        print(
+            f"note: the template {template.name} is already installed at {key[0]}; adding only "
+            "what is missing",
+            file=sys.stderr,
+        )
+        parts.show(dry_run=args.dry_run)
+        if not args.dry_run:
+            parts.apply(args, cwd)
+            touch_scope(scope)
+    else:
+
+        def apply(*, dry_run: bool, upcoming=None) -> TemplateChangeSet:
+            return apply_template_changes(
+                scope.root,
+                lambda planner: planner.install(args.name, to),
+                source=source,
+                catalog=catalog,
+                resolutions=resolutions,
+                dry_run=dry_run,
+                upcoming=upcoming,
+            )
+
+        created_state = not manifest_path(scope.root).exists()
+        result = None
+        if args.dry_run or installed or parts:
+            result = apply(dry_run=True, upcoming=parts.upcoming())
+        parts.show(dry_run=args.dry_run)
+        if not args.dry_run:
+            if parts:
+                parts.apply(args, cwd)
+            result = apply(dry_run=False)
+            result.created_state = result.changed and created_state
+        code = _finish(scope, result, dry_run=args.dry_run)
+        if template.after_install and not args.dry_run:
+            print(f"\nnext: {template.after_install}")
+    if args.no_deps:
+        note_missing_bundle(scope, config, source, roots)
+    elif not args.dry_run:
+        parts.warn_setup()
     print(f"source: {_source_description(source)}", file=sys.stderr)
     return code
 
@@ -464,7 +541,8 @@ def _command_update_templates(args: argparse.Namespace, cwd: Path) -> int:
     elif not entries:
         print("(no managed templates)")
         return 0
-    source = _source_for(args, cwd, scope)
+    config, source = _source_for(args, cwd, scope)
+    catalog = load_template_catalog(source)
 
     def plan(planner) -> None:
         if args.name is None:
@@ -477,11 +555,17 @@ def _command_update_templates(args: argparse.Namespace, cwd: Path) -> int:
         scope.root,
         plan,
         source=source,
-        catalog=load_template_catalog(source),
+        catalog=catalog,
         resolutions=resolutions,
         dry_run=args.dry_run,
     )
     code = _finish(scope, result, dry_run=args.dry_run)
+    by_name = {item.name: item for item in catalog}
+    if args.name is None:
+        keys = list(load_template_lock(scope.root))
+    else:
+        keys = with_includes(by_name, select_entries(entries, args.name, to))
+    note_missing_bundle(scope, config, source, bundle_roots(config, by_name, keys))
     print(f"source: {_source_description(source)}", file=sys.stderr)
     return code
 
@@ -523,7 +607,15 @@ def _command_remove_template(args: argparse.Namespace, cwd: Path) -> int:
         lambda planner: planner.remove(select_entries(planner.entries, args.name, to)),
         dry_run=args.dry_run,
     )
-    return _finish(scope, result, dry_run=args.dry_run)
+    code = _finish(scope, result, dry_run=args.dry_run)
+    manifest = load_project_manifest(scope.root)
+    if manifest["entries"] or manifest["hooks"]:
+        print(
+            "note: skills and hooks that came with the template stay; remove them with "
+            "`skill-tools skills remove` / `hooks remove`",
+            file=sys.stderr,
+        )
+    return code
 
 
 TEMPLATES_COMMANDS = {

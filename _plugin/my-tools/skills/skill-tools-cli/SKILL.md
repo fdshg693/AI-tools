@@ -14,14 +14,14 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・使い方FBの判断基準
-  version: 1.8.3
+  version: 1.9.0
 ---
 
 # skill-tools の使い方
 
 `skill-tools`は`ai-tools.yaml`に登録された plugin / workspace root 配下の`SKILL.md`バンドルを、一覧（`skills list`）・他プロジェクトへの配置（`skills install`）で扱うCLI。スキル・配布するフック・CLIツール・テンプレートは、語彙と意味検索を組み合わせた横断検索（`index search` / `index build`）で探せる。加えて、同じsourceの`repo-tools.yaml`に登録された`tools/`配下のCLIツールを`tools list`/`tools install`で列挙・インストールし、`repo-hooks.yaml`が指すフックカタログのエージェントフックを`hooks`サブコマンドで配置・登録でき、`repo-templates.yaml`が指すテンプレートを`templates`サブコマンドで導入・更新できる。スキル本文の作成・編集や、各SSOTへの登録自体は扱わない。
 
-このスキルは skill-tools 0.29.0 以降（`skills install`が必須の部品`needs`も入れる版）が前提。0.18.0 でコマンドが`skills install`のような「グループ + 動詞」になり、旧名（`install-skills`・`--fb`等）は未知のコマンドとしてエラーになる。各コマンドのフラグ・出力・例の正本は`skill-tools <group> <command> --help`（まとめたものは`tools/skill-tools/docs/cli-reference.md`）で、このスキルはその上での判断基準だけを書く。
+このスキルは skill-tools 0.30.0 以降（`templates install`が同梱のスキル・フックも入れる版）が前提。0.18.0 でコマンドが`skills install`のような「グループ + 動詞」になり、旧名（`install-skills`・`--fb`等）は未知のコマンドとしてエラーになる。各コマンドのフラグ・出力・例の正本は`skill-tools <group> <command> --help`（まとめたものは`tools/skill-tools/docs/cli-reference.md`）で、このスキルはその上での判断基準だけを書く。
 
 ## 前提条件
 
@@ -172,7 +172,7 @@ skill-tools skills sync --update --dry-run
 
 - 入れたいスキルを設定のトップレベル`install_skills: [self, <canonical ID>, <name>, ...]`に書くと、`skills sync`が未管理のものを入れ、manifestにあって一覧から外れたものを消す。既存の管理スキルは既定では触らない（更新は`skills update`）。手で置いたスキルは消さない
 - **「設定どおりに全部揃えたい（中身も最新に）」なら`skills sync --update`。** 追加・削除に加えて、一覧に残る管理スキルを`skills update`と同じく更新する。drift検査は全段を先に済ませてから削除→更新→追加の順に適用する。`--update`のときの`--force`は更新するスキルの手編集も上書きするので、必ず先に`--dry-run`を見せる。毎回更新したいなら設定`sync: {update: true}`（`--no-update`で打ち消し。0.10.x以前のskill-toolsはこのキーで止まる）。`--locked`とは併用不可（終了コード`2`）
-- **スキルが必須とするスキル（`meta.needs_skills`）は、一覧に無くても入れて残す**（`note: adding|keeping ... (needed by X)`）。消したいときは一覧から外すのではなく、必要とする側を外すか、設定`needs.skip`に理由を付けて書く。必須のフックは入れず警告するので、出た`hooks install`のコマンドをユーザーに確認して実行する。`status`は不足を`needs-missing`で出す。0.27.x以前は`needs`のある設定で止まる。詳細は`tools/skill-tools/docs/needs.md`
+- **スキルが必須とするスキル（`meta.needs_skills`）は、一覧に無くても入れて残す**（`note: adding|keeping ... (needed by X)`）。消したいときは一覧から外すのではなく、必要とする側を外すか、設定`needs.skip`に理由を付けて書く。必須のフックは入れず警告するので、出た`hooks install`のコマンドをユーザーに確認して実行する。`status`は不足を`needs-missing`で出す。導入済みのテンプレートが同梱するスキルも消さない（足しはしない）。0.27.x以前は`needs`のある設定で止まる。詳細は`tools/skill-tools/docs/needs.md`
 - リポジトリが`skill-tools.example.yaml`のようなサンプルに一覧を持っているなら、clone後は`cp skill-tools.example.yaml skill-tools.yaml && skill-tools skills sync`で揃える。個別に`skills install`を打ち直さない
 - 消すスキルにdriftがある・入れる先に未管理のディレクトリがある・一覧にカタログ外の選択子がある場合は、何も変えずに止まる（`--force` / `--overwrite`は`skills remove` / `skills install`と同じ意味）。`install_skills`が無い・空なら終了コード`2`
 - プロジェクトの一覧はグローバルの一覧を丸ごと置き換える（連結しない）。方式は`install_mode`、配置先は`--target`なしの`skills install`と同じ
@@ -271,6 +271,8 @@ skill-tools templates diff plans plans/guides
 テンプレート（プラン運用、設計判断の記録など）は、実体をプロジェクトにコミットして使う。導入先で書き足して育てるものなので、更新はファイルごとに手元の変更を見分ける。判定の表と記録の形は`tools/skill-tools/docs/templates.md`。
 
 - **導入したら、ファイルと`skill-tools.templates.lock`を一緒にコミットし、`next:`の案内を実行する。** ルートの`AGENTS.md`への1行は自動では書かれない。`.skill-tools/`はgitignoreする
+- **テンプレートが同梱するスキル・フックも一緒に入る**（`note: adding ... (needed by the template X)`）。フックは登録され、以後自動で実行される。先に`--dry-run`を見せ、フックがあればユーザーに伝える。入れたくなければ`--no-deps`。ツールは入らないので、出た`tools install`のコマンドをユーザーに確認して実行する
+- `status`の`bundle-missing`は同梱の部品が無いだけで、対応は必須ではない。入れるなら出ているコマンド（同じ`templates install`）を実行する。テンプレートのファイルには触れない。要らなければ設定`needs.skip`に理由を付けて書く
 - 手でコピー済みのフォルダにも、同じ`templates install`（場所が違えば`--to`）を使う。違うファイルだけが衝突になる
 - 自分のプランや記録、`AGENTS.md`の「導入先固有の運用」以降は更新で変わらない。導入先の決まりはその節に書けば衝突しない
 - **終了コード`4`で`conflict:`が出たら、失敗ではなく、残りは取り込み済み。** 差分（`-`が手元、`+`が上流）を読んで、ファイルごとに`templates update <name>`へ次を付ける

@@ -8,6 +8,23 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.30.0 - 2026-12-24
+
+### Added
+
+- テンプレートが、一緒に使うスキル・フック・ツールを `template.toml` の `[bundle]` に書ける。詳しくは [docs/templates.md](docs/templates.md#一緒に入る部品bundle)。0.29.x 以前は警告して無視する（0.26.0 以前はエラーになる）。
+- `templates install --no-deps`: 同梱のスキル・フックを入れず、名前を知らせるだけにする。`--agent a,b`: 同梱のフックを登録するエージェントを指定する。
+- `status` が、入っていない同梱の部品を `bundle-missing` の行で、直すコマンドとともに出す（`--json` では `bundles`）。要対応には数えない。
+- `templates update` が、入っていない同梱の部品を知らせる。
+- `templates list --json` と `index search --json` に `bundle` が載る。検索結果に出るのは `index build` をし直してから。
+
+### Changed
+
+- **`templates install` が、同梱のスキル・フックと、そのスキルが必須とする部品も入れる**。フックは登録ファイル（`.claude/settings.json` など）にも書く。ツールは導入コマンドを案内する。
+- 導入済みのテンプレートへの `templates install` は、同梱の部品が欠けていれば、テンプレートのファイルには触れずに欠けたものだけを入れる。欠けが無ければ、これまでどおり止まる。
+- `skills sync`・`hooks sync` が、導入済みのテンプレートに同梱の部品を消さない。消すものがあるのに `skill-tools.templates.lock` か source のテンプレートを読めないときは、何も消さずに止まる。
+- `skills sync --locked` が、lockfile にある同梱のスキルを、`install_skills` に無くても入れる。
+
 ## 0.29.0 - 2026-12-24
 
 ### Added

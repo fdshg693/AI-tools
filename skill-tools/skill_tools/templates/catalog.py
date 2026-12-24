@@ -30,6 +30,7 @@ import yaml
 from ..models import (
     CatalogError,
     SourceError,
+    TemplateBundle,
     TemplateFile,
     TemplateInclude,
     TemplateRecord,
@@ -49,7 +50,8 @@ _REQUIRED_KEYS = ("schema", "version", "description", "install_to")
 _STRING_KEYS = ("version", "description", "install_to", "source", "after_install")
 _GLOB_KEYS = ("exclude", "sectioned", "seed")
 _TABLE_KEYS = {"extra": ("from", "to"), "includes": ("template", "to")}
-_KNOWN_KEYS = {"schema", *_STRING_KEYS, *_GLOB_KEYS, *_TABLE_KEYS}
+_BUNDLE_KEYS = ("skills", "hooks", "tools")
+_KNOWN_KEYS = {"schema", *_STRING_KEYS, *_GLOB_KEYS, *_TABLE_KEYS, "bundle"}
 _VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", re.ASCII)
 
 
@@ -97,14 +99,18 @@ def matches(path: str, patterns: Iterable[str]) -> bool:
     return any(compile_glob(pattern).fullmatch(path) for pattern in patterns)
 
 
-def _check_declaration(data: Mapping[str, Any], label: str) -> None:
-    unknown = sorted(data.keys() - _KNOWN_KEYS)
+def _warn_unknown(keys: Iterable[str], label: str) -> None:
+    unknown = sorted(keys)
     if unknown:
         print(
             f"warning: {label}: ignoring unknown keys: {', '.join(unknown)}; "
             "a newer skill-tools may support them",
             file=sys.stderr,
         )
+
+
+def _check_declaration(data: Mapping[str, Any], label: str) -> None:
+    _warn_unknown(data.keys() - _KNOWN_KEYS, label)
     missing = [key for key in _REQUIRED_KEYS if key not in data]
     _require(not missing, f"{label} is missing keys: {', '.join(missing)}")
     for key in _STRING_KEYS:
@@ -135,6 +141,23 @@ def _check_declaration(data: Mapping[str, Any], label: str) -> None:
             and all(isinstance(item, dict) and item.keys() == set(fields) for item in value),
             f"{label}: each [[{key}]] must have exactly {' and '.join(fields)}",
         )
+
+
+def _parse_bundle(value: object, label: str) -> TemplateBundle:
+    """``[bundle]``: whether the names exist is not checked here (the umbrella's check does)."""
+
+    _require(isinstance(value, dict), f"{label}: bundle must be a table")
+    _warn_unknown((f"bundle.{key}" for key in value.keys() - set(_BUNDLE_KEYS)), label)
+    names: dict[str, tuple[str, ...]] = {}
+    for key in _BUNDLE_KEYS:
+        items = value.get(key, [])
+        _require(
+            isinstance(items, list)
+            and all(isinstance(item, str) and bool(item.strip()) for item in items),
+            f"{label}: bundle.{key} must be a list of names",
+        )
+        names[key] = tuple(dict.fromkeys(item.strip() for item in items))
+    return TemplateBundle(**names)
 
 
 def _expand_files(
@@ -210,6 +233,7 @@ def parse_template(
             for item in data.get("includes", [])
         ),
         after_install=data.get("after_install", "").strip() or None,
+        bundle=_parse_bundle(data.get("bundle", {}), label),
     )
 
 
@@ -270,6 +294,10 @@ def load_template_catalog(source: CatalogSource) -> tuple[TemplateRecord, ...]:
     return tuple(templates)
 
 
+def bundle_payload(bundle: TemplateBundle) -> dict[str, list[str]]:
+    return {key: list(getattr(bundle, key)) for key in _BUNDLE_KEYS}
+
+
 def template_payload(template: TemplateRecord) -> dict[str, Any]:
     """Serialize a template for ``--json``; ``path`` is left to the caller."""
 
@@ -282,5 +310,6 @@ def template_payload(template: TemplateRecord) -> dict[str, Any]:
             {"template": item.template, "installTo": item.install_to.as_posix()}
             for item in template.includes
         ],
+        "bundle": bundle_payload(template.bundle),
         "afterInstall": template.after_install,
     }

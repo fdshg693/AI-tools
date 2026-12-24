@@ -13,7 +13,7 @@ from ..registry import registry_file
 from ..repo_tools.descriptions import resolve_description
 from ..repo_tools.load import REPO_TOOLS_FILENAME, RepoTool, load_repo_tools
 from ..source import CatalogSource
-from ..templates.catalog import load_template_catalog
+from ..templates.catalog import bundle_payload, load_template_catalog
 
 KIND_SKILL = "skill"
 KIND_HOOK = "hook"
@@ -129,6 +129,7 @@ def template_entries(
                 attributes={
                     "version": template.version,
                     "installTo": template.install_to.as_posix(),
+                    "bundle": bundle_payload(template.bundle),
                 },
             )
         )

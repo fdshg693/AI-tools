@@ -17,6 +17,7 @@ skill-tools templates update plans
 
 - `templates` の各コマンドは 1 プロジェクトずつ扱います。`--global`・`--mode link`・`--all-projects` はありません。全プロジェクトの確認には `status --all-projects` を使います。
 - ホームとその祖先には導入できません（終了コード `2`）。
+- テンプレートが同梱するスキル・フックも一緒に入ります（[下記](#一緒に入る部品bundle)）。
 - 導入先の指示ファイル（ルートの `AGENTS.md` など）は書き換えません。足す行は、導入の最後に `next:` で案内します。
 
 ## ファイルの 3 種
@@ -79,6 +80,22 @@ skill-tools templates update plans
 - 子の場所に同じテンプレートの記録があれば、`install` はファイルに触れず、親の名前だけを記録します。
 - 導入済みのフォルダを移すときは、`git mv` のあと、新しい場所を `--to` に渡して `install` します。旧い場所にテンプレートのファイルが 1 つも残っていなければ、記録を引き継ぎます。例: `git mv plans threads/planning` → `templates install plans --to threads/planning` → `templates install threads`。
 
+## 一緒に入る部品（`[bundle]`）
+
+テンプレートは、一緒に使うスキル・フック・ツールを `template.toml` の `[bundle]` に書けます。`templates install` は、それらと、そのスキルが必須とする部品（[needs.md](needs.md)）を先に入れます。`includes` で入るテンプレートの分も入ります。
+
+- 入れるものは `note: adding ... (needed by the template <名前>)` として出します。`--dry-run` で先に確かめられます。
+- **フックは自動で実行されるコードなので、登録したくなければ `--no-deps` を付けます。** スキルもフックも入れず、名前を知らせるだけになります。テンプレートの手順は、部品が無くても回るように書かれています。
+- フックを登録するエージェントは `claude` です。`--agent codex` のように変えられます。
+- ツールは入れません。PATH に無ければ、導入コマンドを案内します。
+- 既に入っている部品と、ユーザー全体に入っている部品には触りません。要らない部品は `needs.skip` で外せます。
+- 計算と検査を全部終えてから、スキル、フック、テンプレートの順に書きます。間で失敗しても、同じコマンドをもう一度実行すれば残りが入ります。
+- テンプレートのファイルに衝突があっても、部品は入ります（終了コードは `4` のまま）。
+
+**部品だけが欠けたとき**（clone した別の端末、手で消したとき）は、`status` が `bundle-missing` と直すコマンドを出します。同じ `templates install` をもう一度実行すると、テンプレートのファイルには触れずに欠けた部品だけが入ります。既定と違う場所に入れたテンプレートでは `--to` も付けます。`--theirs` などの解決オプションは、このときは使えません（`templates update` に付けます）。
+
+`templates update` は不足を知らせるだけです。`templates remove` は部品を残します。以後の `skills sync`・`hooks sync` は、設定の一覧に無ければその部品を消します。
+
 ## `skill-tools.templates.lock`
 
 導入ごとに次を持つ YAML です。スキル・フックの記録（`.skill-tools/manifest.json`、派生物の `skill-tools.lock`）とは別で、テンプレートについてはこのファイルが正本です。手で編集しません。
@@ -92,8 +109,8 @@ skill-tools templates update plans
 | `local` / `conflicts`            | 導入先のものにしたファイル / 未解決の衝突                                                      |
 
 - 版と中身が同じなら、source の種類や commit が変わっただけでは書き換えません。local source の端末と GitHub source の端末が混ざっても差分は出ません。
-- 壊れている（マージの衝突が残っているなど）・新しい版の skill-tools が書いたものなら、テンプレートの操作だけが終了コード `4` で止まります。スキルとフックの操作は動きます。
+- 壊れている（マージの衝突が残っているなど）・新しい版の skill-tools が書いたものなら、テンプレートの操作が終了コード `4` で止まります。スキルとフックの操作は動きますが、`skills sync`・`hooks sync` だけは、消すものがあるときに止まります（同梱の部品かどうかが分からないため）。
 
 ## 状態の確認
 
-`skill-tools status` は、スキル・フックに続けてテンプレートの状態を出します。`customized`（手元だけの変更がある）は要対応に数えません。`conflict`（未解決の衝突）・`outdated`・`missing`・`not-in-catalog`・`unreadable`（lock が読めない）は `--exit-code` で `5` になります。clone した直後で `.skill-tools/` が無くても同じ結果になります。
+`skill-tools status` は、スキル・フックに続けてテンプレートの状態を出します。`customized`（手元だけの変更がある）は要対応に数えません。`conflict`（未解決の衝突）・`outdated`・`missing`・`not-in-catalog`・`unreadable`（lock が読めない）は `--exit-code` で `5` になります。同梱の部品の不足（`bundle-missing`）も要対応に数えません。clone した直後で `.skill-tools/` が無くても同じ結果になります。

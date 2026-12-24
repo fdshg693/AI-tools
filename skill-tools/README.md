@@ -14,7 +14,7 @@ source の SSOT yaml（`ai-tools.yaml`・`repo-tools.yaml`・`repo-hooks.yaml`�
 
 同じ source の `repo-hooks.yaml` が指すフックカタログ（agent-tooling が生成する `catalog.json`）から、Claude Code / Codex / Cursor / Antigravity / GitHub Copilot / Kilo 向けのエージェントフックを `hooks list` で一覧し、`hooks install` でプロジェクト（既定は CWD、`--project-dir` で変更）またはユーザー全体（`--global`）へファイル配置と登録ファイル（`.claude/settings.json` / `.codex/hooks.json` 等）へのエントリ追加まで行えます。スキルが必須とするスキルとフックは、`skills install` が一緒に入れます（[docs/needs.md](docs/needs.md)）。`hooks installed` / `hooks update` / `hooks remove` はスキルと同じ manifest で管理します。
 
-同じ source の `repo-templates.yaml` が指すフォルダのテンプレート（リポジトリにコピーして使う、プランや設計判断の記録などの一式）は、`templates list` で一覧し、`templates install` で導入し、`templates update` で手元の変更を残したまま更新できます（[docs/templates.md](docs/templates.md)）。
+同じ source の `repo-templates.yaml` が指すフォルダのテンプレート（リポジトリにコピーして使う、プランや設計判断の記録などの一式）は、`templates list` で一覧し、`templates install` で導入し、`templates update` で手元の変更を残したまま更新できます。テンプレートが一緒に使うスキルとフックも、導入時に入ります（[docs/templates.md](docs/templates.md)）。
 
 ## Install / update
 
@@ -101,7 +101,7 @@ skill-tools skills sync --help
 - [docs/lockfile.md](docs/lockfile.md) — コミットできる lockfile `skill-tools.lock`・`skills sync --locked`・`skills installed --check-lock`
 - [docs/templates.md](docs/templates.md) — テンプレートの導入・更新・衝突の解決と、その記録 `skill-tools.templates.lock`
 - [docs/projects.md](docs/projects.md) — プロジェクト台帳（どのプロジェクトに入れたか）・操作の記録・`projects` サブコマンド・インストール数の集計（`projects report`）
-- [docs/needs.md](docs/needs.md) — スキルが必要とするスキル・フックの不足の判定と、操作ごとの扱い・`needs.skip`
+- [docs/needs.md](docs/needs.md) — スキルが必要とする・テンプレートが同梱するスキル・フックの不足の判定と、操作ごとの扱い・`needs.skip`
 - [docs/doctor.md](docs/doctor.md) — この端末に足りない設定のチェック（`doctor`）と、導入時の警告
 - [docs/telemetry.md](docs/telemetry.md) — 利用記録の送信（送るもの・送らないもの・止め方・手元の記録）
 

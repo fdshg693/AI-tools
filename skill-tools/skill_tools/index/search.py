@@ -176,6 +176,7 @@ def search_index(
                 install=row.get("install"),
                 version=row.get("version"),
                 install_to=row.get("installTo"),
+                bundle=row.get("bundle"),
             )
         )
     return results

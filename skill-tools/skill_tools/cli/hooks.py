@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 from ..config import HooksConfig, create_source
@@ -22,9 +23,11 @@ from ..hooks.install import (
 from ..install.state import load_project_manifest, _project_install_lock
 from ..install.transaction import recover_transaction
 from ..models import EmptyInstallListError, InstallError
+from ..needs.bundle import BundleRoot
 from ..needs.check import installed_skills, needed_hooks
 from ..install.scope import InstallScope, ensure_outside_store, ensure_project_root_allowed
 from ..projects.fleet import SourceCache
+from .bundle_notice import bundles_to_keep
 from .doctor_cmd import warn_missing_setup
 from .needs_notice import note_skills_using_hooks, warn_missing_after_update, warn_still_needed
 from .recording import record_hook_changes
@@ -141,7 +144,7 @@ def _add_hooks_command(commands) -> None:
         "sync",
         help="make the managed hooks match hooks.install in the config: install the listed "
         "hooks that are missing and remove managed hooks that are no longer listed "
-        "(except those an installed skill needs)",
+        "(except those an installed skill needs or an installed template comes with)",
         epilog=_examples("skill-tools hooks sync --dry-run", "skill-tools hooks sync --update"),
     )
     _add_runtime_arguments(sync)
@@ -418,6 +421,21 @@ def _needed_managed_hooks(scope: InstallScope, config) -> dict[tuple[str, str], 
     )
 
 
+def _bundled_managed_hooks(
+    keys: Iterable[tuple[str, str]], templates: Sequence[BundleRoot], config
+) -> dict[tuple[str, str], list[str]]:
+    """The ``keys`` that a template comes with, for whichever agent they were installed."""
+
+    names = {
+        (hook_id, agent): [
+            root.skill.name for root in templates if hook_id in root.template.bundle.hooks
+        ]
+        for hook_id, agent in sorted(keys)
+        if hook_id not in config.needs_skip
+    }
+    return {key: templates_ for key, templates_ in names.items() if templates_}
+
+
 def _command_hooks_sync(
     args: argparse.Namespace,
     cwd: Path,
@@ -427,7 +445,8 @@ def _command_hooks_sync(
 ) -> int:
     """Converge the managed hooks on ``hooks.install``.
 
-    A managed hook that an installed skill needs stays even when it is not listed.
+    A managed hook that an installed skill needs, or that an installed template comes
+    with, stays even when it is not listed.
     Hooks already installed are kept as is unless the update stage is on
     (``--update`` or ``sync.update``), which reinstalls them like ``hooks update``.
     Removals, updates, and installs are one transaction, checked before any write.
@@ -450,15 +469,22 @@ def _command_hooks_sync(
     wanted = {(hook_id, agent) for agent in agents for hook_id in desired[agent]}
     managed = _managed_hooks(scope)
     managed_keys = {(entry["hookId"], entry["agent"]) for entry in managed}
-    for key, names in _needed_managed_hooks(scope, config).items():
-        if key in managed_keys and key not in wanted:
-            wanted.add(key)
-            print(
-                f"note: keeping {key[0]} ({key[1]}) (needed by {', '.join(names)})",
-                file=sys.stderr,
-            )
-    removals = [entry for entry in managed if (entry["hookId"], entry["agent"]) not in wanted]
     source, catalog = _source_and_catalog(config, sources)
+
+    def keep(needed: Mapping[tuple[str, str], Sequence[str]]) -> None:
+        for key, names in needed.items():
+            if key in managed_keys and key not in wanted:
+                wanted.add(key)
+                print(
+                    f"note: keeping {key[0]} ({key[1]}) (needed by {', '.join(names)})",
+                    file=sys.stderr,
+                )
+
+    keep(_needed_managed_hooks(scope, config))
+    if managed_keys - wanted:
+        templates = bundles_to_keep(scope, config, source, sources)
+        keep(_bundled_managed_hooks(managed_keys - wanted, templates, config))
+    removals = [entry for entry in managed if (entry["hookId"], entry["agent"]) not in wanted]
     targets: list[HookTarget] = []
     for agent in agents:
         missing = [hook_id for hook_id in desired[agent] if (hook_id, agent) not in managed_keys]

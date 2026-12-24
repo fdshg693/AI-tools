@@ -41,7 +41,7 @@ hooks:
 ## いつ書き換わるか
 
 - `skill-tools lock [--project-dir DIR]` は、設定に関わらずその場で 1 回書き出します。中身が同じなら書き換えず `unchanged` と出します。
-- 設定に `lockfile: true` があるプロジェクトでは、manifest を書き換える操作（`skills install` / `skills update` / `skills remove` / `skills sync`、`hooks install|update|remove|sync`）の成功後に書き直します。既定はオフです（既存のプロジェクトに未追跡のファイルが突然増えないようにするため）。`--dry-run`・`--global`・`skills sync --locked` では書きません。
+- 設定に `lockfile: true` があるプロジェクトでは、manifest を書き換える操作（`skills install` / `skills update` / `skills remove` / `skills sync`、`hooks install|update|remove|sync`、同梱の部品を入れた `templates install`）の成功後に書き直します。既定はオフです（既存のプロジェクトに未追跡のファイルが突然増えないようにするため）。`--dry-run`・`--global`・`skills sync --locked` では書きません。
 - lockfile は install の transaction（journal）に含めず、manifest を書いた後に一時ファイル→rename で書きます。書けなかったときは警告だけでコマンドは成功し、`skill-tools lock` で作り直せます。
 - `--global` には lockfile がありません（`lock --global` は無く、`--check-lock` / `--locked` と `--global` の組み合わせは終了コード `2`）。
 
@@ -70,7 +70,7 @@ skill-tools skills installed --check-lock
 | `installed differs`                   | すでに入っていて sync がそのまま残すスキルの hash・版などが lockfile と違う（`skills update` 済みなど）            |
 | `no hash in lockfile`                 | lockfile の hash が `null`（ストアの entry が見つからなかった）                                                    |
 
-すでに入っているスキルは `skills installed --check-lock` と同じ比較をし、これから入れるスキルは配置先と hash を比べます。`--locked` が通れば、スキルの配置先と hash について `--check-lock` も差分を出しません。必須のスキルが lockfile に無くて止まったときは、`--locked` を付けずに `skills sync` で入れてから `skill-tools lock` で書き直します。必須のスキルがユーザー全体に入っている端末でも、lockfile にあればプロジェクトに入れます。フックは `skills sync` が触らないので比べません（`--check-lock` は比べます）。0.17.1 より前は配置先を比べておらず、配置先がずれていても通っていました。
+すでに入っているスキルは `skills installed --check-lock` と同じ比較をし、これから入れるスキルは配置先と hash を比べます。`--locked` が通れば、スキルの配置先と hash について `--check-lock` も差分を出しません。必須のスキルが lockfile に無くて止まったときは、`--locked` を付けずに `skills sync` で入れてから `skill-tools lock` で書き直します。必須のスキルがユーザー全体に入っている端末でも、lockfile にあればプロジェクトに入れます。導入済みのテンプレートが同梱するスキルも、lockfile にあれば入れます。フックは `skills sync` が触らないので比べません（`--check-lock` は比べます）。0.17.1 より前は配置先を比べておらず、配置先がずれていても通っていました。
 
 `skills sync` は入れる・入れないを canonical ID 単位で決めるので、lockfile が 2 つの target に記録しているスキルが片方にしか入っていないとき、残りを足しません。その行には `skill-tools skills install --target <名前> <id>` を案内します。
 

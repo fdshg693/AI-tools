@@ -44,8 +44,8 @@ def fix_command(scope: InstallScope, need: MissingNeed) -> str:
     return " ".join([*words, need.name])
 
 
-def _label(kind: str, name: str, agent: str | None) -> str:
-    return f"the {kind} {name}" + (f" ({agent})" if agent else "")
+def need_label(need: MissingNeed) -> str:
+    return f"the {need.kind} {need.name}" + (f" ({need.agent})" if need.agent else "")
 
 
 def hook_support(read_catalog: Callable[[], Iterable[Any]]) -> SupportCheck:
@@ -97,7 +97,7 @@ def find_missing(
 def warn_missing(scope: InstallScope, missing: Iterable[MissingNeed]) -> None:
     for need in missing:
         print(
-            f"warning: {_label(need.kind, need.name, need.agent)} is not installed but "
+            f"warning: {need_label(need)} is not installed but "
             f"needed by {', '.join(need.needed_by)}; run `{fix_command(scope, need)}`",
             file=sys.stderr,
         )
@@ -160,8 +160,7 @@ def warn_still_needed(
     for need in missing:
         if (need.name, need.agent) in going_hooks or (need.agent is None and need.name in names):
             print(
-                f"warning: {_label(need.kind, need.name, need.agent)} is still needed by "
-                f"{', '.join(need.needed_by)}",
+                f"warning: {need_label(need)} is still needed by {', '.join(need.needed_by)}",
                 file=sys.stderr,
             )
 

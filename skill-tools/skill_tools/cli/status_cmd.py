@@ -16,6 +16,8 @@ projects ledger (``--all-projects``), each managed entry gets one state:
 - ``intact`` (``--offline`` only): files match the manifest; the source was not read
 - ``needs-missing``: a skill or hook that a managed skill needs is not installed
   (a row of its own, named after what is missing; see docs/needs.md)
+- ``bundle-missing``: a skill or hook that an installed template comes with is not
+  installed (a row of its own; the template works without it, so not a problem)
 - ``interrupted``: a transaction journal is left in the scope (or in the store a
   link points into); the entries are not judged
 
@@ -66,6 +68,7 @@ from ..models import (
     InstallError,
     SkillToolsError,
 )
+from ..needs.bundle import bundle_roots, missing_parts
 from ..needs.check import HOOK, MissingNeed, installed_skills
 from ..projects.fleet import (
     SCOPE_OK,
@@ -84,6 +87,7 @@ from ..templates.lock import (
     load_template_lock,
     tracked_kinds,
 )
+from .bundle_notice import bundle_fix_command
 from .arguments import (
     _examples,
     _add_runtime_arguments,
@@ -92,7 +96,7 @@ from .arguments import (
     _load_runtime_config,
     _source_description,
 )
-from .needs_notice import find_missing, fix_command, hook_support
+from .needs_notice import SupportCheck, find_missing, fix_command, hook_support
 
 UP_TO_DATE = "up-to-date"
 OUTDATED = "outdated"
@@ -103,6 +107,7 @@ SOURCE_MISMATCH = "source-mismatch"
 INTACT = "intact"
 INTERRUPTED = "interrupted"
 NEEDS_MISSING = "needs-missing"
+BUNDLE_MISSING = "bundle-missing"
 CONFLICT = "conflict"
 CUSTOMIZED = "customized"
 UNREADABLE = "unreadable"
@@ -129,6 +134,9 @@ def _add_status_command(commands) -> None:
             "needs-missing is a row for a skill or hook that a managed skill needs but that is not "
             "installed here or user-wide, with the command that installs it; list it under "
             "needs.skip in the config to do without it (docs/needs.md).\n\n"
+            "bundle-missing is a row for a skill or hook that an installed template comes with but "
+            "that is not installed, with the command that adds it. The template works without it, "
+            "so it does not need attention; needs.skip hides it. Not judged with --offline.\n\n"
             "Templates (from skill-tools.templates.lock; the source they came from does not matter) "
             "also have: conflict (files changed on both sides are unsettled) and customized (current, "
             "with files changed here; does not need attention).\n\n"
@@ -210,6 +218,8 @@ class ScopeReport:
     entries: list[EntryStatus] = field(default_factory=list)
     missing: list[tuple[MissingNeed, str]] = field(default_factory=list)
     """What the managed skills need and lack, each with the command that installs it."""
+    bundle_missing: list[tuple[MissingNeed, str]] = field(default_factory=list)
+    """The same for what the installed templates come with."""
 
     def needs_attention(self) -> bool:
         return (
@@ -238,6 +248,17 @@ class ScopeReport:
                     "fix": fix,
                 }
                 for need, fix in self.missing
+            ],
+            "bundles": [
+                {
+                    "kind": need.kind,
+                    "name": need.name,
+                    "agent": need.agent,
+                    "templates": [name.removeprefix("the template ") for name in need.needed_by],
+                    "state": BUNDLE_MISSING,
+                    "fix": fix,
+                }
+                for need, fix in self.bundle_missing
             ],
         }
 
@@ -303,6 +324,8 @@ class _Checker:
             report.entries.append(self.template(scope, entry, config, source))
         report.entries.sort(key=lambda item: _KIND_ORDER.index(item.kind))
         self.needs(scope, manifest, config, report)
+        if source is not None and templates:
+            self.bundles(scope, manifest, templates, config, report)
         if source is not None:
             report.source = _source_description(source)
         return report
@@ -316,6 +339,11 @@ class _Checker:
         if config is None:
             config = _load_runtime_config(self.args, self.cwd, scope=scope)
 
+        supports = self.hook_support(config)
+        missing = find_missing(scope, config, skills, manifest["hooks"], supports)
+        report.missing = [(need, fix_command(scope, need)) for need in missing]
+
+    def hook_support(self, config) -> SupportCheck:
         def read_hooks():
             # Offline nobody knows which agents have the hook, so it is reported for all.
             if self.args.offline:
@@ -324,8 +352,28 @@ class _Checker:
                 config, "hooks", lambda src: {h.id: h for h in load_hook_catalog(src)}
             ).values()
 
-        missing = find_missing(scope, config, skills, manifest["hooks"], hook_support(read_hooks))
-        report.missing = [(need, fix_command(scope, need)) for need in missing]
+        return hook_support(read_hooks)
+
+    def template_catalog(self, config) -> dict:
+        return self.sources.catalog(
+            config, "templates", lambda src: {t.name: t for t in load_template_catalog(src)}
+        )
+
+    def bundles(
+        self, scope: InstallScope, manifest: dict, templates: list[dict], config, report
+    ) -> None:
+        """Add what the installed templates come with, except what a skill needs anyway."""
+
+        keys = [(entry["installTo"], entry["name"]) for entry in templates]
+        roots = bundle_roots(config, self.template_catalog(config), keys)
+        reported = {(need.kind, need.name, need.agent) for need, _ in report.missing}
+        report.bundle_missing = [
+            (need, bundle_fix_command(scope, root))
+            for need, root in missing_parts(
+                scope, config, roots, manifest, self.hook_support(config)
+            )
+            if (need.kind, need.name, need.agent) not in reported
+        ]
 
     # -- skills ---------------------------------------------------------------
 
@@ -609,9 +657,7 @@ class _Checker:
         status.detail = _drift_detail(status.modified, status.missing)
         if source is None:
             return status
-        template = self.sources.catalog(
-            config, "templates", lambda src: {t.name: t for t in load_template_catalog(src)}
-        ).get(entry["name"])
+        template = self.template_catalog(config).get(entry["name"])
         if template is None:
             status.state = NOT_IN_CATALOG
             status.detail = "the source no longer publishes this template"
@@ -677,10 +723,14 @@ def _print_text(reports: list[ScopeReport], *, fleet: bool) -> None:
         for item in report.entries:
             identifier = f"{item.id} ({item.agent})" if item.kind == "hook" else item.id
             rows.append([*prefix, item.kind, identifier, item.path, item.state, item.detail])
-        for need, fix in report.missing:
-            identifier = f"{need.name} ({need.agent})" if need.kind == HOOK else need.name
-            detail = f"needed by {', '.join(need.needed_by)}; run `{fix}`"
-            rows.append([*prefix, need.kind, identifier, "-", NEEDS_MISSING, detail])
+        for state, verb, missing in (
+            (NEEDS_MISSING, "needed by", report.missing),
+            (BUNDLE_MISSING, "comes with", report.bundle_missing),
+        ):
+            for need, fix in missing:
+                identifier = f"{need.name} ({need.agent})" if need.kind == HOOK else need.name
+                detail = f"{verb} {', '.join(need.needed_by)}; run `{fix}`"
+                rows.append([*prefix, need.kind, identifier, "-", state, detail])
     if not rows:
         print("(no managed skills, hooks, or templates)")
         return
@@ -695,8 +745,12 @@ def _summary(reports: list[ScopeReport]) -> str:
     for report in reports:
         for item in report.entries:
             counts[item.state] = counts.get(item.state, 0) + 1
-        if report.missing:
-            counts[NEEDS_MISSING] = counts.get(NEEDS_MISSING, 0) + len(report.missing)
+        for state, missing in (
+            (NEEDS_MISSING, report.missing),
+            (BUNDLE_MISSING, report.bundle_missing),
+        ):
+            if missing:
+                counts[state] = counts.get(state, 0) + len(missing)
     if not counts:
         return "no managed entries"
     return ", ".join(f"{count} {state}" for state, count in sorted(counts.items()))

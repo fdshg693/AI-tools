@@ -53,6 +53,7 @@ def wanted_with_needs(
     *,
     updated: Collection[str] = (),
     locked: Collection[str] = (),
+    bundled: Sequence[InstalledSkill] = (),
 ) -> WantedSkills:
     """Follow ``needs_skills`` from ``listed``; cycles and shared needs are visited once.
 
@@ -61,6 +62,9 @@ def wanted_with_needs(
     A needed skill that is there without this scope managing it is left alone, unless
     skill-tools.lock (``locked``) has it: the result must not depend on what else the
     device has. A name the source cannot resolve is left out and shows up as missing.
+
+    ``bundled`` stands for the installed templates (``needs.bundle``). What they come with
+    is kept when it is managed, and installed only when ``locked`` has it.
     """
 
     by_id = {record.canonical_id: record for record in records}
@@ -78,27 +82,37 @@ def wanted_with_needs(
     listed_ids = {bundle.canonical_id for bundle in listed}
     result = WantedSkills(bundles=list(listed))
     seen = set(listed_ids)
+
+    def follow(skill: InstalledSkill, *, keep_only: bool = False) -> None:
+        for name in skill.needs.skills:
+            if name in config.needs_skip:
+                continue
+            for found in _find(
+                name, skill, ids_by_name, entries, by_id, present, locked, keep_only
+            ):
+                if found.canonical_id not in seen:
+                    seen.add(found.canonical_id)
+                    result.bundles.append(found)
+                if found.canonical_id not in listed_ids:
+                    names = result.needed_by.setdefault(found.canonical_id, [])
+                    if skill.name not in names:
+                        names.append(skill.name)
+
+    for template in bundled:
+        follow(template, keep_only=True)
     for bundle in result.bundles:  # grows while it is walked
         placements = [skill for skill in placed if skill.canonical_id == bundle.canonical_id]
         if not placements:
             placements = [new_placement(scope, config, by_id[bundle.canonical_id])]
         result.skills.extend(placements)
         for skill in placements:
-            for name in skill.needs.skills:
-                if name in config.needs_skip:
-                    continue
-                for found in _find(name, skill, ids_by_name, entries, by_id, present, locked):
-                    if found.canonical_id not in seen:
-                        seen.add(found.canonical_id)
-                        result.bundles.append(found)
-                    if found.canonical_id not in listed_ids:
-                        names = result.needed_by.setdefault(found.canonical_id, [])
-                        if skill.name not in names:
-                            names.append(skill.name)
+            follow(skill)
     return result
 
 
-def _find(name, skill, ids_by_name, entries, by_id, present, locked) -> list[SkillBundle]:
+def _find(
+    name, skill, ids_by_name, entries, by_id, present, locked, keep_only
+) -> list[SkillBundle]:
     """The bundles to want for one needed name; empty when it is met elsewhere or unknown."""
 
     if name in ids_by_name:
@@ -110,7 +124,8 @@ def _find(name, skill, ids_by_name, entries, by_id, present, locked) -> list[Ski
         (record,) = select_records(by_id.values(), [name])
     except CatalogError:
         return []
-    outside = present.outside_skill(name, skill.destination, skill.target)
-    if outside and record.canonical_id not in locked:
+    if record.canonical_id in locked:
+        return [record.bundle]
+    if keep_only or present.outside_skill(name, skill.destination, skill.target):
         return []
     return [record.bundle]

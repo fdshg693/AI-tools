@@ -265,6 +265,7 @@ def test_templates_list(cli) -> None:
         "installTo": ".",
         "description": "Keep notes",
         "includes": [{"template": "plans", "installTo": "planning"}],
+        "bundle": {"skills": [], "hooks": [], "tools": []},
         "afterInstall": None,
         "path": str((cli.source / ROOT / "vault").resolve()),
     }

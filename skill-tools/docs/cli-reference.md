@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.29.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.30.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -508,7 +508,7 @@ positional arguments:
     update         update hooks managed in this project (or with --global, user-wide)
     sync           make the managed hooks match hooks.install in the config: install the listed
                    hooks that are missing and remove managed hooks that are no longer listed
-                   (except those an installed skill needs)
+                   (except those an installed skill needs or an installed template comes with)
     remove         remove hooks managed in this project (or with --global, user-wide)
 
 options:
@@ -972,7 +972,8 @@ changes.
 positional arguments:
   <templates command>
     list               list templates as name, version, default destination, and summary
-    install            copy a template into the project and record it
+    install            copy a template into the project and record it, with the skills and hooks
+                       it comes with
     installed          list the templates recorded in the project
     update             take over the source's current version of installed templates
     diff               show how the project's files differ from the source's current version
@@ -991,9 +992,9 @@ usage: skill-tools templates list [-h] [--config CONFIG] [--source {local,github
 
 Print `name<TAB>version<TAB>default destination<TAB>summary`; the resolved source goes to stderr.
 The destination is relative to the adopting repository's root (`.` is the root itself). --json
-adds the template's location, the templates installed with it, and what to do after installing. A
-GitHub source is read with one API request per template; set GITHUB_TOKEN when the rate limit is
-hit.
+adds the template's location, the templates, skills, hooks, and tools that come with it, and what
+to do after installing. A GitHub source is read with one API request per template; set
+GITHUB_TOKEN when the rate limit is hit.
 
 options:
   -h, --help            show this help message and exit
@@ -1023,8 +1024,8 @@ usage: skill-tools templates install [-h] [--config CONFIG] [--source {local,git
                                      [--repo REPO] [--github-owner GITHUB_OWNER]
                                      [--github-repo GITHUB_REPOSITORY] [--github-ref GITHUB_REF]
                                      [--index-path INDEX_PATH] [--project-dir PROJECT_DIR]
-                                     [--to DIR] [--theirs PATH] [--theirs-all] [--ours PATH]
-                                     [--local PATH] [--dry-run]
+                                     [--to DIR] [--no-deps] [--agent AGENT] [--theirs PATH]
+                                     [--theirs-all] [--ours PATH] [--local PATH] [--dry-run]
                                      name
 
 Copy a template (and those it includes) into the project, record it in skill-tools.templates.lock,
@@ -1034,6 +1035,12 @@ It also takes over a template copied by hand: identical files are recorded, miss
 added, and different ones are conflicts. Files meant to be rewritten (seeds) are kept when they
 exist. After moving an installed template's folder, install it with --to at the new place to move
 its record.
+
+The skills and hooks the template comes with, and what those skills need, are installed first
+(`needed by the template ...`); hooks are registered and run by themselves from then on. Parts
+already there stay as they are. For a tool, only the command that installs it is shown. When the
+template is installed but such a part is missing (a fresh clone, say), the same command adds the
+part and leaves the template's files alone.
 
 A file changed both here and in the source is a conflict: it is left as it is, everything else is
 taken over, the differences are printed, and the exit code is 4. Settle it with the options below.
@@ -1060,6 +1067,10 @@ options:
                         an existing directory, relative to the current directory; its
                         skill-tools.yaml is used instead of the current directory's
   --to DIR              destination relative to the project root (default: the template's own)
+  --no-deps             do not install the skills and hooks that come with the template; name them
+  --agent AGENT         register the hooks for these agents, comma-separated: claude, codex,
+                        cursor, antigravity, copilot, kilo (default: claude, which reads
+                        .claude/skills)
   --dry-run             show the changes without writing
 
 settling files:
@@ -1077,6 +1088,7 @@ examples:
   skill-tools templates install plans --dry-run
   skill-tools templates install plans --to docs/plans
   skill-tools templates install plans --theirs-all
+  skill-tools templates install plans --no-deps
 ```
 
 ### skill-tools templates installed
@@ -1114,7 +1126,8 @@ usage: skill-tools templates update [-h] [--config CONFIG] [--source {local,gith
 Update one template, or all of them, together with those they include, and print the CHANGELOG
 entries in between. Files you changed stay when the source did not change them; files the template
 does not know are never touched. A major version is held back, and only its migration steps are
-shown, unless --major is given.
+shown, unless --major is given. Skills and hooks that come with a template and are missing are
+named, not installed.
 
 A file changed both here and in the source is a conflict: it is left as it is, everything else is
 taken over, the differences are printed, and the exit code is 4. Settle it with the options below.
@@ -1209,7 +1222,7 @@ usage: skill-tools templates remove [-h] [--project-dir PROJECT_DIR] [--to DIR] 
 
 Delete the files that are still as the template delivered them, and drop the record, together with
 the templates it includes. AGENTS.md, seeds, files you changed, and everything you wrote stay
-(`release` lines). The source is not read.
+(`release` lines). So do the skills and hooks that came with it. The source is not read.
 
 positional arguments:
   name                  template name
@@ -1346,6 +1359,10 @@ checks files against the manifest). A scope with an interrupted transaction show
 needs-missing is a row for a skill or hook that a managed skill needs but that is not installed
 here or user-wide, with the command that installs it; list it under needs.skip in the config to do
 without it (docs/needs.md).
+
+bundle-missing is a row for a skill or hook that an installed template comes with but that is not
+installed, with the command that adds it. The template works without it, so it does not need
+attention; needs.skip hides it. Not judged with --offline.
 
 Templates (from skill-tools.templates.lock; the source they came from does not matter) also have:
 conflict (files changed on both sides are unsettled) and customized (current, with files changed

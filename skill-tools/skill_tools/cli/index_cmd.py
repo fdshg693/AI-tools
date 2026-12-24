@@ -237,6 +237,8 @@ def _result_payload(result: SearchResult, in_source_catalog: bool | None) -> dic
         payload["version"] = result.version
     if result.install_to is not None:
         payload["installTo"] = result.install_to
+    if result.bundle is not None:
+        payload["bundle"] = dict(result.bundle)
     return payload
 
 

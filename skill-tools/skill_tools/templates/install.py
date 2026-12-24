@@ -687,17 +687,27 @@ def apply_template_changes(
     catalog: Sequence[TemplateRecord] = (),
     resolutions: Resolutions | None = None,
     dry_run: bool = False,
+    upcoming: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
 ) -> TemplateChangeSet:
-    """Run ``plan`` on a planner for ``project`` and commit the result as one transaction."""
+    """Run ``plan`` on a planner for ``project`` and commit the result as one transaction.
+
+    ``upcoming`` (``entries`` / ``hooks``, as in the manifest) holds the skills and hooks
+    about to be installed, so that a ``dry_run`` finds a clash with them beforehand.
+    """
 
     root = project.resolve()
     with _project_install_lock(root):
         recover_transaction(root)
         manifest = load_project_manifest(root)
         before = load_template_lock(root)
+        known = manifest
+        if upcoming is not None:
+            known = {**manifest}
+            for part in ("entries", "hooks"):
+                known[part] = [*manifest[part], *upcoming[part]]
         planner = TemplatePlanner(
             root,
-            manifest,
+            known,
             dict(before),
             source=source,
             catalog=catalog,

@@ -165,6 +165,19 @@ class TemplateInclude:
 
 
 @dataclass(frozen=True)
+class TemplateBundle:
+    """The parts used along with a template (``[bundle]`` of its template.toml), by name.
+
+    The template works without them; they are installed with it unless declined.
+    """
+
+    skills: tuple[str, ...] = ()
+    hooks: tuple[str, ...] = ()
+    tools: tuple[str, ...] = ()
+    """Keys of repo-tools.yaml. Never installed by itself, only pointed out."""
+
+
+@dataclass(frozen=True)
 class TemplateRecord:
     """One template from its template.toml, with every file it distributes."""
 
@@ -176,6 +189,7 @@ class TemplateRecord:
     files: tuple[TemplateFile, ...]
     includes: tuple[TemplateInclude, ...]
     after_install: str | None
+    bundle: TemplateBundle = TemplateBundle()
 
 
 @dataclass(frozen=True)
@@ -214,7 +228,7 @@ class SearchResult:
 
     ``tool`` (the AI tool a skill is for), ``plugin``, and ``status`` are set for
     skills only, ``agents`` for hooks only, ``install`` for tools only, and
-    ``version`` and ``install_to`` for templates only.
+    ``version``, ``install_to``, and ``bundle`` for templates only.
     """
 
     kind: str
@@ -231,3 +245,5 @@ class SearchResult:
     install: str | None = None
     version: str | None = None
     install_to: str | None = None
+    bundle: Mapping[str, Any] | None = None
+    """None also for an index built before templates had bundles."""
