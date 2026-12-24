@@ -1,11 +1,19 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .resolve import UNRESOLVED, FileIndex, lookup_candidates, resolve_link
-from .scan import Link
+from .check import find_elsewhere, is_intended_resolution
+from .config import Config
+from .resolve import EXACT, UNRESOLVED, FileIndex, lookup_candidates, resolve_link
+from .scan import Link, document_paths, scan_links
+from .scope import Scope
+from .snapshot import Snapshot
+
+MODIFIED = "modified"
+DELETED = "deleted"
+MOVED = "moved"
 
 
 @dataclass(frozen=True)
@@ -21,6 +29,100 @@ class ImpactResult:
     inbound: tuple[Link, ...]
     outbound: tuple[Link, ...]
     unresolved: tuple[Link, ...]
+
+
+@dataclass(frozen=True)
+class ChangedTarget:
+    """A changed file, and the links to it from files the change left alone."""
+
+    path: str
+    change: str
+    moved_to: str | None
+    inbound: tuple[Link, ...]
+
+
+def all_files(scopes: Sequence[Scope]) -> FileIndex:
+    """The files of every repository, by their path from the first one."""
+    if len(scopes) == 1:
+        return scopes[0].after.files
+    return FileIndex(
+        [_prefixed(scope.prefix, path) for scope in scopes for path in scope.after.files]
+    )
+
+
+def all_links(scopes: Sequence[Scope], configs: Sequence[Config]) -> list[Link]:
+    """The links of every document, also followed from one repository to another."""
+    prefixes = {scope.after.root: scope.prefix for scope in scopes}
+    links: list[Link] = []
+    for scope, config in zip(scopes, configs, strict=True):
+        sources = document_paths(scope.after, config)
+        links += _joined_links(scope.after, sources, scope.prefix, prefixes)
+    return links
+
+
+def changed_targets(scopes: Sequence[Scope], configs: Sequence[Config]) -> list[ChangedTarget]:
+    """What the change touched and other documents point to, sorted by path.
+
+    Files that are part of the change are not listed as sources. The others
+    are the same before and after, so their links are read as of before: that
+    is where a deleted or moved target can still be found.
+    """
+    prefixes = {scope.after.root: scope.prefix for scope in scopes}
+    changes: dict[str, tuple[str, str | None]] = {}
+    links: list[Link] = []
+    for scope, config in zip(scopes, configs, strict=True):
+        if scope.before is None:
+            continue
+        touched: dict[str, tuple[str, str | None]] = {
+            # A submodule's pointer is not a file someone describes.
+            **{
+                path: (MODIFIED, None)
+                for path in scope.changes.changed - scope.after.gitlinks.keys()
+            },
+            **{path: (DELETED, None) for path in scope.changes.deleted},
+            **{
+                old: (MOVED, _prefixed(scope.prefix, new))
+                for new, old in scope.changes.moved.items()
+            },
+        }
+        changes.update({_prefixed(scope.prefix, path): what for path, what in touched.items()})
+        sources = [path for path in document_paths(scope.before, config) if path not in touched]
+        links += _joined_links(scope.before, sources, scope.prefix, prefixes)
+    inbound: dict[str, list[Link]] = {}
+    for link in links:
+        if link.resolved in changes and is_intended_resolution(link):
+            inbound.setdefault(link.resolved, []).append(link)
+    return [
+        ChangedTarget(path, *changes[path], inbound=tuple(inbound[path]))
+        for path in sorted(inbound)
+    ]
+
+
+def _joined_links(
+    tree: Snapshot, sources: Iterable[str], prefix: str, prefixes: dict[Path, str]
+) -> list[Link]:
+    """Links with the paths of both ends as seen from the first repository."""
+    links: list[Link] = []
+    for link in scan_links(tree, sources):
+        resolved, confidence = link.resolved, link.confidence
+        where = prefix
+        if len(prefixes) > 1 and not is_intended_resolution(link):
+            found = find_elsewhere(tree, link)
+            if found is not None and found[0].root in prefixes:
+                where, resolved, confidence = prefixes[found[0].root], found[1], EXACT
+        links.append(
+            replace(
+                link,
+                source=_prefixed(prefix, link.source),
+                resolved=None if resolved is None else _prefixed(where, resolved),
+                confidence=confidence,
+            )
+        )
+    return links
+
+
+def _prefixed(prefix: str, path: str) -> str:
+    return f"{prefix}/{path}" if prefix and path else prefix or path
 
 
 def resolve_target(raw: str, root: Path, files: FileIndex, *, cwd: Path) -> QueryTarget:
@@ -40,6 +142,8 @@ def resolve_target(raw: str, root: Path, files: FileIndex, *, cwd: Path) -> Quer
 
 
 def impact_for(links: Sequence[Link], target: str) -> ImpactResult:
+    # A document's links to its own headings say nothing about other files.
+    links = [link for link in links if not link.raw.startswith("#")]
     inbound = tuple(link for link in links if link.resolved == target)
     outbound_all = [link for link in links if link.source == target]
     outbound = tuple(link for link in outbound_all if link.confidence != UNRESOLVED)
@@ -81,6 +185,23 @@ def impact_json(result: ImpactResult) -> dict[str, object]:
             }
             for link in result.unresolved
         ],
+    }
+
+
+def changed_targets_json(targets: Sequence[ChangedTarget]) -> dict[str, object]:
+    return {
+        "targets": [
+            {
+                "target": target.path,
+                "change": target.change,
+                "moved_to": target.moved_to,
+                "inbound": [
+                    {"source": link.source, "raw": link.raw, "line": link.line}
+                    for link in target.inbound
+                ],
+            }
+            for target in targets
+        ]
     }
 
 

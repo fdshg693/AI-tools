@@ -38,9 +38,10 @@ def test_extracts_at_path_at_line_start_and_mid_line() -> None:
     ]
 
 
-def test_skips_http_mailto_and_hash_only_targets() -> None:
-    text = "[web](https://example.com) [mail](mailto:a@b.com) [here](#section) [ok](./local.md)\n"
-    assert _raws(text) == ["./local.md"]
+def test_skips_http_and_mailto_but_keeps_links_to_own_headings() -> None:
+    text = "[web](https://example.com) [mail](mailto:a@b.com) [here](#section) [top](#)\n"
+    text += "[ok](./local.md) [[#wiki]]\n"
+    assert _raws(text) == ["#section", "./local.md"]
 
 
 def test_skips_fenced_code_and_inline_backticks() -> None:

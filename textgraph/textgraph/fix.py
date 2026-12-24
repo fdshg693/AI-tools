@@ -8,6 +8,10 @@ from .check import Finding
 from .snapshot import abs_path
 
 
+# What can follow a link target on its line.
+_RAW_END = frozenset(" \t\r)>]|")
+
+
 def preview_hunks(root: Path, findings: list[Finding]) -> list[str]:
     hunks: list[str] = []
     for finding in findings:
@@ -95,8 +99,12 @@ def _replace_body(body: str, raw: str, new: str, kind: str) -> str | None:
     needles.append((raw, new))
     for needle, repl in needles:
         index = body.find(needle)
-        if index != -1:
-            return body[:index] + repl + body[index + len(needle) :]
+        while index != -1:
+            end = index + len(needle)
+            # "a.md" must not match the start of "a.md#x" or "a.mdx".
+            if needle.endswith(">") or end == len(body) or body[end] in _RAW_END:
+                return body[:index] + repl + body[end:]
+            index = body.find(needle, index + 1)
     return None
 
 

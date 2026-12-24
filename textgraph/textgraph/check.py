@@ -6,6 +6,7 @@ from collections.abc import Container, Iterable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
+from .anchors import anchors_of, has_anchor, is_markdown, names_heading, similar_anchors
 from .config import Config
 from .resolve import (
     EXACT,
@@ -16,6 +17,7 @@ from .resolve import (
     UNRESOLVED,
     FileIndex,
     _join,
+    _lookup_cascade,
     _parent,
     _split_target,
     fallback_candidates,
@@ -25,13 +27,17 @@ from .scan import Link, document_paths, is_script_file, is_under, scan_links, sc
 from .scope import Scope
 from .snapshot import GitTree, Snapshot, abs_path, run_git
 
-APPLYABLE = frozenset({UNIQUE_SUFFIX, GIT_RENAME})
+# The target, or the file holding the link, was moved by the compared change.
+MOVED = "moved"
+APPLYABLE = frozenset({UNIQUE_SUFFIX, GIT_RENAME, MOVED})
 AMBIGUOUS = "ambiguous"
 SUGGESTED = "suggested"
 # The target is on disk, but nobody ran ``git add`` for it.
 UNTRACKED = "untracked"
 # The submodule has the target, but its parent records an older commit.
 STALE_POINTER = "stale-pointer"
+# The file is there, but it has no such heading.
+MISSING_ANCHOR = "missing-anchor"
 EXTERNAL = "external"
 # Why a link is external: it exists on disk, it is a gitignored file that has
 # not been generated here, it leaves a repository whose parent is unknown, git
@@ -82,13 +88,13 @@ def find_broken_links(
     sources = _under(document_paths(tree, config), under)
     if scripts:
         sources += _under(script_paths(tree, config), under)
-    broken = _unintended_links(tree, config, sources)
+    broken = _broken_links(tree, config, sources)
     verdicts = _verdicts(tree, broken)
     renames = RenameIndex(
         tree.root, tree.files, commit=tree.treeish if isinstance(tree, GitTree) else None
     )
     findings = [
-        _finding(link, status=verdicts[link][0], confidence=verdicts[link][1], suggested=())
+        _verdict_finding(tree, link, *verdicts[link])
         if link in verdicts
         else _suggest(link, tree.files, renames)
         for link in broken
@@ -114,7 +120,7 @@ def split_new(
         origin = source if source in before.files else scope.changes.moved.get(source)
         if origin is not None:
             origins[source] = origin
-    links = _unintended_links(before, config, sorted(set(origins.values())))
+    links = _broken_links(before, config, sorted(set(origins.values())))
     verdicts = _verdicts(before, links)
     remaining = Counter(
         (link.source, link.raw)
@@ -144,14 +150,61 @@ def with_prefix(finding: Finding, prefix: str) -> Finding:
     )
 
 
-def _unintended_links(tree: Snapshot, config: Config, sources: Sequence[str]) -> list[Link]:
-    return [
-        link
-        for link in scan_links(tree, sources)
-        if not _is_intended_resolution(link)
-        and not config.ignores_target(_split_target(link.raw)[0])
-        and not (is_script_file(link.source) and is_script_noise(link.raw))
-    ]
+def _broken_links(tree: Snapshot, config: Config, sources: Sequence[str]) -> list[Link]:
+    """Links whose file, or whose heading in that file, is not as written.
+
+    The latter have the confidence ``MISSING_ANCHOR``.
+    """
+    unintended: list[Link] = []
+    anchored: list[Link] = []
+    for link in scan_links(tree, sources):
+        if config.ignores_target(_split_target(link.raw)[0]):
+            continue
+        if is_script_file(link.source) and is_script_noise(link.raw):
+            continue
+        if not is_intended_resolution(link):
+            unintended.append(link)
+        elif _is_heading_link(link):
+            anchored.append(link)
+    targets = sorted({link.resolved for link in anchored if link.resolved is not None})
+    tree.load(targets)
+    anchors = {path: _anchors_in(tree, path) for path in targets}
+    for link in anchored:
+        assert link.resolved is not None
+        known = anchors[link.resolved]
+        if known is not None and not has_anchor(_anchor(link), known):
+            unintended.append(replace(link, confidence=MISSING_ANCHOR))
+    return unintended
+
+
+def _anchor(link: Link) -> str:
+    return _split_target(link.raw)[1] or ""
+
+
+def _is_heading_link(link: Link) -> bool:
+    # ``[[page#Heading]]`` and ``@./file`` are not links on GitHub: the first
+    # one names the heading by its text, the second one has no anchors.
+    return (
+        link.kind in ("markdown", "ref")
+        and link.resolved is not None
+        and is_markdown(link.resolved)
+        and bool(anchor := _anchor(link))
+        and names_heading(anchor)
+    )
+
+
+def _anchors_in(tree: Snapshot, path: str) -> frozenset[str] | None:
+    text = tree.read_text(path)
+    return None if text is None else anchors_of(text)
+
+
+def _verdict_finding(tree: Snapshot, link: Link, status: str, confidence: str) -> Finding:
+    finding = _finding(link, status=status, confidence=confidence, suggested=())
+    if status != MISSING_ANCHOR or link.resolved is None:
+        return finding
+    # Shown only: which heading took the place of the old one is a guess.
+    similar = similar_anchors(_anchor(link), _anchors_in(tree, link.resolved) or ())
+    return replace(finding, suggested=tuple(f"{link.resolved}#{anchor}" for anchor in similar))
 
 
 def _under(paths: Iterable[str], scopes: Sequence[str]) -> list[str]:
@@ -173,11 +226,14 @@ def _verdicts(tree: Snapshot, links: Sequence[Link]) -> dict[Link, tuple[str, st
     """(status, confidence) of the links that need no search for candidates.
 
     Those are the external ones, which cannot be called broken, and the broken
-    ones whose target is known to exist: only a ``git add`` is missing.
+    ones whose file is known to exist: a ``git add`` or the heading is missing.
     """
     verdicts: dict[Link, tuple[str, str]] = {}
     absent: dict[Link, list[tuple[Snapshot, str]]] = {}
     for link in links:
+        if link.confidence == MISSING_ANCHOR:
+            verdicts[link] = (MISSING_ANCHOR, MISSING_ANCHOR)
+            continue
         if tree.reads_disk and _exists_on_disk(tree.root, link.raw, link.source):
             verdicts[link] = (EXTERNAL, ON_DISK)
             continue
@@ -213,6 +269,15 @@ def _only_in_newer_commit(tree: Snapshot, place: Snapshot, path: str) -> bool:
         return False
     head = place.head()
     return head is not None and head.has(path)
+
+
+def find_elsewhere(tree: Snapshot, link: Link) -> tuple[Snapshot, str] | None:
+    """The other repository the link leads into, and the file or directory there."""
+    for place, path in _places(tree, link)[0]:
+        hit = path if not path else _lookup_cascade(path, "", place.files)
+        if hit is not None:
+            return place, hit
+    return None
 
 
 def _places(tree: Snapshot, link: Link) -> tuple[list[tuple[Snapshot, str]], str | None]:
@@ -446,7 +511,7 @@ def git_rename_destinations(
 def rewrite_raw(original_raw: str, target: str, source: str) -> str:
     path_part, anchor = _split_target(original_raw)
     if path_part.startswith("./") or path_part.startswith("../"):
-        new_path = _posix_relpath(target, _parent(source))
+        new_path = posix_relpath(target, _parent(source))
     else:
         new_path = target
     if anchor:
@@ -454,7 +519,7 @@ def rewrite_raw(original_raw: str, target: str, source: str) -> str:
     return new_path
 
 
-def _is_intended_resolution(link: Link) -> bool:
+def is_intended_resolution(link: Link) -> bool:
     """A link needs attention unless the written path itself is right.
 
     Non-exact resolutions (``unique-suffix`` / ``unique-basename``) only work
@@ -578,7 +643,7 @@ def _unique_keep_order(values: Iterable[str]) -> list[str]:
     return out
 
 
-def _posix_relpath(target: str, start_dir: str) -> str:
+def posix_relpath(target: str, start_dir: str) -> str:
     start_parts = [part for part in start_dir.split("/") if part not in ("", ".")]
     target_parts = [part for part in target.split("/") if part not in ("", ".")]
     common = 0

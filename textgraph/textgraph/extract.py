@@ -38,7 +38,7 @@ def extract_links(text: str) -> list[ExtractedLink]:
     found: list[tuple[int, ExtractedLink]] = []
 
     for match in _INLINE.finditer(masked):
-        dest = _clean_dest(match.group("dest"))
+        dest = _clean_dest(match.group("dest"), same_file=True)
         if dest is None:
             continue
         kind = "image" if match.group("img") else "markdown"
@@ -48,7 +48,7 @@ def extract_links(text: str) -> list[ExtractedLink]:
         )
 
     for match in _REF.finditer(masked):
-        dest = _clean_dest(match.group("dest"))
+        dest = _clean_dest(match.group("dest"), same_file=True)
         if dest is None:
             continue
         occupied.append(match.span())
@@ -86,13 +86,17 @@ def _line_at(text: str, offset: int) -> int:
     return text[:offset].count("\n") + 1
 
 
-def _clean_dest(dest: str) -> str | None:
+def _clean_dest(dest: str, *, same_file: bool = False) -> str | None:
+    """The link target, or ``None`` for one that is not a local file.
+
+    ``same_file`` keeps ``#heading``, which leads to the document itself.
+    """
     dest = dest.strip()
     if dest.startswith("<") and dest.endswith(">") and len(dest) >= 2:
         dest = dest[1:-1].strip()
-    path, _anchor = _split_anchor(dest)
+    path, anchor = _split_anchor(dest)
     if not path:
-        return None
+        return dest if same_file and anchor else None
     lowered = path.lower()
     if lowered.startswith(_REMOTE_PREFIXES):
         return None

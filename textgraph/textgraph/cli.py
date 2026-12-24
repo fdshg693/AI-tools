@@ -17,12 +17,23 @@ from .check import (
     split_new,
     with_prefix,
 )
-from .config import Config, ConfigError, config_of, load_config
+from .config import Config, ConfigError, config_of
 from .fix import apply_findings, preview_hunks
-from .query import ImpactResult, impact_for, impact_json, resolve_target
-from .scan import document_paths, find_repo_root, is_under, scan_links, script_paths
+from .moves import with_moves
+from .query import (
+    ChangedTarget,
+    ImpactResult,
+    all_files,
+    all_links,
+    changed_targets,
+    changed_targets_json,
+    impact_for,
+    impact_json,
+    resolve_target,
+)
+from .scan import document_paths, find_repo_root, is_under, script_paths
 from .scope import CHANGED, STAGED, DiffSpec, Scope, open_scopes, parse_range
-from .snapshot import GitError, WorkTree
+from .snapshot import GitError
 
 _HINTS = {
     UNTRACKED: "the file exists; run `git add` for it",
@@ -69,12 +80,28 @@ def main(argv: Sequence[str] | None = None) -> int:
                 external=args.external,
                 as_json=args.json,
             )
-        config = load_config(root)
+        spec = _diff_spec(args)
         if args.command == "impact":
-            return _cmd_impact(root, config, args.target, as_json=args.json)
+            if (args.target is None) == (spec is None):
+                raise CliError(
+                    "impact needs either a file or one of --changed, --staged and --diff", code=2
+                )
+            scopes = open_scopes(root, spec, recurse=args.recurse_submodules)
+            if args.target is None:
+                return _cmd_impact_of_change(scopes, as_json=args.json)
+            return _cmd_impact(scopes, args.target, as_json=args.json)
         if args.command == "fix":
+            if spec is not None and (spec.kind == STAGED or spec.tip is not None):
+                raise CliError(
+                    "fix writes to the working tree, so it cannot repair the index or a commit;"
+                    " use --changed, or --diff without a right side",
+                    code=2,
+                )
             return _cmd_fix(
-                root, config, apply=args.apply, scripts=args.scripts, external=args.external
+                open_scopes(root, spec)[0],
+                apply=args.apply,
+                scripts=args.scripts,
+                external=args.external,
             )
     except ConfigError as exc:
         print(str(exc), file=sys.stderr)
@@ -105,13 +132,20 @@ def _build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command")
     impact = sub.add_parser(
         "impact",
-        help="show inbound and outbound links for one file",
+        help="show the links to and from one file, or the links to what a change touched",
     )
     impact.add_argument(
         "target",
+        nargs="?",
         help="any file in the repository: relative path, absolute path, or basename",
     )
-    impact.add_argument("--json", action="store_true", help="write inbound/outbound as JSON")
+    impact.add_argument("--json", action="store_true", help="write the links as JSON")
+    _add_diff_flags(
+        impact,
+        "Instead of TARGET: the files changed, moved or deleted, each with the links to it"
+        " from files that are not part of the change. Always exits 0.",
+    )
+    _add_recurse_flag(impact, "also follow links from and into the submodules that are checked out")
     check = sub.add_parser("check", help="report broken outbound links")
     check.add_argument(
         "paths",
@@ -126,12 +160,8 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help='write {"findings": [...], "external": N} as JSON',
     )
-    _add_diff_flags(check)
-    check.add_argument(
-        "--recurse-submodules",
-        action="store_true",
-        help="also check the submodules that are checked out",
-    )
+    _add_diff_flags(check, "List only the links broken by a change, wherever they are written.")
+    _add_recurse_flag(check, "also check the submodules that are checked out")
     fix = sub.add_parser(
         "fix",
         help="rewrite unique broken links (dry-run unless --apply)",
@@ -139,16 +169,25 @@ def _build_parser() -> argparse.ArgumentParser:
     fix.add_argument(
         "--apply",
         action="store_true",
-        help="write unique-suffix and git-rename replacements (not git-rename-basename)",
+        help="write moved, unique-suffix and git-rename replacements (not git-rename-basename)",
     )
     _add_scripts_flag(fix)
+    _add_diff_flags(
+        fix,
+        "Repair only the links broken by a change, following the moves it made."
+        " The change must end in the working tree: --changed, or --diff without B.",
+    )
     return parser
 
 
-def _add_diff_flags(parser: argparse.ArgumentParser) -> None:
+def _add_recurse_flag(parser: argparse.ArgumentParser, text: str) -> None:
+    parser.add_argument("--recurse-submodules", action="store_true", help=text)
+
+
+def _add_diff_flags(parser: argparse.ArgumentParser, description: str) -> None:
     group = parser.add_argument_group(
         "comparing two points in time",
-        "List only the links broken by a change, wherever they are written.",
+        description,
     ).add_mutually_exclusive_group()
     group.add_argument(
         "--changed",
@@ -225,6 +264,27 @@ def _split_external(
     return problems, problems
 
 
+def _find(
+    scope: Scope, config: Config, *, scripts: bool, under: Sequence[str] = ("",)
+) -> tuple[list[Finding], int]:
+    """The links to report, and how many more were broken before the change."""
+    found = find_broken_links(scope.after, config, scripts=scripts, under=under)
+    new, old = split_new(scope, config, [f for f in found if f.status != EXTERNAL])
+    external = [finding for finding in found if finding.status == EXTERNAL]
+    kept = external + with_moves(scope, new)
+    kept.sort(key=lambda finding: (finding.source, finding.line, finding.raw))
+    return kept, len(old)
+
+
+def _report_earlier(count: int) -> None:
+    if count:
+        print(
+            f"{count} broken link{'' if count == 1 else 's'} already there before the change"
+            " (not listed)",
+            file=sys.stderr,
+        )
+
+
 def _cmd_check(
     scopes: Sequence[Scope],
     *,
@@ -238,19 +298,12 @@ def _cmd_check(
     findings: list[Finding] = []
     earlier = 0
     for scope, config, under in zip(scopes, configs, limits, strict=True):
-        found = find_broken_links(scope.after, config, scripts=scripts, under=under)
-        new, old = split_new(scope, config, [f for f in found if f.status != EXTERNAL])
-        earlier += len(old)
-        hidden = set(map(id, old))
-        findings.extend(with_prefix(f, scope.prefix) for f in found if id(f) not in hidden)
+        found, old = _find(scope, config, scripts=scripts, under=under)
+        earlier += old
+        findings.extend(with_prefix(finding, scope.prefix) for finding in found)
     external_count = sum(1 for finding in findings if finding.status == EXTERNAL)
     listed, problems = _split_external(findings, show_external=external)
-    if earlier:
-        print(
-            f"{earlier} broken link{'' if earlier == 1 else 's'} already there before the change"
-            " (not listed)",
-            file=sys.stderr,
-        )
+    _report_earlier(earlier)
     if as_json:
         print(json.dumps(findings_to_json(listed, external=external_count), indent=2))
     else:
@@ -311,12 +364,11 @@ def _path_inside(prefix: str, path: str) -> str | None:
     return path[len(prefix) + 1 :] if is_under(path, (prefix,)) else None
 
 
-def _cmd_fix(root: Path, config: Config, *, apply: bool, scripts: bool, external: bool) -> int:
-    tree = WorkTree(root)
-    findings, problems = _split_external(
-        find_broken_links(tree, config, scripts=scripts),
-        show_external=external,
-    )
+def _cmd_fix(scope: Scope, *, apply: bool, scripts: bool, external: bool) -> int:
+    root = scope.after.root
+    found, earlier = _find(scope, config_of(scope.after), scripts=scripts)
+    findings, problems = _split_external(found, show_external=external)
+    _report_earlier(earlier)
     applyable = [finding for finding in findings if finding.applyable]
     skipped = [finding for finding in findings if not finding.applyable]
     hunks = preview_hunks(root, applyable)
@@ -345,9 +397,10 @@ def _cmd_fix(root: Path, config: Config, *, apply: bool, scripts: bool, external
     return 0 if not problems else 1
 
 
-def _cmd_impact(root: Path, config: Config, raw_target: str, *, as_json: bool) -> int:
-    tree = WorkTree(root)
-    target = resolve_target(raw_target, root, tree.files, cwd=Path.cwd())
+def _cmd_impact(scopes: Sequence[Scope], raw_target: str, *, as_json: bool) -> int:
+    root = scopes[0].after.root
+    configs = [config_of(scope.after) for scope in scopes]
+    target = resolve_target(raw_target, root, all_files(scopes), cwd=Path.cwd())
     if target.path is None:
         if target.candidates:
             print("ambiguous path; candidates:", file=sys.stderr)
@@ -355,12 +408,31 @@ def _cmd_impact(root: Path, config: Config, raw_target: str, *, as_json: bool) -
                 print(path, file=sys.stderr)
             return 1
         raise CliError(target.error or f"no such file: {raw_target}")
-    result = impact_for(scan_links(tree, document_paths(tree, config)), target.path)
+    result = impact_for(all_links(scopes, configs), target.path)
     if as_json:
         print(json.dumps(impact_json(result), indent=2))
         return 0
     _print_impact(result)
     return 0
+
+
+def _cmd_impact_of_change(scopes: Sequence[Scope], *, as_json: bool) -> int:
+    targets = changed_targets(scopes, [config_of(scope.after) for scope in scopes])
+    if as_json:
+        print(json.dumps(changed_targets_json(targets), indent=2))
+    elif targets:
+        print("\n\n".join(map(_changed_target_text, targets)))
+    else:
+        print("(none)")
+    # A file that points to a changed one may well be right as it is.
+    return 0
+
+
+def _changed_target_text(target: ChangedTarget) -> str:
+    change = target.change if target.moved_to is None else f"moved to {target.moved_to}"
+    lines = [f"{target.path} ({change})"]
+    lines += [f"  {link.source}:{link.line}: {link.raw}" for link in target.inbound]
+    return "\n".join(lines)
 
 
 def _print_impact(result: ImpactResult) -> None:

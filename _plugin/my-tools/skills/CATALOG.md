@@ -454,7 +454,7 @@ meta:
   requires_skills: none
   status: experimental
   description: テキストローカルリンクの impact / check / fix 判断
-  version: 1.2.2
+  version: 1.2.3
 ---
 
 - use-context

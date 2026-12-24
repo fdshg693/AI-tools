@@ -6,7 +6,7 @@ from pathlib import Path, PurePosixPath
 
 from .config import Config
 from .extract import extract_links
-from .resolve import resolve_link
+from .resolve import EXACT, ResolvedLink, resolve_link
 from .snapshot import Snapshot
 
 TEXT_EXTENSIONS = {".md", ".mdc", ".txt", ".rst"}
@@ -105,7 +105,10 @@ def scan_links(tree: Snapshot, sources: Iterable[str]) -> list[Link]:
         if text is None:
             continue
         for found in extract_links(text):
-            hit = resolve_link(found.raw, source, tree.files)
+            if found.raw.startswith("#"):
+                hit = ResolvedLink(resolved=source, confidence=EXACT, anchor=found.raw[1:])
+            else:
+                hit = resolve_link(found.raw, source, tree.files)
             links.append(
                 Link(
                     source=source,
