@@ -11,6 +11,8 @@ from __future__ import annotations
 import os
 import subprocess
 from collections.abc import Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from functools import cached_property, lru_cache
 from pathlib import Path
 
@@ -94,22 +96,32 @@ def _own_index(root: Path, index: str, cwd: str) -> str | None:
     ``git commit -a`` and ``git commit -- <path>`` hand their hooks a temporary
     index in the git directory; it holds what is about to be committed.
     """
-    env = {key: value for key, value in os.environ.items() if key not in _LOCATION_ENV}
-    result = subprocess.run(
-        ["git", "rev-parse", "--absolute-git-dir"],
-        cwd=root,
-        env=env,
-        capture_output=True,
-        check=False,
-    )
-    if result.returncode != 0:
+    git_dir = _git_dir(root)
+    if git_dir is None:
         return None
-    git_dir = Path(os.fsdecode(result.stdout.strip())).resolve()
     for base in (Path(cwd), root):
         path = base / index
         if path.is_file() and path.resolve().parent == git_dir:
             return str(path.resolve())
     return None
+
+
+def _git_dir(root: Path) -> Path | None:
+    """The git directory of the repository at ``root``, without starting git.
+
+    A hook asks this for every submodule. ``.git`` is the directory itself, or a
+    file that names it in a submodule and in a linked worktree.
+    """
+    entry = root / ".git"
+    if entry.is_dir():
+        return entry.resolve()
+    try:
+        text = entry.read_text(encoding="utf-8", errors="surrogateescape")
+    except OSError:
+        return None
+    if not text.startswith("gitdir:"):
+        return None
+    return (root / text.removeprefix("gitdir:").strip()).resolve()
 
 
 def is_checked_out(root: Path) -> bool:
@@ -266,6 +278,7 @@ class GitTree(Snapshot):
         self.is_index = treeish is None
         self.label = treeish or "staged"
         self._blobs: dict[str, str] = {}
+        self._submodules_loaded = False
 
     @classmethod
     def index(cls, root: Path) -> GitTree:
@@ -320,6 +333,7 @@ class GitTree(Snapshot):
         return self._submodules["HEAD"]
 
     def _open_submodule(self, path: str) -> Snapshot | None:
+        self._load_submodules()
         tree = GitTree(
             abs_path(self.root, path), self.gitlinks[path], disk_outside=self.disk_outside
         )
@@ -329,6 +343,24 @@ class GitTree(Snapshot):
             # The recorded commit has not been fetched.
             return None
         return tree
+
+    def _load_submodules(self) -> None:
+        """List the files of all submodules at once: one after another is slow on Windows.
+
+        A commit that is missing here fails again, and is handled, where it is used.
+        """
+        if self._submodules_loaded:
+            return
+        self._submodules_loaded = True
+        roots = [(abs_path(self.root, path), oid) for path, oid in self.gitlinks.items()]
+        present = [(root, oid) for root, oid in roots if is_checked_out(root)]
+
+        def load(item: tuple[Path, str]) -> None:
+            with suppress(GitError):
+                _tree_entries(*item)
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(load, present))
 
     def _blob_oid(self, path: str) -> str | None:
         # Symlinks are followed, as they are when the same file is read from disk.
