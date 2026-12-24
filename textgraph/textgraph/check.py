@@ -7,6 +7,7 @@ from collections import Counter
 from collections.abc import Container, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from typing import NamedTuple
 
 from .config import Config, load_config
 from .extract import replace_link_dest
@@ -284,7 +285,23 @@ class BaselineError(ValueError):
     """The baseline file is unreadable or not a ``check --json`` output."""
 
 
-BASELINE_KEYS = ("source", "raw", "status")
+class BaselineKey(NamedTuple):
+    """What a finding is compared by against the baseline.
+
+    Line numbers shift with edits and candidates change with the resolver, so
+    neither is part of the key.
+    """
+
+    source: str
+    raw: str
+    status: str
+
+    @classmethod
+    def of(cls, finding: Finding) -> BaselineKey:
+        return cls._make(getattr(finding, name) for name in cls._fields)
+
+
+BASELINE_KEYS = BaselineKey._fields
 
 
 def finding_to_dict(finding: Finding) -> dict[str, object]:
@@ -304,11 +321,10 @@ def findings_to_json(findings: Iterable[Finding], *, external: int) -> dict[str,
     return {"findings": [finding_to_dict(finding) for finding in findings], "external": external}
 
 
-def load_baseline(path: Path) -> list[tuple[str, str, str]]:
+def load_baseline(path: Path) -> list[BaselineKey]:
     """Read a ``check --json`` output and return its comparison keys.
 
-    The key is ``(source, raw, status)``; line numbers shift with edits and
-    candidates change with the resolver, so neither is compared.
+    Each key is a :class:`BaselineKey`.
     """
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -319,7 +335,7 @@ def load_baseline(path: Path) -> list[tuple[str, str, str]]:
     findings = data.get("findings") if isinstance(data, dict) else None
     if not isinstance(findings, list):
         raise BaselineError(f"invalid baseline {path}: expected the output of `check --json`")
-    keys: list[tuple[str, str, str]] = []
+    keys: list[BaselineKey] = []
     for index, item in enumerate(findings):
         if not isinstance(item, dict) or not all(
             isinstance(item.get(key), str) for key in BASELINE_KEYS
@@ -328,7 +344,7 @@ def load_baseline(path: Path) -> list[tuple[str, str, str]]:
                 f"invalid baseline {path}: findings[{index}] needs string "
                 + ", ".join(BASELINE_KEYS)
             )
-        keys.append((item["source"], item["raw"], item["status"]))
+        keys.append(BaselineKey._make(item[name] for name in BASELINE_KEYS))
     return keys
 
 
@@ -339,7 +355,7 @@ class BaselineDiff:
 
 
 def compare_baseline(
-    root: Path, findings: Sequence[Finding], baseline: Iterable[tuple[str, str, str]]
+    root: Path, findings: Sequence[Finding], baseline: Iterable[BaselineKey]
 ) -> BaselineDiff:
     """Findings that are not in the baseline, compared by count per key.
 
@@ -352,17 +368,18 @@ def compare_baseline(
     current = FileIndex(path.replace("\\", "/") for path in list_git_files(root))
     renames = RenameIndex(root, current)
     moved: dict[str, str] = {}
-    remaining: Counter[tuple[str, str, str]] = Counter()
-    for source, raw, status in keys:
+    remaining: Counter[BaselineKey] = Counter()
+    for key in keys:
+        source = key.source
         if source not in current:
             if source not in moved:
                 hit = renames.lookup(basename=PurePosixPath(source).name, old_path=source)
                 moved[source] = hit.exact[0] if len(hit.exact) == 1 else source
-            source = moved[source]
-        remaining[(source, raw, status)] += 1
+            key = key._replace(source=moved[source])
+        remaining[key] += 1
     new: list[Finding] = []
     for finding in findings:
-        key = (finding.source, finding.raw, finding.status)
+        key = BaselineKey.of(finding)
         if remaining[key] > 0:
             remaining[key] -= 1
         else:

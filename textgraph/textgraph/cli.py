@@ -312,7 +312,7 @@ def _cmd_check(
         if baseline_keys is not None:
             # Hidden externals are on neither side, so they are never "resolved".
             if not external:
-                baseline_keys = [key for key in baseline_keys if key[2] != EXTERNAL]
+                baseline_keys = [key for key in baseline_keys if key.status != EXTERNAL]
             diff = compare_baseline(root, listed, baseline_keys)
             listed = list(diff.new)
             problems = [finding for finding in listed if finding.is_problem]
