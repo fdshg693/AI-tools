@@ -299,6 +299,31 @@ def _command_texts(value: Any) -> Iterator[tuple[dict, str]]:
             yield from _command_texts(child)
 
 
+def _delete_last_entry(entries: list, digest: str) -> bool:
+    """Delete the last dict in ``entries`` whose hash is ``digest``."""
+
+    for position in range(len(entries) - 1, -1, -1):
+        if isinstance(entries[position], dict) and entry_hash(entries[position]) == digest:
+            del entries[position]
+            return True
+    return False
+
+
+def _delete_last_grouped_entry(groups: list, matcher: str | None, digest: str) -> bool:
+    """Like :func:`_delete_last_entry`, inside the groups for ``matcher``; drop an emptied group."""
+
+    for index in range(len(groups) - 1, -1, -1):
+        group = groups[index]
+        if not (isinstance(group, dict) and group.get("matcher") == matcher):
+            continue
+        inner = group.get("hooks")
+        if isinstance(inner, list) and _delete_last_entry(inner, digest):
+            if not inner:
+                del groups[index]
+            return True
+    return False
+
+
 class RegistrationDocument:
     """One agent registration file loaded for editing."""
 
@@ -391,27 +416,13 @@ class RegistrationDocument:
         events = self._events(hook_id, event, create=False)
         if events is None:
             return False
-        grouped = self._grouped(matcher)
-        for index in range(len(events) - 1, -1, -1):
-            item = events[index]
-            if grouped:
-                if not (isinstance(item, dict) and item.get("matcher") == matcher):
-                    continue
-                inner = item.get("hooks")
-                if not isinstance(inner, list):
-                    continue
-                for position in range(len(inner) - 1, -1, -1):
-                    if isinstance(inner[position], dict) and entry_hash(inner[position]) == digest:
-                        del inner[position]
-                        if not inner:
-                            del events[index]
-                        self._prune(hook_id, event)
-                        return True
-            elif isinstance(item, dict) and entry_hash(item) == digest:
-                del events[index]
-                self._prune(hook_id, event)
-                return True
-        return False
+        if self._grouped(matcher):
+            removed = _delete_last_grouped_entry(events, matcher, digest)
+        else:
+            removed = _delete_last_entry(events, digest)
+        if removed:
+            self._prune(hook_id, event)
+        return removed
 
     def _prune(self, hook_id: str, event: str) -> None:
         self.changed = True
