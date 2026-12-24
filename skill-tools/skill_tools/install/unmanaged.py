@@ -34,6 +34,7 @@ from typing import Any
 import yaml
 
 from ..catalog import _FRONTMATTER
+from ..config.model import DEFAULT_DESTINATION
 from ..fs_links import is_link_like, link_target
 from ..models import ConfigError, InstallError, SkillRecord
 from .plan import resolve_install_target
@@ -42,8 +43,6 @@ from .transaction import recover_transaction
 from .manifest import write_manifest
 from .manifest_entries import make_entry
 from .policy import DEFAULT_EXCLUDED_DIRECTORIES, BundlePolicy
-
-DEFAULT_SKILL_DESTINATION = ".claude/skills"
 
 IDENTICAL = "identical"
 MODIFIED = "modified"
@@ -60,7 +59,7 @@ def destination_candidates(config, *, global_scope: bool) -> tuple[str, ...]:
         values: list[str] = [config.global_destination_for(None)]
         values.extend(config.global_destination_for(name) for name in config.targets)
     else:
-        values = [DEFAULT_SKILL_DESTINATION]
+        values = [DEFAULT_DESTINATION]
         values.extend(config.targets.values())
         values.extend(config.destinations.values())
         for per_target in config.target_destinations.values():
