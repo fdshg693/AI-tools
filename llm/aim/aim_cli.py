@@ -611,7 +611,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _run_prompt(args: argparse.Namespace, model_id: str, prompts: list[str]) -> None:
     from aim_files import parse_full_content_names
-    from aim_parallel import format_json, format_markdown, make_entry
 
     if args.jobs is not None and not args.parallel:
         _die("--jobs は --parallel と一緒に指定してください")
@@ -627,7 +626,43 @@ def _run_prompt(args: argparse.Namespace, model_id: str, prompts: list[str]) -> 
         _run_parallel_prompt(args, model_id, prompts, cwd, full_content_names)
         return
 
-    original = prompts[0]
+    _run_single_prompt(args, model_id, prompts[0], cwd, full_content_names)
+
+
+def _try_expand_prompt(
+    prompt: str,
+    cwd: Path,
+    full_content_names: set[str] | None,
+) -> tuple[str | None, str | None, list]:
+    """``@path`` を本文ブロックへ置換する。失敗時は ``(None, error, refs)``。"""
+    from aim_at import AtError, expand_at_refs, find_at_refs
+    from aim_files import format_inline_block, read_text_or_error
+
+    try:
+        refs = find_at_refs(prompt, cwd)
+    except AtError as e:
+        return None, str(e), []
+
+    replacements = []
+    for ref in refs:
+        text, error = read_text_or_error(ref.resolved, full_content_names)
+        if text is None:
+            return None, error or f"パスの読み込みに失敗しました: {ref.raw_path}", refs
+        replacements.append((ref, format_inline_block(ref.raw_path, ref.resolved, text)))
+    if replacements:
+        prompt = expand_at_refs(prompt, replacements)
+    return prompt, None, refs
+
+
+def _run_single_prompt(
+    args: argparse.Namespace,
+    model_id: str,
+    original: str,
+    cwd: Path,
+    full_content_names: set[str] | None,
+) -> None:
+    from aim_parallel import format_json, format_markdown, make_entry
+
     expanded, error, refs = _try_expand_prompt(original, cwd, full_content_names)
     if expanded is None:
         _die(error or "プロンプトの展開に失敗しました")
@@ -657,31 +692,6 @@ def _run_prompt(args: argparse.Namespace, model_id: str, prompts: list[str]) -> 
         print(format_json([entry]))
     else:
         print(format_markdown([entry]))
-
-
-def _try_expand_prompt(
-    prompt: str,
-    cwd: Path,
-    full_content_names: set[str] | None,
-) -> tuple[str | None, str | None, list]:
-    """``@path`` を本文ブロックへ置換する。失敗時は ``(None, error, refs)``。"""
-    from aim_at import AtError, expand_at_refs, find_at_refs
-    from aim_files import format_inline_block, read_text_or_error
-
-    try:
-        refs = find_at_refs(prompt, cwd)
-    except AtError as e:
-        return None, str(e), []
-
-    replacements = []
-    for ref in refs:
-        text, error = read_text_or_error(ref.resolved, full_content_names)
-        if text is None:
-            return None, error or f"パスの読み込みに失敗しました: {ref.raw_path}", refs
-        replacements.append((ref, format_inline_block(ref.raw_path, ref.resolved, text)))
-    if replacements:
-        prompt = expand_at_refs(prompt, replacements)
-    return prompt, None, refs
 
 
 def _run_parallel_prompt(
