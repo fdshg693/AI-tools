@@ -2,76 +2,134 @@
 
 **関連スキル: `tools/_plugin/my-tools/skills/textgraph`**
 
-テキストファイルのローカルファイルリンクを調べる CLI。リンク切れの報告（`check`）、一意に決まる候補への書き換え（`fix`）、あるファイルを指している文書の一覧（`impact`）を提供する。準備は要らない。索引もキャッシュも作らず、毎回リポジトリを読み直す。
+文書にあるローカルファイルへのリンクを調べる CLI。リンク切れを見つけ（`check`）、移動で切れたリンクを直し（`fix`）、あるファイルを指している文書を並べる（`impact`）。git リポジトリの中で、準備なしに使える。索引もキャッシュも作らず、毎回リポジトリを読み直す。API キーも、追加の Python 依存も要らない。
 
-CodeGraph がソースコードの呼び出し関係を扱うのと同じ役割を、Markdown 等のローカルリンクに対して持つ。API キーは不要。追加の Python 依存もない。
+## 使い方
+
+```text
+textgraph check                      # 全文書のリンク切れ
+textgraph check docs/ README.md      # 調べる文書を絞る
+textgraph check --changed            # まだコミットしていない変更で生じた切れ
+textgraph check --staged             # これからコミットする内容で生じた切れ
+textgraph check --diff main...       # ブランチで生じた切れ
+textgraph fix --changed              # 移動で切れたリンクの、書き換えの予定を見る
+textgraph fix --changed --apply      # 書き換える
+textgraph impact docs/guide.md       # このファイルを指している文書
+textgraph impact --changed           # 変更したファイルを指していて、まだ直していない文書
+```
+
+`check` は 1 件 1 行で `文書:行: リンク -> 理由` を出す。
+
+```text
+README.md:3: docs/guide.md#setup -> suggested (moved): new/guide.md
+README.md:3: docs/old.md -> unresolved
+2 broken links
+```
+
+| 終了コード | `check`・`fix`                                                 | `impact`                                       |
+| ---------- | -------------------------------------------------------------- | ---------------------------------------------- |
+| 0          | 問題なし                                                       | 一覧を出した（0 件でも同じ）                   |
+| 1          | 切れがある。`fix --apply` では、直せなかったものが残っている   | 対象が見つからない、フォルダだった、複数あった |
+| 2          | 実行できなかった（git リポジトリの外、設定の誤り、I/O の失敗） | 同左                                           |
+
+わざと架空にしたリンクは、バッククォートで囲むか、[設定](#設定)の `ignore_targets` で外す。
 
 ## インストール
 
-グローバル CLI として使う場合は `uv tool install --editable`（`pip install -e` の代替）でエディタブルインストールする。リポジトリルートから実行可能。
+リポジトリルートから、エディタブルで入れる。
 
 ```powershell
 uv tool install --editable tools/textgraph
 ```
 
-`docs/integrations/justfile` からも入れられる。
+`docs/integrations/justfile` からも入れられる。`textgraph-git` は clone が要らない。
 
 ```powershell
 just -f docs/integrations/justfile textgraph-local
 just -f docs/integrations/justfile textgraph-git
 ```
 
-インストール後は `textgraph` コマンドが PATH 上でどこからでも使える。テストはリポジトリルート、またはツールディレクトリから実行できる。
+0.2 以前にあった索引のコマンド（`init`・`sync`・`status`・`files`）は無い。リポジトリ直下に残った `.textgraph/` はもう使わないので、消してよい。
+
+## テスト
+
+リポジトリルートか、ツールのディレクトリから実行する。
 
 ```powershell
 uv run pytest tools/textgraph/tests
 uv run --directory tools/textgraph pytest
 ```
 
-## 使い方
+## コマンドの仕様
 
-カレントディレクトリが git リポジトリの外でも、親へ `.git` を辿る。Cursor 等が cwd をプロジェクトルートにしないことがあるため、`--path` でルートを明示できる。`--path` は `.git` があるディレクトリそのものを指す。
+共通のオプション:
 
-```powershell
-textgraph --version
-textgraph --path C:\src\project impact docs/guide.md
-textgraph --path C:\src\project impact guide.md --json
-textgraph --path C:\src\project check
-textgraph --path C:\src\project check docs README.md
-textgraph --path C:\src\project check --scripts
-textgraph --path C:\src\project check --external
-textgraph --path C:\src\project check --json
-textgraph --path C:\src\project check --changed
-textgraph --path C:\src\project check --staged
-textgraph --path C:\src\project check --diff main...
-textgraph --path C:\src\project check --recurse-submodules
-textgraph --path C:\src\project fix
-textgraph --path C:\src\project fix --apply
-textgraph --path C:\src\project fix --scripts --apply
-textgraph --path C:\src\project fix --changed --apply
-textgraph --path C:\src\project impact --changed
-textgraph --path C:\src\project impact tools/README.md --recurse-submodules
-```
+- `--path` — 調べるリポジトリのルート（`.git` があるディレクトリそのもの）。コマンド名の前に書く。省くと、カレントディレクトリから親へ `.git` を探す。Cursor など、カレントディレクトリがプロジェクトのルートにならない環境で使う
+- `--changed`・`--staged`・`--diff` — [差分に絞る](#差分に絞る)
+- `--version` — 版数を 1 行出す。`.git` も設定も読まない
 
-- `impact` — あるファイルの inbound（誰が指しているか）を先に、outbound を次に出す。1 hop のみ。未解決の outbound は末尾。対象は文書に限らず、コードや設定ファイルも指定できる（リンク元として読むのは文書だけなので、文書以外の outbound は空）。`<path>` はリポジトリ相対・絶対・basename。複数ヒットなら候補を出し、見つからない・フォルダのときと同じく終了コード 1。自分の見出しへのリンク（`#見出し`）は数えない。`--recurse-submodules` を付けると、チェックアウト済みのサブモジュールの文書も読み、リポジトリをまたぐ参照も出す。対象の代わりに `--changed` などを付けると、[変更したファイルを指す文書](#変更したファイルを指す文書impact)を出す。
-- `check` — outbound のリンク切れと、書かれたパスのままでは当たらないリンクを報告する。対象は `unresolved` か、`exact` 以外（`unique-suffix`・`unique-basename`）で解決したもの。wiki `[[name]]` は basename で引くのが本来の意味なので、`unique-basename` で解決しても報告しない。候補が1件なら `suggested`、2件以上は `ambiguous`、0件は `unresolved`。basename 由来の候補（同名ファイル・`git-rename-basename`）と `ambiguous` の候補は、リンクのディレクトリ部分の名前（`.`・`..` を除く）を 1 つ以上パスに含むものだけに絞る。絞って 0 件なら `unresolved`、1 件なら `suggested`（`unique-basename`、適用しない）。basename だけのリンクは絞らない。`impact <basename>` の候補表示は絞らない。http(s) 等は対象にしない。`--scripts` はスクリプトも同じ構文で走査する（コメント判定はしない）。終了コードは問題なし 0、切れ/曖昧あり 1、実行できなかったとき（git リポジトリの外・設定の誤り・I/O 失敗）2。
-  - 出力は 1 件 1 行で `path:line: リンク -> 理由`。`path` はリポジトリルートからの相対。理由は `unresolved`、`suggested (unique-suffix): 候補`、`ambiguous: 候補, 候補` など。最後に `N broken links` と件数を 1 行出す。
-  - `check [PATH...]` はリンク元を絞る。ファイルもフォルダも指定でき、cwd からの相対で解決する。リンク先の解決には常にリポジトリ全体を使う。存在しないパス（検査するコミットにも無いもの）とリポジトリの外のパスは終了コード 2。走査対象を 1 つも含まないパスは stderr に `nothing to check in ...` を出す。
-  - ここからは確かめられないリンクは、切れにせず status `external` にする。候補探し・git rename より先に判定し、理由を confidence に入れる。
-    - `on-disk` — git のファイル一覧では exact に当たらないが、書かれたパスがディスク上に実在する。サブモジュールの中のファイル（アンブレラから見た `tools/README.md` など）、`..` でリポジトリルートの外に出るファイル（サブモジュールから見たアンブレラのファイル）、gitignore された生成物が入る。見る順は解決順の exact の段と同じ（ソース相対 → ルート相対、拡張子なしなら `.md` を補う）だが、OS のパスで組み立てるのでルートより上も見る
-    - `ignored` — ディスクに無いが、gitignore の規則に一致する（`git check-ignore`）。生成物がまだ無い新しい clone や CI でも、手元と同じ結果にするため
-    - `other-repository` — 書かれたパスが別のリポジトリ（サブモジュールの中か、`--recurse-submodules` で一緒に見ている親）を指し、記録されたコミットか index にあることを Git で確かめた
-    - `submodule-missing` — サブモジュールの中を指すが、チェックアウトされていないか、記録されたコミットが手元に無い
-    - `outside-root` — ディスクに無く、`..` でルートの外に出ていて、リポジトリがサブモジュールとしてチェックアウトされていない。サブモジュールを単体で clone すると、親リポジトリのファイルは確かめられない。親があるときは切れとして報告する
-  - `external` は既定で一覧に出さず、終了コードにも数えない。1 件以上あれば stderr に `N links not checked (...); use --external to list` を 1 行出す。`--external`（`fix` も同じ）で一覧に含める。その場合も終了コードには数えない。
-  - Windows のファイルシステムは大小文字を区別しないので、大小文字だけ違うリンクも実在扱いで `external` になることがある（git 集合内のファイルなら先に大小文字無視の exact で拾う）。Junction を辿った先も実在扱いになる。これはリンク 1 件ごとの存在確認で、リポジトリの走査ではない。
-  - 見出しへのリンクは、[見出しの有無](#見出しリンク)も調べる。無ければ status `missing-anchor`。
-  - `--json` は `{"findings": [...], "external": N}` を stdout に出す。各 finding は `source`・`line`・`raw`・`kind`・`status`・`confidence`・`suggested`（配列）・`replacement`（候補が 1 件のときの書き換え後の raw、それ以外は `null`）。`external` は status `external` の件数で、`--external` を付けたときだけその finding も `findings` に入る。`version` キーは持たない（形は textgraph の版数で判断する）。非 ASCII は `\uXXXX` にエスケープする。
-- `fix` — 既定は dry-run。適用予定の hunk 要約だけ出す。`--apply` は一意の `unique-suffix` と `git-rename`、差分を指定したときの [`moved`](#移動に合わせて直すfix) だけ本文のリンク先パスを書き換える。リンクテキストと `@./` 構文は維持する。`unique-basename`・`git-rename-basename`（旧パスが一致せず basename だけで当たった rename）・`ambiguous` は suggested に出しても適用しない。`external` は実在するリンクなので書き換えない。元の改行（LF / CRLF / 混在）は書き換えた行も含めてそのまま保つ。`--scripts` と `--external` は `check` と同じ範囲。`--apply` 後も残り（`external` を除く）があれば 1。
-- `--changed` / `--staged` / `--diff` — [差分に絞る](#差分に絞る)
-- `--version` — マニフェストの版数を1行出す。`.git` も設定も読まない。
+### `check`
 
-索引を作っていた 0.2 以前のコマンド（`init`・`sync`・`status`・`files`）は無い。リポジトリ直下に残った `.textgraph/` はもう使わないので、消してよい。
+書かれたパスのままで当たる（`exact`）リンク以外を報告する。別の場所に候補が見つかったリンクも、書かれたパスでは開けないので報告する。ただし wiki `[[name]]` は basename で引くのが本来の意味なので、一意の basename で当たれば報告しない。http(s) などの URL は調べない。
+
+| status           | 意味                                                                                      |
+| ---------------- | ----------------------------------------------------------------------------------------- |
+| `suggested`      | 候補が 1 件ある。括弧の中は候補の[確度](#候補の確度)                                      |
+| `ambiguous`      | 候補が 2 件以上ある                                                                       |
+| `unresolved`     | 候補が無い                                                                                |
+| `missing-anchor` | ファイルはあるが、[見出し](#見出しリンク)が無い                                           |
+| `untracked`      | リンク先を `git add` し忘れている（`--staged` だけ）                                      |
+| `stale-pointer`  | リンク先はサブモジュールの今の `HEAD` にあるが、親がそのコミットを記録していない          |
+| `external`       | [ここからは確かめられない](#確かめられないリンクexternal)。既定では出さず、切れに数えない |
+
+- `check [PATH...]` は、調べる文書（リンク元）を絞る。ファイルもフォルダも指定でき、カレントディレクトリからの相対で解決する。リンク先の解決には、常にリポジトリ全体を使う。存在しないパス（検査するコミットにも無いもの）と、リポジトリの外のパスは終了コード 2。調べる文書を 1 つも含まないパスは、stderr に `nothing to check in ...` を出す
+- `--scripts` は[スクリプトも調べる](#スクリプトの走査--scripts)
+- `--recurse-submodules` は[サブモジュールも調べる](#差分に絞る)
+- `--json` は `{"findings": [...], "external": N}` を stdout に出す。各 finding は `source`・`line`・`raw`・`kind`・`status`・`confidence`・`suggested`（配列）・`replacement`（候補が 1 件のときの書き換え後のリンク、それ以外は `null`）。`external` は status `external` の件数で、`--external` を付けたときだけその finding も `findings` に入る。形の版は持たないので、textgraph の版数で判断する。非 ASCII は `\uXXXX` にエスケープする
+
+#### 候補の確度
+
+| 確度                  | 候補の見つけ方                                                    | `fix --apply` |
+| --------------------- | ----------------------------------------------------------------- | ------------- |
+| `moved`               | 指定した差分の中の移動を追った                                    | 書き換える    |
+| `unique-suffix`       | 同じ名前のファイルが複数あり、パスの末尾まで一致するのは 1 つだけ | 書き換える    |
+| `git-rename`          | git の rename の移動元と、パス全体が一致した                      | 書き換える    |
+| `git-rename-basename` | git の rename の移動元と、ファイル名だけが一致した                | 書き換えない  |
+| `unique-basename`     | 同じ名前のファイルが 1 つだけある                                 | 書き換えない  |
+
+ファイル名だけで見つけた候補と `ambiguous` の候補は、リンクに書かれたディレクトリ名（`.`・`..` を除く）を 1 つ以上パスに含むものに絞る。ファイル名だけのリンクでは絞らない。
+
+#### 確かめられないリンク（`external`）
+
+候補探しより先に判定し、理由を確度の欄に入れる。
+
+- `on-disk` — git のファイル一覧には無いが、書かれたパスがディスクにある。サブモジュールの中のファイル（アンブレラから見た `tools/README.md` など）、`..` でルートの外に出るファイル、gitignore された生成物が入る。見る順は[解決順](#解決順)の `exact` と同じだが、ルートより上も見る
+- `ignored` — ディスクに無いが、gitignore の規則に一致する（`git check-ignore`）。生成物がまだ無い新しい clone や CI でも、手元と同じ結果にするため
+- `other-repository` — 別のリポジトリ（サブモジュールの中か、`--recurse-submodules` で一緒に見ている親）を指し、記録されたコミットか index にあることを Git で確かめた
+- `submodule-missing` — サブモジュールの中を指すが、チェックアウトされていないか、記録されたコミットが手元に無い
+- `outside-root` — ディスクに無く、`..` でルートの外に出ていて、リポジトリがサブモジュールとしてチェックアウトされていない。サブモジュールを単体で clone すると、親のファイルは確かめられない。親があるときは切れとして報告する
+
+1 件以上あれば stderr に `N links not checked (...); use --external to list` を出す。`--external`（`fix` も同じ）で一覧に含めても、終了コードには数えない。
+
+Windows のファイルシステムは大小文字を区別しないので、大小文字だけ違うリンクも `on-disk` になることがある（git の一覧にあるファイルなら、先に大小文字を無視した `exact` で当たる）。Junction を辿った先も実在とみなす。リンク 1 件ごとの存在確認で、リポジトリの走査ではない。
+
+### `fix`
+
+既定は予定を出すだけで、書き換えない。`--apply` を付けると、[確度](#候補の確度)の表で「書き換える」としたものだけを書き換える。残りは `skipped` に出す。
+
+- 変えるのはリンク先のパスだけ。リンクテキスト、`@./` の構文、改行（LF・CRLF・混在）は保つ
+- 差分を指定すると、[移動に合わせて直す](#移動に合わせて直すfix)
+- `--scripts` と `--external` は `check` と同じ範囲
+
+### `impact`
+
+指定したファイルを指しているリンク（inbound）、そのファイルから出るリンク（outbound）、当たらなかったリンクの順に出す。見るのは直接のリンクだけ。
+
+- 対象は文書に限らず、コードや設定ファイルでもよい。リンク元として読むのは文書だけなので、文書以外の outbound は空になる
+- 対象は、リポジトリ相対・絶対・basename のどれでも書ける。複数当たれば候補を出して止まる
+- 自分の見出しへのリンク（`#見出し`）は数えない
+- `--recurse-submodules` を付けると、チェックアウト済みのサブモジュールの文書も読み、リポジトリをまたぐ参照も出す
+- 対象の代わりに `--changed` などを付けると、[変更したファイルを指す文書](#変更したファイルを指す文書impact)を出す
 
 ## 差分に絞る
 
@@ -136,9 +194,7 @@ docs/old.md (moved to docs/new.md)
 
 ## 対象と抽出
 
-走査対象は `git ls-files --cached --others --exclude-standard`（未追跡を含む）からディスクに無いものを除いたファイルのうち、既定拡張子 `.md` / `.mdc` / `.txt` / `.rst`。`git rm` せずに消した追跡ファイルは、リンク元にもリンク先にも数えない。`.textgraph.toml` の `exclude` に一致するファイルはリンク元にしない（[設定](#設定)）。
-
-`check --scripts` / `fix --scripts` は、スクリプトも同じリンク構文で走査する。コメントとコードの区別はしない（`[text](url)` や `@./` が実行コードに現れることはほぼ無いため）。対象は `.py` / `.ts` / `.js` / `.ps1` / `.sh` などのソース拡張子と、basename が `justfile` / `makefile` のもの。YAML / JSON は対象外。`exclude`・`scripts_exclude` に一致するスクリプトは走査しない。抽出した raw のうち、`{`・`}`・`[`・`]`・`$`・`*` を含むもの（f-string・テンプレート・正規表現・glob の断片）、`\` を含むもの（エスケープ付きの文字列・正規表現。Windows のパス区切りも含む）、`/` も `.` も含まないもの（コード中の `FORMATTERS[fmt](results)` のような断片。拡張子なしのリンク・wiki `[[name]]`・`README#sec` も一緒に捨てる）はスクリプトでは常に捨てる。ドキュメントでは同じ raw を報告し続ける（`[x]({var})`・`[x](README)` はドキュメントなら本物の誤記）。`.` を含むコード中の `a[b](c)`（`FORMATTERS[x](self.results)` など）は捨てられずに誤検出として残りうるので、`scripts_exclude` で外すか、コメントならバッククォートで囲んで消す。判定はドキュメントと同じ（`exact` 以外の解決も報告する）。
+調べる文書は、git のファイル一覧（`git ls-files --cached --others --exclude-standard`。未追跡を含む）のうち、ディスクにある `.md` / `.mdc` / `.txt` / `.rst`。`git rm` せずに消した追跡ファイルは、リンク元にもリンク先にも数えない。[設定](#設定)の `exclude` に一致するファイルはリンク元にしない。
 
 抽出するリンク:
 
@@ -146,9 +202,35 @@ docs/old.md (moved to docs/new.md)
 - wiki `[[path]]` / `[[path|label]]`
 - `@./` と `@../` のローカルパス（行頭でも行中でも）
 
-http(s) / mailto は無視する。フェンスコードとインラインのコードスパンの中は走査しない。コードスパンは CommonMark どおり、n 個連続するバッククォートで開き、ちょうど n 個の連続で閉じる（` ``[[name]]`` ` の中も走査しない）。閉じは同じ段落の中でだけ探す。段落の終わりは空行（空白だけの行を含む）で判定し、見出し・リスト・フェンスの開始では切らない。段落内の改行をまたぐコードスパンは隠す。スクリプト（`--scripts`）にも同じ規則を当てる。段落内に閉じが無ければ開きのバッククォートは通常の文字として扱う。
+http(s) / mailto は無視する。コードブロックと、インラインのコードスパンの中は調べない。コードスパンは CommonMark どおり、n 個連続するバッククォートで開き、ちょうど n 個の連続で閉じる（` ``[[name]]`` ` の中も調べない）。閉じは同じ段落の中でだけ探し、無ければ開きのバッククォートを通常の文字として扱う。段落の終わりは空行（空白だけの行を含む）で判定し、見出し・リスト・コードブロックの開始では切らない。段落の中なら、改行をまたぐコードスパンも隠す。
 
-解決順: ソースディレクトリ相対 → リポジトリルート相対 → 大小文字無視 → 拡張子なしなら `.md` を補う → 一意 basename → 一意 path suffix。ディレクトリリンクは `README.md` / `AGENTS.md` / `index.md` をこの順で `exact` とみなし、どれも無ければ git ファイルの親として実在するディレクトリそのもの（末尾 `/` なしのパス）を `exact` で解決する（ディスクは見ない）。`impact` の inbound はファイル単位なので、ディレクトリそのものへのリンクは inbound に出ない。ソース相対・ルート相対で当たらない `../` 付きのリンクは、`..` より後ろの部分が一意 suffix で当たっても `unique-suffix`（非 exact）なので `check` が報告し、`fix --apply` で直せる。`check` / `fix` だけ、それでも決まらないリンクに git rename を足す。使うのは stage 済みの rename（`git diff --cached`、コミット前の `git mv` を含む）とコミット済みの rename（`git log` の全履歴）で、stage 済みを優先する。移動先がもう無ければ、その後の rename を辿って今あるファイルまで進む（A→B→C なら C）。rename の一覧は 1 回の実行で最初に必要になったときに 1 回だけ取り、切れが無ければ取らない。stage していない作業ツリーだけの移動（`mv`）は、差分を指定しないと rename として見えないので、`--changed` を付ける。
+### 解決順
+
+1. リンク元のディレクトリからの相対
+2. リポジトリルートからの相対
+3. 大小文字を無視して一致
+4. 拡張子が無ければ `.md` を補う
+5. 一意の basename
+6. 一意のパス末尾
+
+4 までが `exact`。
+
+- **フォルダへのリンク** — `README.md`・`AGENTS.md`・`index.md` をこの順で探し、`exact` とみなす。どれも無ければ、git のファイルの親として実在するフォルダそのものを `exact` とする（ディスクは見ない）。`impact` はファイル単位なので、フォルダそのものへのリンクは inbound に出ない
+- **`../` の段数がずれたリンク** — `exact` ではないので `check` が報告する。`..` より後ろの部分が一意のパス末尾で当たれば `unique-suffix` で、`fix --apply` で直せる。同じ名前のファイルがほかに無ければ、先に `unique-basename` で当たるので、手で直す
+- **git の rename** — `check` と `fix` は、それでも決まらないリンクに git の rename を使う。ステージ済みの rename（`git diff --cached`）を、コミット済みの rename（`git log` の全履歴）より優先する。移動先がもう無ければ、その後の rename を辿る（A→B→C なら C）。rename の一覧は、必要になったときに 1 回だけ取る
+- **ステージしていない移動** — rename として見えないので、`--changed` を付ける
+
+### スクリプトの走査（`--scripts`）
+
+`check --scripts`・`fix --scripts` は、`.py` / `.ts` / `.js` / `.ps1` / `.sh` などのソースと、`justfile` / `makefile` も、同じリンクの構文で調べる。YAML / JSON は対象外。コメントとコードは区別しない（`[text](url)` や `@./` が実行コードに現れることは、ほぼ無いため）。`exclude`・`scripts_exclude` に一致するスクリプトは調べない。
+
+スクリプトでは、次のリンクを常に捨てる。文書では同じ書き方も報告する（`[x]({var})`・`[x](README)` は、文書なら本物の誤記）。
+
+- `{`・`}`・`[`・`]`・`$`・`*` を含むもの（f-string・テンプレート・正規表現・glob の断片）
+- `\` を含むもの（エスケープ付きの文字列、正規表現、Windows のパス区切り）
+- `/` も `.` も含まないもの（`FORMATTERS[fmt](results)` のような断片。拡張子なしのリンク・wiki `[[name]]`・`README#sec` も一緒に捨てる）
+
+`FORMATTERS[x](self.results)` のように `.` を含むコードは、誤検出として残ることがある。`scripts_exclude` で外すか、コメントならバッククォートで囲む。
 
 ## 設定
 

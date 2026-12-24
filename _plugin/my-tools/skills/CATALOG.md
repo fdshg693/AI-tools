@@ -441,7 +441,7 @@ meta:
 - textgraph
 ---
 name: textgraph
-description: Explains when to use the `textgraph` CLI for local file-link graphs in text files. Use when deciding between impact and check, when editing Markdown or SKILL.md and needing inbound references, when moving or deleting files and listing only the links that the change broke with `check --changed`, `--staged` or `--diff`, when choosing whether `fix --apply` is safe, when choosing `check --scripts` for script-comment links, or when falling back to grep for YAML or imports.
+description: Finds broken links between local files, and documents left out of date by a change, with the `textgraph` CLI (リンク切れ・文書の直し忘れの検査). Use after editing Markdown or SKILL.md files, before and after moving, renaming or deleting any file (ファイルの移動・削除・改名), when looking for documents that still describe changed code or settings, when checking a branch or PR for broken links, or when a commit is stopped by a broken link.
 # 前提条件: `textgraph` コマンドが PATH 上にインストール済み（`uv tool install --editable tools/textgraph`）であること。このリポジトリの中なら、入れずに `uv run --project tools/textgraph textgraph ...` でも動く。API キーは不要。このスキルはインストール・セットアップは一切行わない。
 # このスキルの設計意図・前提条件の背景は同階層の README.md 参照（人間のメンテナ向け）
 meta:
@@ -453,8 +453,8 @@ meta:
   requires_hooks: none
   requires_skills: none
   status: experimental
-  description: テキストローカルリンクの impact / check / fix 判断
-  version: 1.2.3
+  description: リンク切れと文書の直し忘れを、作業の場面ごとに textgraph で調べて直す
+  version: 2.0.0
 ---
 
 - use-context
