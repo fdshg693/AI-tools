@@ -55,6 +55,11 @@ class Finding:
             and self.replacement is not None
         )
 
+    @property
+    def is_problem(self) -> bool:
+        """Whether this finding counts toward a failing exit code."""
+        return self.status != EXTERNAL
+
 
 # A raw path with any of these characters in a script is a template or a code
 # fragment (f"{name}.md", "[x](...)" in a regex, "$HOME/...", "*.md"), not a

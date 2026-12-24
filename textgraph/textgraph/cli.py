@@ -281,16 +281,15 @@ def _split_external(
     findings: Sequence[Finding], *, show_external: bool
 ) -> tuple[list[Finding], list[Finding]]:
     """Return (findings to list, real problems) and report hidden externals."""
-    problems = [finding for finding in findings if finding.status != EXTERNAL]
-    external = len(findings) - len(problems)
-    if show_external:
-        return list(findings), problems
+    problems = [finding for finding in findings if finding.is_problem]
+    listed = [finding for finding in findings if show_external or finding.status != EXTERNAL]
+    external = len(findings) - len(listed)
     if external:
         print(
             f"{external} links point outside the index (exist on disk); use --external to list",
             file=sys.stderr,
         )
-    return problems, problems
+    return listed, problems
 
 
 def _cmd_check(
@@ -316,7 +315,7 @@ def _cmd_check(
                 baseline_keys = [key for key in baseline_keys if key[2] != EXTERNAL]
             diff = compare_baseline(root, listed, baseline_keys)
             listed = list(diff.new)
-            problems = [finding for finding in listed if finding.status != EXTERNAL]
+            problems = [finding for finding in listed if finding.is_problem]
             print(f"{diff.resolved} findings resolved since the baseline", file=sys.stderr)
         if as_json:
             print(json.dumps(findings_to_json(listed, external=external_count), indent=2))
@@ -359,7 +358,7 @@ def _cmd_fix(root: Path, config: Config, *, apply: bool, scripts: bool, external
             print("skipped")
             _print_findings(remaining)
         if apply:
-            return 0 if not any(f.status != EXTERNAL for f in remaining) else 1
+            return 0 if not any(f.is_problem for f in remaining) else 1
         return 0 if not problems else 1
     finally:
         store.close()
