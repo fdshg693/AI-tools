@@ -246,7 +246,7 @@ def test_remove_deletes_only_the_last_match(grouped: bool, before: list, after: 
 
 
 def test_remove_searches_groups_from_the_end_and_skips_unusable_ones() -> None:
-    earlier = {"matcher": "Read", "hooks": [_TARGET]}
+    earlier = {"matcher": "Read", "hooks": [_OTHER, _TARGET]}
     target = {"matcher": "Read", "hooks": [_TARGET]}
     tail = [
         {"matcher": "Read", "hooks": [_OTHER]},
