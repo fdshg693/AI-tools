@@ -542,42 +542,8 @@ class _Checker:
             INTACT,
             agent=entry["agent"],
         )
-        modified: list[str] = []
-        missing: list[str] = []
-        paths = hook_file_paths(entry)
-        for path, digest in zip(paths, entry["files"].values(), strict=True):
-            target = scope.root / path
-            relative = path.removeprefix(f"{entry['installDir']}/")
-            try:
-                if is_link_like(target) or not target.is_file():
-                    missing.append(relative)
-                elif hashlib.sha256(target.read_bytes()).hexdigest() != digest:
-                    modified.append(relative)
-            except OSError:
-                missing.append(relative)
-        if paths and len(missing) == len(paths):
-            status.state, status.detail = MISSING, "every hook file is gone"
-            status.missing = missing
-            return status
-        changed: list[str] = []
-        for registration in entry["registrations"]:
-            document = self._document(scope, entry["agent"], registration["file"], documents)
-            where = registration_label(
-                registration["file"], registration["event"], registration["matcher"]
-            )
-            if isinstance(document, InstallError) or not remove_recorded(
-                document, entry["hookId"], registration
-            ):
-                changed.append(where)
-        if modified or missing or changed:
-            status.state = DRIFTED
-            status.modified, status.missing = modified, missing
-            parts = [_drift_detail(modified, missing)] if modified or missing else []
-            if changed:
-                parts.append(f"registration changed or missing: {', '.join(changed)}")
-            status.detail = "; ".join(parts)
-            return status
-        if source is None:
+        self._hook_disk(scope, entry, status, documents)
+        if status.state != INTACT or source is None:
             return status
         if not _entry_matches_source(entry, source, scope.root):
             status.state = SOURCE_MISMATCH
@@ -606,6 +572,62 @@ class _Checker:
             status.state = OUTDATED
             status.detail = "content changed"
         return status
+
+    def _hook_disk(
+        self,
+        scope: InstallScope,
+        entry: dict,
+        status: EntryStatus,
+        documents: dict[str, RegistrationDocument | InstallError],
+    ) -> None:
+        modified, missing = self._hook_file_changes(scope, entry)
+        if entry["files"] and len(missing) == len(entry["files"]):
+            status.state, status.detail = MISSING, "every hook file is gone"
+            status.missing = missing
+            return
+        changed = self._changed_registrations(scope, entry, documents)
+        if modified or missing or changed:
+            status.state = DRIFTED
+            status.modified, status.missing = modified, missing
+            parts = [_drift_detail(modified, missing)] if modified or missing else []
+            if changed:
+                parts.append(f"registration changed or missing: {', '.join(changed)}")
+            status.detail = "; ".join(parts)
+
+    @staticmethod
+    def _hook_file_changes(scope: InstallScope, entry: dict) -> tuple[list[str], list[str]]:
+        modified: list[str] = []
+        missing: list[str] = []
+        paths = hook_file_paths(entry)
+        for path, digest in zip(paths, entry["files"].values(), strict=True):
+            target = scope.root / path
+            relative = path.removeprefix(f"{entry['installDir']}/")
+            try:
+                if is_link_like(target) or not target.is_file():
+                    missing.append(relative)
+                elif hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+                    modified.append(relative)
+            except OSError:
+                missing.append(relative)
+        return modified, missing
+
+    def _changed_registrations(
+        self,
+        scope: InstallScope,
+        entry: dict,
+        documents: dict[str, RegistrationDocument | InstallError],
+    ) -> list[str]:
+        changed: list[str] = []
+        for registration in entry["registrations"]:
+            document = self._document(scope, entry["agent"], registration["file"], documents)
+            where = registration_label(
+                registration["file"], registration["event"], registration["matcher"]
+            )
+            if isinstance(document, InstallError) or not remove_recorded(
+                document, entry["hookId"], registration
+            ):
+                changed.append(where)
+        return changed
 
     # -- templates ------------------------------------------------------------
 
