@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -13,11 +12,11 @@ import yaml
 from ..install.policy import BundlePolicy, load_bundle_policy
 from ..models import CatalogError, SkillBundle, SkillNeeds, SkillRecord, SourceError
 from ..registry import registry_file
+from ..skill_md import FRONTMATTER
 from ..source import CatalogSource, LocalSource, display_skill_path
 
 _VALID_LAYOUTS = {"subdir", "direct"}
 _KNOWN_STATUSES = {"draft", "experimental", "stable", "deprecated"}
-_FRONTMATTER = re.compile(r"\A---\r?\n(?P<body>.*?)\r?\n---(?:\r?\n|\Z)", re.DOTALL)
 _TOOL_DISPLAY_NAMES = {
     "claude-code": "Claude Code",
     "cline": "Cline",
@@ -185,7 +184,7 @@ def _frontmatter(content: bytes, display_path: str) -> tuple[dict[str, Any], str
         text = content.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise CatalogError(f"{display_path}: SKILL.md is not UTF-8") from exc
-    match = _FRONTMATTER.match(text)
+    match = FRONTMATTER.match(text)
     if not match:
         raise CatalogError(f"{display_path}: YAML frontmatter is missing or incomplete")
     try:
