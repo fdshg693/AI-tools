@@ -5,13 +5,12 @@ from __future__ import annotations
 import argparse
 import io
 import sys
-import tomllib
 from collections.abc import Callable, Sequence
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
+from ..feedback.versions import cli_version
 from ..install.scope import resolve_scope
-from ..locations import project_root
 from ..models import (
     CatalogError,
     ConfigError,
@@ -59,9 +58,7 @@ from .tools_cmd import TOOLS_COMMANDS, _add_tools_command
 
 
 def tool_version(command_name: str) -> str:
-    data = tomllib.loads((project_root() / "pyproject.toml").read_text(encoding="utf-8"))
-    version = str(data["project"]["version"]).strip()
-    return f"{command_name} {version}"
+    return f"{command_name} {cli_version() or '(unknown version)'}"
 
 
 def maybe_print_version(argv: Sequence[str] | None, command_name: str) -> bool:

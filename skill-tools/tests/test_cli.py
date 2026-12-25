@@ -49,6 +49,16 @@ def test_version_alone(capsys: pytest.CaptureFixture[str]) -> None:
     assert capsys.readouterr().out.startswith("skill-tools ")
 
 
+def test_version_without_a_shipped_pyproject(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # An install from GitHub has no pyproject.toml next to the package.
+    monkeypatch.setattr("skill_tools.feedback.versions.project_root", lambda: tmp_path)
+    monkeypatch.setattr("skill_tools.feedback.versions.metadata.version", lambda _name: "9.8.7")
+    assert main(["--version"]) == 0
+    assert capsys.readouterr().out == "skill-tools 9.8.7\n"
+
+
 def test_help_lists_subcommands_under_groups(capsys: pytest.CaptureFixture[str]) -> None:
     from skill_tools.cli import COMMAND_GROUPS, build_parser
 
