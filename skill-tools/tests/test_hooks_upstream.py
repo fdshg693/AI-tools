@@ -264,8 +264,14 @@ def test_patch_maps_paths_to_the_modules(env, capsys) -> None:
     assert "unmapped: nested_rules (claude)" in captured.err
     assert (source / "src" / "a.py").read_text(encoding="utf-8") == A_PY
     patch_file = project / "hook.patch"
-    patch_file.write_text(patch, encoding="utf-8")
+    # Bytes, not text: text mode would turn the patch's own CRLF into CR CR LF on Windows.
+    patch_file.write_bytes(patch.encode("utf-8"))
     _git(source, "apply", "--check", str(patch_file))
+
+    saved = project / "saved.patch"
+    assert _run(project, config, "upstream", "--patch", str(saved)) == 0
+    assert saved.read_bytes() == patch_file.read_bytes()
+    _git(source, "apply", "--check", str(saved))
 
 
 def test_patch_refuses_force(env, capsys) -> None:
