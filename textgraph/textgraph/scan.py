@@ -1,15 +1,13 @@
 from __future__ import annotations
 
-import hashlib
-import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
-from .config import Config, load_config
+from .config import Config
 from .extract import extract_links
-from .resolve import FileIndex, resolve_link
-from .store import StoredLink, GraphStore, db_path
+from .resolve import EXACT, ResolvedLink, resolve_link
+from .snapshot import Snapshot
 
 TEXT_EXTENSIONS = {".md", ".mdc", ".txt", ".rst"}
 SCRIPT_EXTENSIONS = {
@@ -44,41 +42,12 @@ SCRIPT_EXTENSIONS = {
 SCRIPT_BASENAMES = frozenset({"justfile", "makefile"})
 
 
-class GitError(RuntimeError):
-    pass
-
-
-@dataclass(frozen=True)
-class SyncStats:
-    updated: int = 0
-    skipped: int = 0
-    removed: int = 0
-
-
 def find_repo_root(start: Path) -> Path | None:
     current = start.resolve()
     for path in [current, *current.parents]:
         if (path / ".git").exists():
             return path
     return None
-
-
-def list_git_files(root: Path) -> list[str]:
-    result = subprocess.run(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-        cwd=root,
-        capture_output=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        detail = result.stderr.decode("utf-8", errors="replace").strip()
-        raise GitError(detail or "git ls-files failed")
-    files: list[str] = []
-    for chunk in result.stdout.split(b"\0"):
-        if not chunk:
-            continue
-        files.append(chunk.decode("utf-8").replace("\\", "/"))
-    return files
 
 
 def is_text_file(path: str) -> bool:
@@ -95,76 +64,59 @@ def is_script_file(path: str) -> bool:
     return posix.name.lower() in SCRIPT_BASENAMES
 
 
-def indexed_text_files(all_files: list[str], config: Config) -> list[str]:
-    """The text files the index should hold: git's list minus ``exclude``.
+@dataclass(frozen=True)
+class Link:
+    """One link as written in ``source``, with what it resolves to now."""
 
-    ``sync`` and the stale check both call this, so an excluded file is
-    neither indexed nor reported as missing from the index.
+    source: str
+    raw: str
+    kind: str
+    line: int
+    resolved: str | None
+    confidence: str
+
+
+def document_paths(tree: Snapshot, config: Config) -> list[str]:
+    return sorted(path for path in config.sources(tree.files) if is_text_file(path))
+
+
+def script_paths(tree: Snapshot, config: Config) -> list[str]:
+    return sorted(
+        path for path in tree.files if is_script_file(path) and not config.excludes_script(path)
+    )
+
+
+def is_under(path: str, scopes: Iterable[str]) -> bool:
+    """Whether ``path`` is one of ``scopes`` or inside one (``""`` is the root)."""
+    return any(not scope or path == scope or path.startswith(f"{scope}/") for scope in scopes)
+
+
+def scan_links(tree: Snapshot, sources: Iterable[str]) -> list[Link]:
+    """Links in ``sources``, in file order.
+
+    They resolve against every file in the tree, excluded or not: a link to an
+    excluded document is still a correct link.
     """
-    return [path for path in config.sources(all_files) if is_text_file(path)]
-
-
-def stored_links_from_text(
-    text: str, source: str, file_set: set[str] | FileIndex
-) -> list[StoredLink]:
-    links: list[StoredLink] = []
-    for extracted in extract_links(text):
-        resolved = resolve_link(extracted.raw, source, file_set)
-        links.append(
-            StoredLink(
-                raw=extracted.raw,
-                kind=extracted.kind,
-                line=extracted.line,
-                resolved=resolved.resolved,
-                confidence=resolved.confidence,
+    links: list[Link] = []
+    sources = list(sources)
+    tree.load(sources)
+    for source in sources:
+        text = tree.read_text(source)
+        if text is None:
+            continue
+        for found in extract_links(text):
+            if found.raw.startswith("#"):
+                hit = ResolvedLink(resolved=source, confidence=EXACT, anchor=found.raw[1:])
+            else:
+                hit = resolve_link(found.raw, source, tree.files)
+            links.append(
+                Link(
+                    source=source,
+                    raw=found.raw,
+                    kind=found.kind,
+                    line=found.line,
+                    resolved=hit.resolved,
+                    confidence=hit.confidence,
+                )
             )
-        )
     return links
-
-
-def read_source_text(root: Path, path: str) -> str:
-    full = root.joinpath(*path.split("/"))
-    return full.read_text(encoding="utf-8", errors="replace")
-
-
-def sync_index(root: Path, *, force: bool = False, config: Config | None = None) -> SyncStats:
-    if config is None:
-        config = load_config(root)
-    all_files = list_git_files(root)
-    text_files = indexed_text_files(all_files, config)
-    # Links resolve against every git file, excluded or not: a link to an
-    # excluded document is still a correct link.
-    file_set = FileIndex(all_files)
-    store = GraphStore(db_path(root))
-    try:
-        known = store.listed_paths()
-        current = set(text_files)
-        removed = 0
-        for path in known - current:
-            store.remove_file(path)
-            removed += 1
-        updated = 0
-        skipped = 0
-        mtimes = store.file_mtimes()
-        for path in text_files:
-            full = root.joinpath(*path.split("/"))
-            data = full.read_bytes()
-            digest = hashlib.sha256(data).hexdigest()
-            if not force and store.file_hash(path) == digest:
-                # Content is unchanged, but a newer mtime (rewrite, checkout,
-                # touch) would keep is_index_stale true forever unless the
-                # stored mtime follows the disk.
-                mtime = full.stat().st_mtime
-                if mtimes.get(path) != mtime:
-                    store.update_mtime(path, mtime)
-                skipped += 1
-                continue
-            text = data.decode("utf-8", errors="replace")
-            links = stored_links_from_text(text, path, file_set)
-            store.replace_file(path, digest, full.stat().st_mtime, links)
-            updated += 1
-        store.commit()
-        store.set_last_sync(datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
-        return SyncStats(updated=updated, skipped=skipped, removed=removed)
-    finally:
-        store.close()

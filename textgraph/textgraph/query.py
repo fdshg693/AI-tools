@@ -1,14 +1,19 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .config import Config, load_config
-from .resolve import UNRESOLVED, lookup_candidates, resolve_link
-from .scan import indexed_text_files, list_git_files
-from .store import GraphStore, StoredEdge
+from .check import find_elsewhere, is_intended_resolution
+from .config import Config
+from .resolve import EXACT, UNRESOLVED, FileIndex, lookup_candidates, resolve_link
+from .scan import Link, document_paths, scan_links
+from .scope import Scope
+from .snapshot import Snapshot
 
-UNRESOLVED_CONFIDENCE = UNRESOLVED
+MODIFIED = "modified"
+DELETED = "deleted"
+MOVED = "moved"
 
 
 @dataclass(frozen=True)
@@ -21,49 +26,106 @@ class QueryTarget:
 @dataclass(frozen=True)
 class ImpactResult:
     target: str
-    inbound: tuple[StoredEdge, ...]
-    outbound: tuple[StoredEdge, ...]
-    unresolved: tuple[StoredEdge, ...]
+    inbound: tuple[Link, ...]
+    outbound: tuple[Link, ...]
+    unresolved: tuple[Link, ...]
 
 
-def is_index_stale(root: Path, store: GraphStore, config: Config | None = None) -> bool:
-    if config is None:
-        config = load_config(root)
-    git_text = set(indexed_text_files(list_git_files(root), config))
-    indexed = store.listed_paths()
-    if git_text != indexed:
-        return True
-    mtimes = store.file_mtimes()
-    for path in indexed:
-        full = root.joinpath(*path.split("/"))
-        if not full.is_file():
-            return True
-        if full.stat().st_mtime > mtimes[path]:
-            return True
-    return False
+@dataclass(frozen=True)
+class ChangedTarget:
+    """A changed file, and the links to it from files the change left alone."""
+
+    path: str
+    change: str
+    moved_to: str | None
+    inbound: tuple[Link, ...]
 
 
-def filter_paths(paths: list[str], prefix: str | None) -> list[str]:
-    if not prefix:
-        return list(paths)
-    return [path for path in paths if path.startswith(prefix)]
+def all_files(scopes: Sequence[Scope]) -> FileIndex:
+    """The files of every repository, by their path from the first one."""
+    if len(scopes) == 1:
+        return scopes[0].after.files
+    return FileIndex(
+        [_prefixed(scope.prefix, path) for scope in scopes for path in scope.after.files]
+    )
 
 
-def collapse_paths(paths: list[str], max_depth: int | None) -> list[str]:
-    if max_depth is None:
-        return list(paths)
-    seen: list[str] = []
-    present: set[str] = set()
-    for path in paths:
-        parts = [part for part in path.split("/") if part]
-        entry = path if len(parts) <= max_depth else "/".join(parts[:max_depth]) + "/"
-        if entry not in present:
-            present.add(entry)
-            seen.append(entry)
-    return seen
+def all_links(scopes: Sequence[Scope], configs: Sequence[Config]) -> list[Link]:
+    """The links of every document, also followed from one repository to another."""
+    prefixes = {scope.after.root: scope.prefix for scope in scopes}
+    links: list[Link] = []
+    for scope, config in zip(scopes, configs, strict=True):
+        sources = document_paths(scope.after, config)
+        links += _joined_links(scope.after, sources, scope.prefix, prefixes)
+    return links
 
 
-def resolve_target(raw: str, root: Path, files: set[str], *, cwd: Path) -> QueryTarget:
+def changed_targets(scopes: Sequence[Scope], configs: Sequence[Config]) -> list[ChangedTarget]:
+    """What the change touched and other documents point to, sorted by path.
+
+    Files that are part of the change are not listed as sources. The others
+    are the same before and after, so their links are read as of before: that
+    is where a deleted or moved target can still be found.
+    """
+    prefixes = {scope.after.root: scope.prefix for scope in scopes}
+    changes: dict[str, tuple[str, str | None]] = {}
+    links: list[Link] = []
+    for scope, config in zip(scopes, configs, strict=True):
+        if scope.before is None:
+            continue
+        touched: dict[str, tuple[str, str | None]] = {
+            # A submodule's pointer is not a file someone describes.
+            **{
+                path: (MODIFIED, None)
+                for path in scope.changes.changed - scope.after.gitlinks.keys()
+            },
+            **{path: (DELETED, None) for path in scope.changes.deleted},
+            **{
+                old: (MOVED, _prefixed(scope.prefix, new))
+                for new, old in scope.changes.moved.items()
+            },
+        }
+        changes.update({_prefixed(scope.prefix, path): what for path, what in touched.items()})
+        sources = [path for path in document_paths(scope.before, config) if path not in touched]
+        links += _joined_links(scope.before, sources, scope.prefix, prefixes)
+    inbound: dict[str, list[Link]] = {}
+    for link in links:
+        if link.resolved in changes and is_intended_resolution(link):
+            inbound.setdefault(link.resolved, []).append(link)
+    return [
+        ChangedTarget(path, *changes[path], inbound=tuple(inbound[path]))
+        for path in sorted(inbound)
+    ]
+
+
+def _joined_links(
+    tree: Snapshot, sources: Iterable[str], prefix: str, prefixes: dict[Path, str]
+) -> list[Link]:
+    """Links with the paths of both ends as seen from the first repository."""
+    links: list[Link] = []
+    for link in scan_links(tree, sources):
+        resolved, confidence = link.resolved, link.confidence
+        where = prefix
+        if len(prefixes) > 1 and not is_intended_resolution(link):
+            found = find_elsewhere(tree, link)
+            if found is not None and found[0].root in prefixes:
+                where, resolved, confidence = prefixes[found[0].root], found[1], EXACT
+        links.append(
+            replace(
+                link,
+                source=_prefixed(prefix, link.source),
+                resolved=None if resolved is None else _prefixed(where, resolved),
+                confidence=confidence,
+            )
+        )
+    return links
+
+
+def _prefixed(prefix: str, path: str) -> str:
+    return f"{prefix}/{path}" if prefix and path else prefix or path
+
+
+def resolve_target(raw: str, root: Path, files: FileIndex, *, cwd: Path) -> QueryTarget:
     normalized = _to_repo_posix(raw, root)
     if normalized is None:
         return QueryTarget(path=None, candidates=(), error="path is outside the repository")
@@ -71,19 +133,21 @@ def resolve_target(raw: str, root: Path, files: set[str], *, cwd: Path) -> Query
     hit = resolve_link(normalized, source, files)
     if hit.resolved is not None:
         if hit.resolved not in files:
-            return QueryTarget(path=None, candidates=(), error="not in index")
+            return QueryTarget(path=None, candidates=(), error=f"not a file: {raw}")
         return QueryTarget(path=hit.resolved, candidates=(), error=None)
     candidates = tuple(lookup_candidates(normalized, files))
     if candidates:
         return QueryTarget(path=None, candidates=candidates, error="ambiguous path")
-    return QueryTarget(path=None, candidates=(), error="not in index")
+    return QueryTarget(path=None, candidates=(), error=f"no such file: {raw}")
 
 
-def impact_for(store: GraphStore, target: str) -> ImpactResult:
-    inbound = tuple(store.inbound_links(target))
-    outbound_all = store.outbound_links(target)
-    outbound = tuple(edge for edge in outbound_all if edge.confidence != UNRESOLVED_CONFIDENCE)
-    unresolved = tuple(edge for edge in outbound_all if edge.confidence == UNRESOLVED_CONFIDENCE)
+def impact_for(links: Sequence[Link], target: str) -> ImpactResult:
+    # A document's links to its own headings say nothing about other files.
+    links = [link for link in links if not link.raw.startswith("#")]
+    inbound = tuple(link for link in links if link.resolved == target)
+    outbound_all = [link for link in links if link.source == target]
+    outbound = tuple(link for link in outbound_all if link.confidence != UNRESOLVED)
+    unresolved = tuple(link for link in outbound_all if link.confidence == UNRESOLVED)
     return ImpactResult(
         target=target,
         inbound=inbound,
@@ -97,30 +161,47 @@ def impact_json(result: ImpactResult) -> dict[str, object]:
         "target": result.target,
         "inbound": [
             {
-                "source": edge.source,
-                "raw": edge.raw,
-                "line": edge.line,
-                "confidence": edge.confidence,
+                "source": link.source,
+                "raw": link.raw,
+                "line": link.line,
+                "confidence": link.confidence,
             }
-            for edge in result.inbound
+            for link in result.inbound
         ],
         "outbound": [
             {
-                "raw": edge.raw,
-                "resolved": edge.resolved,
-                "line": edge.line,
-                "confidence": edge.confidence,
+                "raw": link.raw,
+                "resolved": link.resolved,
+                "line": link.line,
+                "confidence": link.confidence,
             }
-            for edge in result.outbound
+            for link in result.outbound
         ],
         "unresolved": [
             {
-                "raw": edge.raw,
-                "line": edge.line,
-                "confidence": edge.confidence,
+                "raw": link.raw,
+                "line": link.line,
+                "confidence": link.confidence,
             }
-            for edge in result.unresolved
+            for link in result.unresolved
         ],
+    }
+
+
+def changed_targets_json(targets: Sequence[ChangedTarget]) -> dict[str, object]:
+    return {
+        "targets": [
+            {
+                "target": target.path,
+                "change": target.change,
+                "moved_to": target.moved_to,
+                "inbound": [
+                    {"source": link.source, "raw": link.raw, "line": link.line}
+                    for link in target.inbound
+                ],
+            }
+            for target in targets
+        ]
     }
 
 

@@ -101,9 +101,10 @@ def test_extracts_at_path_at_line_start_and_mid_line() -> None:
     ]
 
 
-def test_skips_http_mailto_and_hash_only_targets() -> None:
-    text = "[web](https://example.com) [mail](mailto:a@b.com) [here](#section) [ok](./local.md)\n"
-    assert _raws(text) == ["./local.md"]
+def test_skips_http_and_mailto_but_keeps_links_to_own_headings() -> None:
+    text = "[web](https://example.com) [mail](mailto:a@b.com) [here](#section) [top](#)\n"
+    text += "[ok](./local.md) [[#wiki]]\n"
+    assert _raws(text) == ["#section", "./local.md"]
 
 
 def test_skips_fenced_code_and_inline_backticks() -> None:
@@ -169,9 +170,12 @@ def test_returns_an_empty_list_when_there_is_no_link() -> None:
     assert extract_links("plain text\n") == []
 
 
-def test_skips_remote_anchor_only_and_blank_reference_definitions() -> None:
+def test_skips_remote_and_blank_reference_definitions() -> None:
     text = "[a]: https://example.com\n[b]: #section\n[c]: <  >\n[d]: ./d.md\n"
-    assert extract_links(text) == [ExtractedLink(raw="./d.md", kind="ref", line=4)]
+    assert extract_links(text) == [
+        ExtractedLink(raw="#section", kind="ref", line=2),
+        ExtractedLink(raw="./d.md", kind="ref", line=4),
+    ]
 
 
 def test_skips_remote_anchor_only_and_blank_wiki_targets() -> None:

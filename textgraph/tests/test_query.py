@@ -19,66 +19,7 @@ def linked_repo(git_repo: Path, write) -> Path:
     write(git_repo, "notes/unique-name.md", "unique\n")
     write(git_repo, "pkg/a/SKILL.md", "a\n")
     write(git_repo, "pkg/b/SKILL.md", "b\n")
-    assert main(["--path", str(git_repo), "init"]) == 0
     return git_repo
-
-
-def test_files_lists_indexed_paths(linked_repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    capsys.readouterr()
-    assert main(["--path", str(linked_repo), "files"]) == 0
-    out = capsys.readouterr().out
-    assert "A.md" in out
-    assert "docs/nested/deep.md" in out
-    assert "See [b]" not in out
-
-
-def test_files_filter_is_string_prefix(
-    linked_repo: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    capsys.readouterr()
-    assert main(["--path", str(linked_repo), "files", "--filter", "docs"]) == 0
-    out = capsys.readouterr().out
-    assert "docs/nested/deep.md" in out
-    assert "docs-extra.md" in out
-    assert "\nA.md" not in out and not out.startswith("A.md")
-
-
-def test_files_max_depth_collapses_human_tree(
-    linked_repo: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    capsys.readouterr()
-    assert main(["--path", str(linked_repo), "files", "--max-depth", "1"]) == 0
-    lines = [
-        line.split()[0]
-        for line in capsys.readouterr().out.splitlines()
-        if line and not line.startswith("path")
-    ]
-    assert "docs/" in lines
-    assert "docs/nested/deep.md" not in lines
-    assert "A.md" in lines
-
-
-def test_files_json_is_flat_and_ignores_max_depth(
-    linked_repo: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    capsys.readouterr()
-    assert (
-        main(
-            [
-                "--path",
-                str(linked_repo),
-                "files",
-                "--json",
-                "--max-depth",
-                "1",
-                "--filter",
-                "docs",
-            ]
-        )
-        == 0
-    )
-    payload = json.loads(capsys.readouterr().out)
-    assert payload == ["docs-extra.md", "docs/nested/deep.md"]
 
 
 def test_impact_inbound_then_outbound_one_hop(
@@ -141,35 +82,23 @@ def test_impact_json_arrays(linked_repo: Path, capsys: pytest.CaptureFixture[str
 def test_impact_unknown_path_fails(linked_repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
     capsys.readouterr()
     assert main(["--path", str(linked_repo), "impact", "no-such.md"]) == 1
-    assert "not in index" in capsys.readouterr().err
+    assert "no such file" in capsys.readouterr().err
 
 
-def test_files_rejects_non_positive_max_depth(
-    linked_repo: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    capsys.readouterr()
-    assert main(["--path", str(linked_repo), "files", "--max-depth", "0"]) == 1
-    assert "max-depth" in capsys.readouterr().err
-
-
-def test_files_without_index_fails(git_repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["--path", str(git_repo), "files"]) == 1
-    assert "init" in capsys.readouterr().err
-
-
-def test_impact_stale_when_source_mtime_is_newer(
+def test_impact_accepts_files_that_are_not_documents(
     linked_repo: Path, write, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    write(linked_repo, "A.md", "changed\n")
-    capsys.readouterr()
-    assert main(["--path", str(linked_repo), "impact", "B.md"]) == 1
-    assert "sync" in capsys.readouterr().err
+    write(linked_repo, "src/tool.py", "# [x](../A.md)\n")
+    write(linked_repo, "config.yaml", "a: 1\n")
+    write(linked_repo, "docs/use.md", "[tool](../src/tool.py) [conf](../config.yaml)\n")
+    for target in ("src/tool.py", "config.yaml"):
+        capsys.readouterr()
+        assert main(["--path", str(linked_repo), "impact", target, "--json"]) == 0
+        payload = json.loads(capsys.readouterr().out)
+        assert [row["source"] for row in payload["inbound"]] == ["docs/use.md"]
+        assert payload["outbound"] == []
 
 
-def test_files_stale_when_new_text_file_is_unindexed(
-    linked_repo: Path, write, capsys: pytest.CaptureFixture[str]
-) -> None:
-    write(linked_repo, "E.md", "new\n")
-    capsys.readouterr()
-    assert main(["--path", str(linked_repo), "files"]) == 1
-    assert "sync" in capsys.readouterr().err
+def test_impact_rejects_a_directory(linked_repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["--path", str(linked_repo), "impact", "notes"]) == 1
+    assert "not a file" in capsys.readouterr().err
