@@ -1,8 +1,8 @@
-"""The repository's ``.textgraph.toml``: which files textgraph leaves out.
+"""The repository's ``.textgraph.toml``: which files and links textgraph leaves out.
 
-Only the file at the repository root is read. The index covers one
-repository root, so ``sync`` and ``check`` must always see the same
-exclusions; a CWD walk or a global file would let them drift apart.
+Only the file at the repository root is read. A run covers the whole
+repository, so a CWD walk or a global file would make the same commit give
+different results depending on where and by whom it is checked.
 """
 
 from __future__ import annotations
@@ -13,8 +13,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .snapshot import Snapshot
+
 CONFIG_NAME = ".textgraph.toml"
-KNOWN_KEYS = ("exclude", "scripts_exclude")
+KNOWN_KEYS = ("exclude", "scripts_exclude", "ignore_targets")
 
 
 class ConfigError(ValueError):
@@ -25,29 +27,43 @@ class ConfigError(ValueError):
 class Config:
     """Exclusion globs from ``.textgraph.toml`` (empty when the file is absent).
 
-    ``exclude`` removes paths from the index, the stale check and the
+    ``exclude`` removes paths from the link sources, including the
     ``--scripts`` scan. ``scripts_exclude`` only removes paths from the
     ``--scripts`` scan. Neither changes the file set links resolve against,
     so a link to an excluded file still resolves exactly.
+
+    ``ignore_targets`` is matched against link targets as written, not against
+    files: a matching link is not checked, the rest of its file still is.
     """
 
     path: Path | None = None
     exclude: tuple[str, ...] = ()
     scripts_exclude: tuple[str, ...] = ()
+    ignore_targets: tuple[str, ...] = ()
     _exclude_re: tuple[re.Pattern[str], ...] = field(default=(), repr=False, compare=False)
     _scripts_re: tuple[re.Pattern[str], ...] = field(default=(), repr=False, compare=False)
+    _targets_re: tuple[re.Pattern[str], ...] = field(default=(), repr=False, compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "_exclude_re", tuple(compile_glob(p) for p in self.exclude))
         object.__setattr__(
             self, "_scripts_re", tuple(compile_glob(p) for p in self.scripts_exclude)
         )
+        object.__setattr__(self, "_targets_re", tuple(compile_glob(p) for p in self.ignore_targets))
 
     def excludes(self, path: str) -> bool:
         return any(pattern.fullmatch(path) for pattern in self._exclude_re)
 
     def excludes_script(self, path: str) -> bool:
         return self.excludes(path) or any(pattern.fullmatch(path) for pattern in self._scripts_re)
+
+    def ignores_target(self, target: str) -> bool:
+        """Whether a link target, written without its ``#anchor``, is ignored."""
+        written = _normalize(target)
+        return any(
+            pattern.fullmatch(written) or pattern.fullmatch(written.rstrip("/"))
+            for pattern in self._targets_re
+        )
 
     def sources(self, paths: Iterable[str]) -> list[str]:
         """Paths that are not excluded, in the given order."""
@@ -62,24 +78,46 @@ def load_config(root: Path) -> Config:
         return Config()
     shown = path.resolve()
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except tomllib.TOMLDecodeError as exc:
-        raise ConfigError(f"{shown}: invalid TOML: {exc}") from exc
+        text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise ConfigError(f"{shown}: cannot read: {exc}") from exc
+    return parse_config(text, shown)
+
+
+def config_of(tree: Snapshot) -> Config:
+    """The configuration as of ``tree``.
+
+    A check of the index must not use an edit that was never staged: it would
+    pass here and fail in CI.
+    """
+    if tree.reads_disk:
+        return load_config(tree.root)
+    text = tree.read_text(CONFIG_NAME)
+    if text is None:
+        return Config()
+    return parse_config(text, (tree.root / CONFIG_NAME).resolve(), at=f" ({tree.label})")
+
+
+def parse_config(text: str, path: Path, *, at: str = "") -> Config:
+    shown = f"{path}{at}"
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"{shown}: invalid TOML: {exc}") from exc
     unknown = sorted(set(data) - set(KNOWN_KEYS))
     if unknown:
         raise ConfigError(
             f"{shown}: unknown key(s): {', '.join(unknown)} (known: {', '.join(KNOWN_KEYS)})"
         )
     return Config(
-        path=shown,
+        path=path,
         exclude=_glob_list(data, "exclude", shown),
         scripts_exclude=_glob_list(data, "scripts_exclude", shown),
+        ignore_targets=_glob_list(data, "ignore_targets", shown),
     )
 
 
-def _glob_list(data: dict[str, object], key: str, shown: Path) -> tuple[str, ...]:
+def _glob_list(data: dict[str, object], key: str, shown: str) -> tuple[str, ...]:
     value = data.get(key, [])
     if not isinstance(value, list):
         raise ConfigError(f"{shown}: {key} must be an array of strings, got {type(value).__name__}")

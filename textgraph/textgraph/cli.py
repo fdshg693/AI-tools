@@ -7,29 +7,38 @@ import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
-from .config import Config, ConfigError, load_config
 from .check import (
     EXTERNAL,
-    BaselineError,
+    STALE_POINTER,
+    UNTRACKED,
     Finding,
-    apply_findings,
-    compare_baseline,
     find_broken_links,
     findings_to_json,
-    load_baseline,
-    preview_hunks,
+    split_new,
+    with_prefix,
 )
+from .config import Config, ConfigError, config_of
+from .fix import apply_findings, preview_hunks
+from .moves import with_moves
 from .query import (
+    ChangedTarget,
     ImpactResult,
-    collapse_paths,
-    filter_paths,
+    all_files,
+    all_links,
+    changed_targets,
+    changed_targets_json,
     impact_for,
     impact_json,
-    is_index_stale,
     resolve_target,
 )
-from .scan import GitError, SyncStats, find_repo_root, sync_index
-from .store import INDEX_DIR, GraphStore, db_path
+from .scan import document_paths, find_repo_root, is_under, script_paths
+from .scope import CHANGED, STAGED, DiffSpec, Scope, open_scopes, parse_range
+from .snapshot import GitError
+
+_HINTS = {
+    UNTRACKED: "the file exists; run `git add` for it",
+    STALE_POINTER: "the submodule has it; run `git add` for the submodule",
+}
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 
@@ -63,37 +72,38 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     try:
         root = _resolve_root(args.path)
-        config = load_config(root)
-        if args.command == "init":
-            return _cmd_init(root, config)
-        if args.command == "sync":
-            return _cmd_sync(root, config, force=args.force)
-        if args.command == "status":
-            return _cmd_status(root, config)
-        if args.command == "files":
-            return _cmd_files(
-                root,
-                config,
-                prefix=args.filter,
-                max_depth=args.max_depth,
-                as_json=args.json,
-            )
-        if args.command == "impact":
-            return _cmd_impact(root, config, args.target, as_json=args.json)
         if args.command == "check":
             return _cmd_check(
-                root,
-                config,
+                open_scopes(root, _diff_spec(args), recurse=args.recurse_submodules),
+                paths=args.paths,
                 scripts=args.scripts,
                 external=args.external,
                 as_json=args.json,
-                baseline=args.baseline,
             )
+        spec = _diff_spec(args)
+        if args.command == "impact":
+            if (args.target is None) == (spec is None):
+                raise CliError(
+                    "impact needs either a file or one of --changed, --staged and --diff", code=2
+                )
+            scopes = open_scopes(root, spec, recurse=args.recurse_submodules)
+            if args.target is None:
+                return _cmd_impact_of_change(scopes, as_json=args.json)
+            return _cmd_impact(scopes, args.target, as_json=args.json)
         if args.command == "fix":
+            if spec is not None and (spec.kind == STAGED or spec.tip is not None):
+                raise CliError(
+                    "fix writes to the working tree, so it cannot repair the index or a commit;"
+                    " use --changed, or --diff without a right side",
+                    code=2,
+                )
             return _cmd_fix(
-                root, config, apply=args.apply, scripts=args.scripts, external=args.external
+                open_scopes(root, spec)[0],
+                apply=args.apply,
+                scripts=args.scripts,
+                external=args.external,
             )
-    except (ConfigError, BaselineError) as exc:
+    except ConfigError as exc:
         print(str(exc), file=sys.stderr)
         return 2
     except CliError as exc:
@@ -101,7 +111,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return exc.code
     except GitError as exc:
         print(str(exc), file=sys.stderr)
-        return 2 if args.command in {"check", "fix"} else 1
+        return 2
     except OSError as exc:
         print(str(exc), file=sys.stderr)
         return 2
@@ -111,7 +121,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="textgraph",
-        description="Index local file links in text files",
+        description="Check local file links in text files",
     )
     parser.add_argument(
         "--path",
@@ -120,55 +130,38 @@ def _build_parser() -> argparse.ArgumentParser:
         help="repository root (default: walk from cwd looking for .git)",
     )
     sub = parser.add_subparsers(dest="command")
-    sub.add_parser("init", help="create .textgraph/ and build the first index")
-    sync = sub.add_parser("sync", help="update the index for changed files")
-    sync.add_argument(
-        "--force",
-        action="store_true",
-        help="re-extract every text file even if the hash is unchanged",
-    )
-    sub.add_parser("status", help="show file/link counts and last sync time")
-    files = sub.add_parser("files", help="list indexed text files")
-    files.add_argument(
-        "--max-depth",
-        type=int,
-        default=None,
-        metavar="N",
-        help="collapse the human tree after N path components (JSON stays flat)",
-    )
-    files.add_argument(
-        "--filter",
-        default=None,
-        metavar="PREFIX",
-        help="keep paths with this string prefix",
-    )
-    files.add_argument("--json", action="store_true", help="write matching paths as a JSON array")
     impact = sub.add_parser(
         "impact",
-        help="show inbound and outbound links for one indexed file",
+        help="show the links to and from one file, or the links to what a change touched",
     )
     impact.add_argument(
         "target",
-        help="repository-relative path, absolute path, or basename",
+        nargs="?",
+        help="any file in the repository: relative path, absolute path, or basename",
     )
-    impact.add_argument("--json", action="store_true", help="write inbound/outbound as JSON")
+    impact.add_argument("--json", action="store_true", help="write the links as JSON")
+    _add_diff_flags(
+        impact,
+        "Instead of TARGET: the files changed, moved or deleted, each with the links to it"
+        " from files that are not part of the change. Always exits 0.",
+    )
+    _add_recurse_flag(impact, "also follow links from and into the submodules that are checked out")
     check = sub.add_parser("check", help="report broken outbound links")
+    check.add_argument(
+        "paths",
+        nargs="*",
+        type=Path,
+        metavar="PATH",
+        help="only check links written in these files or directories (default: all)",
+    )
     _add_scripts_flag(check)
     check.add_argument(
         "--json",
         action="store_true",
         help='write {"findings": [...], "external": N} as JSON',
     )
-    check.add_argument(
-        "--baseline",
-        type=Path,
-        default=None,
-        metavar="FILE",
-        help=(
-            "compare with an earlier `check --json` output and list only new findings "
-            "(key: source, raw, status; renamed sources follow git renames)"
-        ),
-    )
+    _add_diff_flags(check, "List only the links broken by a change, wherever they are written.")
+    _add_recurse_flag(check, "also check the submodules that are checked out")
     fix = sub.add_parser(
         "fix",
         help="rewrite unique broken links (dry-run unless --apply)",
@@ -176,10 +169,52 @@ def _build_parser() -> argparse.ArgumentParser:
     fix.add_argument(
         "--apply",
         action="store_true",
-        help="write unique-suffix and git-rename replacements (not git-rename-basename)",
+        help="write moved, unique-suffix and git-rename replacements (not git-rename-basename)",
     )
     _add_scripts_flag(fix)
+    _add_diff_flags(
+        fix,
+        "Repair only the links broken by a change, following the moves it made."
+        " The change must end in the working tree: --changed, or --diff without B.",
+    )
     return parser
+
+
+def _add_recurse_flag(parser: argparse.ArgumentParser, text: str) -> None:
+    parser.add_argument("--recurse-submodules", action="store_true", help=text)
+
+
+def _add_diff_flags(parser: argparse.ArgumentParser, description: str) -> None:
+    group = parser.add_argument_group(
+        "comparing two points in time",
+        description,
+    ).add_mutually_exclusive_group()
+    group.add_argument(
+        "--changed",
+        action="store_true",
+        help="from HEAD to the working tree, including untracked files",
+    )
+    group.add_argument(
+        "--staged",
+        action="store_true",
+        help="from HEAD to the index: what the next commit would contain",
+    )
+    group.add_argument(
+        "--diff",
+        metavar="RANGE",
+        help=(
+            "A, A..B, or A...B (from the common ancestor); without B, up to the "
+            "working tree, not HEAD as in `git diff`"
+        ),
+    )
+
+
+def _diff_spec(args: argparse.Namespace) -> DiffSpec | None:
+    if args.changed:
+        return DiffSpec(CHANGED)
+    if args.staged:
+        return DiffSpec(STAGED)
+    return None if args.diff is None else parse_range(args.diff)
 
 
 def _add_scripts_flag(parser: argparse.ArgumentParser) -> None:
@@ -194,8 +229,8 @@ def _add_scripts_flag(parser: argparse.ArgumentParser) -> None:
         "--external",
         action="store_true",
         help=(
-            "also list links outside the index that exist on disk "
-            "(status external; never counted in the exit code)"
+            "also list links that cannot be checked from here: inside submodules, "
+            "gitignored, outside the repository (never counted in the exit code)"
         ),
     )
 
@@ -204,77 +239,12 @@ def _resolve_root(path: Path | None) -> Path:
     if path is not None:
         root = path.expanduser().resolve()
         if not (root / ".git").exists():
-            raise CliError(f"not a git repository: {root}")
+            raise CliError(f"not a git repository: {root}", code=2)
         return root
     found = find_repo_root(Path.cwd())
     if found is None:
-        raise CliError("not a git repository (no .git in cwd or parents)")
+        raise CliError("not a git repository (no .git in cwd or parents)", code=2)
     return found
-
-
-def _cmd_init(root: Path, config: Config) -> int:
-    index = root / INDEX_DIR
-    if index.exists():
-        print("index already exists; run `textgraph sync`", file=sys.stderr)
-        return 1
-    index.mkdir()
-    _print_sync_stats(sync_index(root, force=True, config=config))
-    return 0
-
-
-def _cmd_sync(root: Path, config: Config, *, force: bool) -> int:
-    if not (root / INDEX_DIR).exists():
-        print("index not found; run `textgraph init`", file=sys.stderr)
-        return 1
-    _print_sync_stats(sync_index(root, force=force, config=config))
-    return 0
-
-
-def _print_sync_stats(stats: SyncStats) -> None:
-    print(f"updated {stats.updated}, skipped {stats.skipped}, removed {stats.removed}")
-
-
-def _cmd_status(root: Path, config: Config) -> int:
-    store = _open_store(root)
-    try:
-        files, links, unresolved = store.counts()
-        last = store.last_sync() or ""
-        print(f"files: {files}")
-        print(f"links: {links}")
-        print(f"unresolved: {unresolved}")
-        print(f"last_sync: {last}")
-        if config.path is None:
-            print("config: (none)")
-        else:
-            print(f"config: {config.path}")
-            print(f"exclude: {len(config.exclude)}")
-            print(f"scripts_exclude: {len(config.scripts_exclude)}")
-        return 0
-    finally:
-        store.close()
-
-
-def _cmd_files(
-    root: Path,
-    config: Config,
-    *,
-    prefix: str | None,
-    max_depth: int | None,
-    as_json: bool,
-) -> int:
-    if max_depth is not None and max_depth < 1:
-        raise CliError("--max-depth must be >= 1")
-    store = _open_store(root)
-    try:
-        _require_fresh(root, store, config)
-        paths = filter_paths(store.list_files(), prefix)
-        if as_json:
-            print(json.dumps(paths, indent=2))
-            return 0
-        _print_table(("path",), [[path] for path in collapse_paths(paths, max_depth)])
-        return 0
-    finally:
-        store.close()
 
 
 def _split_external(
@@ -286,117 +256,182 @@ def _split_external(
     external = len(findings) - len(listed)
     if external:
         print(
-            f"{external} links point outside the index (exist on disk); use --external to list",
+            f"{external} links not checked (in submodules, gitignored or outside the repository);"
+            " use --external to list",
             file=sys.stderr,
         )
     return listed, problems
 
 
+def _find(
+    scope: Scope, config: Config, *, scripts: bool, under: Sequence[str] = ("",)
+) -> tuple[list[Finding], int]:
+    """The links to report, and how many more were broken before the change."""
+    found = find_broken_links(scope.after, config, scripts=scripts, under=under)
+    new, old = split_new(scope, config, [f for f in found if f.status != EXTERNAL])
+    external = [finding for finding in found if finding.status == EXTERNAL]
+    kept = external + with_moves(scope, new)
+    kept.sort(key=lambda finding: (finding.source, finding.line, finding.raw))
+    return kept, len(old)
+
+
+def _report_earlier(count: int) -> None:
+    if count:
+        print(
+            f"{count} broken link{'' if count == 1 else 's'} already there before the change"
+            " (not listed)",
+            file=sys.stderr,
+        )
+
+
 def _cmd_check(
-    root: Path,
-    config: Config,
+    scopes: Sequence[Scope],
     *,
+    paths: Sequence[Path],
     scripts: bool,
     external: bool,
     as_json: bool = False,
-    baseline: Path | None = None,
 ) -> int:
-    # Read the baseline first so a broken file fails before the scan.
-    baseline_keys = load_baseline(baseline) if baseline is not None else None
-    store = _open_store(root, code=2)
-    try:
-        _require_fresh(root, store, config, code=2)
-        findings = find_broken_links(root, store, scripts=scripts, config=config)
-        external_count = sum(1 for finding in findings if finding.status == EXTERNAL)
-        listed, problems = _split_external(findings, show_external=external)
-        if baseline_keys is not None:
-            # Hidden externals are on neither side, so they are never "resolved".
-            if not external:
-                baseline_keys = [key for key in baseline_keys if key.status != EXTERNAL]
-            diff = compare_baseline(root, listed, baseline_keys)
-            listed = list(diff.new)
-            problems = [finding for finding in listed if finding.is_problem]
-            print(f"{diff.resolved} findings resolved since the baseline", file=sys.stderr)
-        if as_json:
-            print(json.dumps(findings_to_json(listed, external=external_count), indent=2))
-        else:
-            _print_findings(listed)
-        return 0 if not problems else 1
-    finally:
-        store.close()
+    configs = [config_of(scope.after) for scope in scopes]
+    limits = _limits(scopes, configs, paths, scripts=scripts)
+    findings: list[Finding] = []
+    earlier = 0
+    for scope, config, under in zip(scopes, configs, limits, strict=True):
+        found, old = _find(scope, config, scripts=scripts, under=under)
+        earlier += old
+        findings.extend(with_prefix(finding, scope.prefix) for finding in found)
+    external_count = sum(1 for finding in findings if finding.status == EXTERNAL)
+    listed, problems = _split_external(findings, show_external=external)
+    _report_earlier(earlier)
+    if as_json:
+        print(json.dumps(findings_to_json(listed, external=external_count), indent=2))
+    else:
+        _print_findings(listed)
+        print(f"{len(problems)} broken link{'' if len(problems) == 1 else 's'}")
+    return 0 if not problems else 1
 
 
-def _cmd_fix(root: Path, config: Config, *, apply: bool, scripts: bool, external: bool) -> int:
-    store = _open_store(root, code=2)
-    try:
-        _require_fresh(root, store, config, code=2)
-        findings, problems = _split_external(
-            find_broken_links(root, store, scripts=scripts, config=config),
-            show_external=external,
+def _limits(
+    scopes: Sequence[Scope], configs: Sequence[Config], paths: Sequence[Path], *, scripts: bool
+) -> list[tuple[str, ...]]:
+    """For each repository, the PATH arguments as paths inside it.
+
+    PATH is relative to the current directory, like the arguments of git.
+    """
+    if not paths:
+        return [("",) for _ in scopes]
+    root = scopes[0].after.root
+    sources: list[list[str]] = []
+    for scope, config in zip(scopes, configs, strict=True):
+        found = document_paths(scope.after, config)
+        if scripts:
+            found += script_paths(scope.after, config)
+        sources.append(found)
+    limits: list[list[str]] = [[] for _ in scopes]
+    for path in paths:
+        full = path.expanduser().resolve()
+        inside = full.is_relative_to(root)
+        relative = full.relative_to(root).as_posix() if inside else ""
+        relative = "" if relative == "." else relative
+        inner = [_path_inside(scope.prefix, relative) for scope in scopes]
+        # A commit may have files that are no longer on disk.
+        known = inside and any(
+            rel is not None and (rel in scope.after.files or rel in scope.after.files.dirs)
+            for scope, rel in zip(scopes, inner, strict=True)
         )
-        applyable = [finding for finding in findings if finding.applyable]
-        skipped = [finding for finding in findings if not finding.applyable]
-        hunks = preview_hunks(root, applyable)
-        if apply:
-            failed = apply_findings(root, applyable)
-            skipped.extend(failed)
-            if hunks:
-                print("applied")
-                print("\n".join(hunks))
-            elif not findings:
-                print("(none)")
-        else:
-            if hunks:
-                print("would apply")
-                print("\n".join(hunks))
-            elif not findings:
-                print("(none)")
-        remaining = skipped
-        if remaining:
-            if hunks:
-                print()
-            print("skipped")
-            _print_findings(remaining)
-        if apply:
-            return 0 if not any(f.is_problem for f in remaining) else 1
-        return 0 if not problems else 1
-    finally:
-        store.close()
+        if not known and not full.exists():
+            raise CliError(f"no such file or directory: {path}", code=2)
+        if not inside:
+            raise CliError(f"path is outside the repository: {path}", code=2)
+        checked = False
+        for limit, rel, found in zip(limits, inner, sources, strict=True):
+            if rel is not None:
+                limit.append(rel)
+                checked = checked or any(is_under(source, (rel,)) for source in found)
+        if not checked:
+            # Exiting 0 without a word would read as "checked and fine".
+            print(f"nothing to check in {path}", file=sys.stderr)
+    return [tuple(limit) for limit in limits]
 
 
-def _cmd_impact(root: Path, config: Config, raw_target: str, *, as_json: bool) -> int:
-    store = _open_store(root)
-    try:
-        _require_fresh(root, store, config)
-        files = store.listed_paths()
-        target = resolve_target(raw_target, root, files, cwd=Path.cwd())
-        if target.path is None:
-            if target.candidates:
-                print("ambiguous path; candidates:", file=sys.stderr)
-                for path in target.candidates:
-                    print(path, file=sys.stderr)
-                return 1
-            raise CliError(target.error or "not in index")
-        result = impact_for(store, target.path)
-        if as_json:
-            print(json.dumps(impact_json(result), indent=2))
-            return 0
-        _print_impact(result)
+def _path_inside(prefix: str, path: str) -> str | None:
+    """``path`` as seen from the repository at ``prefix``; ``None`` if it is elsewhere."""
+    if not prefix:
+        return path
+    if is_under(prefix, (path,)):
+        return ""
+    return path[len(prefix) + 1 :] if is_under(path, (prefix,)) else None
+
+
+def _cmd_fix(scope: Scope, *, apply: bool, scripts: bool, external: bool) -> int:
+    root = scope.after.root
+    found, earlier = _find(scope, config_of(scope.after), scripts=scripts)
+    findings, problems = _split_external(found, show_external=external)
+    _report_earlier(earlier)
+    applyable = [finding for finding in findings if finding.applyable]
+    skipped = [finding for finding in findings if not finding.applyable]
+    hunks = preview_hunks(root, applyable)
+    if apply:
+        failed = apply_findings(root, applyable)
+        skipped.extend(failed)
+        if hunks:
+            print("applied")
+            print("\n".join(hunks))
+        elif not findings:
+            print("(none)")
+    else:
+        if hunks:
+            print("would apply")
+            print("\n".join(hunks))
+        elif not findings:
+            print("(none)")
+    remaining = skipped
+    if remaining:
+        if hunks:
+            print()
+        print("skipped")
+        _print_findings(remaining)
+    if apply:
+        return 0 if not any(f.is_problem for f in remaining) else 1
+    return 0 if not problems else 1
+
+
+def _cmd_impact(scopes: Sequence[Scope], raw_target: str, *, as_json: bool) -> int:
+    root = scopes[0].after.root
+    configs = [config_of(scope.after) for scope in scopes]
+    target = resolve_target(raw_target, root, all_files(scopes), cwd=Path.cwd())
+    if target.path is None:
+        if target.candidates:
+            print("ambiguous path; candidates:", file=sys.stderr)
+            for path in target.candidates:
+                print(path, file=sys.stderr)
+            return 1
+        raise CliError(target.error or f"no such file: {raw_target}")
+    result = impact_for(all_links(scopes, configs), target.path)
+    if as_json:
+        print(json.dumps(impact_json(result), indent=2))
         return 0
-    finally:
-        store.close()
+    _print_impact(result)
+    return 0
 
 
-def _open_store(root: Path, *, code: int = 1) -> GraphStore:
-    path = db_path(root)
-    if not path.is_file():
-        raise CliError("index not found; run `textgraph init`", code=code)
-    return GraphStore(path)
+def _cmd_impact_of_change(scopes: Sequence[Scope], *, as_json: bool) -> int:
+    targets = changed_targets(scopes, [config_of(scope.after) for scope in scopes])
+    if as_json:
+        print(json.dumps(changed_targets_json(targets), indent=2))
+    elif targets:
+        print("\n\n".join(map(_changed_target_text, targets)))
+    else:
+        print("(none)")
+    # A file that points to a changed one may well be right as it is.
+    return 0
 
 
-def _require_fresh(root: Path, store: GraphStore, config: Config, *, code: int = 1) -> None:
-    if is_index_stale(root, store, config):
-        raise CliError("index is stale; run `textgraph sync`", code=code)
+def _changed_target_text(target: ChangedTarget) -> str:
+    change = target.change if target.moved_to is None else f"moved to {target.moved_to}"
+    lines = [f"{target.path} ({change})"]
+    lines += [f"  {link.source}:{link.line}: {link.raw}" for link in target.inbound]
+    return "\n".join(lines)
 
 
 def _print_impact(result: ImpactResult) -> None:
@@ -426,20 +461,15 @@ def _print_impact(result: ImpactResult) -> None:
 
 
 def _print_findings(findings: Sequence[Finding]) -> None:
-    _print_table(
-        ("source", "line", "raw", "status", "suggested", "confidence"),
-        [
-            (
-                finding.source,
-                str(finding.line),
-                finding.raw,
-                finding.status,
-                ", ".join(finding.suggested),
-                finding.confidence,
-            )
-            for finding in findings
-        ],
-    )
+    for finding in findings:
+        reason = finding.status
+        if finding.confidence != finding.status:
+            reason += f" ({finding.confidence})"
+        if finding.suggested:
+            reason += f": {', '.join(finding.suggested)}"
+        elif finding.status in _HINTS:
+            reason += f" ({_HINTS[finding.status]})"
+        print(f"{finding.source}:{finding.line}: {finding.raw} -> {reason}")
 
 
 def _print_table(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> None:

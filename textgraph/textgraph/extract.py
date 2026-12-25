@@ -22,6 +22,8 @@ _LINK_AFFIXES: dict[str, tuple[tuple[str, str], ...]] = {
     "at": (("@", ""),),
     "ref": (("]: ", ""), ("]:", ""), ("]: <", ">")),
 }
+# What can follow a link target on its line.
+_RAW_END = frozenset(" \t\r)>]|")
 # A blank line (whitespace only) ends the paragraph; code spans never cross it.
 _BLANK_LINE = re.compile(r"\n[ \t\r\f\v]*\n")
 
@@ -71,7 +73,7 @@ def _bracket_links(masked: str) -> Iterator[tuple[re.Match[str], str, str]]:
     """Yield (match, kind, dest) for local `[...]` links: inline, image, ref, wiki."""
     for pattern, plain_kind in ((_INLINE, "markdown"), (_REF, "ref"), (_WIKI, "wiki")):
         for match in pattern.finditer(masked):
-            dest = _clean_dest(match.group("dest"))
+            dest = _clean_dest(match.group("dest"), same_file=pattern is not _WIKI)
             if dest is None:
                 continue
             kind = "image" if match.groupdict().get("img") else plain_kind
@@ -87,8 +89,12 @@ def replace_link_dest(body: str, raw: str, new: str, kind: str) -> str | None:
     needles.append((raw, new))
     for needle, repl in needles:
         index = body.find(needle)
-        if index != -1:
-            return body[:index] + repl + body[index + len(needle) :]
+        while index != -1:
+            end = index + len(needle)
+            # "a.md" must not match the start of "a.md#x" or "a.mdx".
+            if needle.endswith(">") or end == len(body) or body[end] in _RAW_END:
+                return body[:index] + repl + body[end:]
+            index = body.find(needle, index + 1)
     return None
 
 
@@ -96,13 +102,17 @@ def _line_at(text: str, offset: int) -> int:
     return text[:offset].count("\n") + 1
 
 
-def _clean_dest(dest: str) -> str | None:
+def _clean_dest(dest: str, *, same_file: bool = False) -> str | None:
+    """The link target, or ``None`` for one that is not a local file.
+
+    ``same_file`` keeps ``#heading``, which leads to the document itself.
+    """
     dest = dest.strip()
     if dest.startswith("<") and dest.endswith(">") and len(dest) >= 2:
         dest = dest[1:-1].strip()
-    path, _anchor = _split_anchor(dest)
+    path, anchor = _split_anchor(dest)
     if not path:
-        return None
+        return dest if same_file and anchor else None
     lowered = path.lower()
     if lowered.startswith(_REMOTE_PREFIXES):
         return None
