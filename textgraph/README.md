@@ -258,7 +258,7 @@ ignore_targets = ["YYYY-MM-DD_*.md"]
 ## ファイル構成
 
 - `textgraph/cli.py` — エントリポイント
-- `textgraph/extract.py` — リンク抽出
+- `textgraph/extract.py` — リンク抽出と、リンク種別ごとの書式に沿ったリンク先の置換
 - `textgraph/resolve.py` — 解決カスケード
 - `textgraph/snapshot.py` — ある時点（作業ツリー・index・コミット）のファイル一覧と本文、gitignore の判定、Git の呼び出し
 - `textgraph/scope.py` — `--staged`・`--changed`・`--diff` が比べる 2 つの時点、変更・削除・移動の一覧、サブモジュールの列挙

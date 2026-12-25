@@ -113,6 +113,27 @@ class ModelsConfig:
         return {alias: spec.model_id for alias, spec in self.enabled_models().items()}
 
 
+def _parse_model_spec(path: Path, alias: object, spec: object) -> ModelSpec:
+    """models の 1 件（略記と定義）を検証して ModelSpec にする。path はエラーメッセージ用。"""
+    if not isinstance(alias, str) or not alias.strip():
+        raise ModelsConfigError(f"{path} の略記が不正です: {alias!r}")
+    if not isinstance(spec, dict):
+        raise ModelsConfigError(f"{path} のモデル定義が不正です（略記 {alias!r}）: {spec!r}")
+    enable = spec.get("enable")
+    if not isinstance(enable, bool):
+        raise ModelsConfigError(f"{path} の enable が不正です（略記 {alias!r}）: {enable!r}")
+    model_id = spec.get("id")
+    description = spec.get("description")
+    if not isinstance(model_id, str) or not model_id.strip():
+        raise ModelsConfigError(f"{path} のモデルIDが不正です（略記 {alias!r}）: {model_id!r}")
+    model_id = model_id.strip()
+    if not isinstance(description, str) or not description.strip():
+        raise ModelsConfigError(
+            f"{path} の description が不正です（略記 {alias!r}）: {description!r}"
+        )
+    return ModelSpec(enable=enable, model_id=model_id, description=description)
+
+
 def load_models(path: Path) -> ModelsConfig:
     """models.json からデフォルト略記とモデル定義を読む。
 
@@ -141,23 +162,7 @@ def load_models(path: Path) -> ModelsConfig:
 
     models: dict[str, ModelSpec] = {}
     for alias, spec in models_raw.items():
-        if not isinstance(alias, str) or not alias.strip():
-            raise ModelsConfigError(f"{path} の略記が不正です: {alias!r}")
-        if not isinstance(spec, dict):
-            raise ModelsConfigError(f"{path} のモデル定義が不正です（略記 {alias!r}）: {spec!r}")
-        enable = spec.get("enable")
-        if not isinstance(enable, bool):
-            raise ModelsConfigError(f"{path} の enable が不正です（略記 {alias!r}）: {enable!r}")
-        model_id = spec.get("id")
-        description = spec.get("description")
-        if not isinstance(model_id, str) or not model_id.strip():
-            raise ModelsConfigError(f"{path} のモデルIDが不正です（略記 {alias!r}）: {model_id!r}")
-        model_id = model_id.strip()
-        if not isinstance(description, str) or not description.strip():
-            raise ModelsConfigError(
-                f"{path} の description が不正です（略記 {alias!r}）: {description!r}"
-            )
-        models[alias] = ModelSpec(enable=enable, model_id=model_id, description=description)
+        models[alias] = _parse_model_spec(path, alias, spec)
 
     if default not in models:
         raise ModelsConfigError(f"{path} の default {default!r} は models の略記に含まれていません")
@@ -606,7 +611,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _run_prompt(args: argparse.Namespace, model_id: str, prompts: list[str]) -> None:
     from aim_files import parse_full_content_names
-    from aim_parallel import format_json, format_markdown, make_entry
 
     if args.jobs is not None and not args.parallel:
         _die("--jobs は --parallel と一緒に指定してください")
@@ -622,7 +626,43 @@ def _run_prompt(args: argparse.Namespace, model_id: str, prompts: list[str]) -> 
         _run_parallel_prompt(args, model_id, prompts, cwd, full_content_names)
         return
 
-    original = prompts[0]
+    _run_single_prompt(args, model_id, prompts[0], cwd, full_content_names)
+
+
+def _try_expand_prompt(
+    prompt: str,
+    cwd: Path,
+    full_content_names: set[str] | None,
+) -> tuple[str | None, str | None, list]:
+    """``@path`` を本文ブロックへ置換する。失敗時は ``(None, error, refs)``。"""
+    from aim_at import AtError, expand_at_refs, find_at_refs
+    from aim_files import format_inline_block, read_text_or_error
+
+    try:
+        refs = find_at_refs(prompt, cwd)
+    except AtError as e:
+        return None, str(e), []
+
+    replacements = []
+    for ref in refs:
+        text, error = read_text_or_error(ref.resolved, full_content_names)
+        if text is None:
+            return None, error or f"パスの読み込みに失敗しました: {ref.raw_path}", refs
+        replacements.append((ref, format_inline_block(ref.raw_path, ref.resolved, text)))
+    if replacements:
+        prompt = expand_at_refs(prompt, replacements)
+    return prompt, None, refs
+
+
+def _run_single_prompt(
+    args: argparse.Namespace,
+    model_id: str,
+    original: str,
+    cwd: Path,
+    full_content_names: set[str] | None,
+) -> None:
+    from aim_parallel import format_json, format_markdown, make_entry
+
     expanded, error, refs = _try_expand_prompt(original, cwd, full_content_names)
     if expanded is None:
         _die(error or "プロンプトの展開に失敗しました")
@@ -652,31 +692,6 @@ def _run_prompt(args: argparse.Namespace, model_id: str, prompts: list[str]) -> 
         print(format_json([entry]))
     else:
         print(format_markdown([entry]))
-
-
-def _try_expand_prompt(
-    prompt: str,
-    cwd: Path,
-    full_content_names: set[str] | None,
-) -> tuple[str | None, str | None, list]:
-    """``@path`` を本文ブロックへ置換する。失敗時は ``(None, error, refs)``。"""
-    from aim_at import AtError, expand_at_refs, find_at_refs
-    from aim_files import format_inline_block, read_text_or_error
-
-    try:
-        refs = find_at_refs(prompt, cwd)
-    except AtError as e:
-        return None, str(e), []
-
-    replacements = []
-    for ref in refs:
-        text, error = read_text_or_error(ref.resolved, full_content_names)
-        if text is None:
-            return None, error or f"パスの読み込みに失敗しました: {ref.raw_path}", refs
-        replacements.append((ref, format_inline_block(ref.raw_path, ref.resolved, text)))
-    if replacements:
-        prompt = expand_at_refs(prompt, replacements)
-    return prompt, None, refs
 
 
 def _run_parallel_prompt(

@@ -218,6 +218,122 @@ def test_link_entries_share_one_store_check(env, tmp_path, capsys) -> None:
     assert states[0]["modified"] == ["SKILL.md"]
 
 
+def _linked(env, *names: str) -> tuple[Path, dict[str, str]]:
+    """Link-install ``names``; return the store root and each skill's store path."""
+
+    _, project, config = env
+    assert _cli(config, project, "skills", "install", "--mode", "link", *names) == 0
+    entries = json.loads(manifest_path(project).read_text(encoding="utf-8"))["entries"]
+    store = (project.parent / "store").resolve()
+    return store, {entry["bundleName"]: entry["store"] for entry in entries}
+
+
+def _link_results(env, capsys) -> dict[str, dict]:
+    _, project, config = env
+    code, payload = _status(config, project, "--offline", capsys=capsys)
+    assert code == 0
+    return {item["id"]: item for item in payload["scopes"][0]["skills"]}
+
+
+def test_store_journal_then_missing_directory_take_precedence(env, capsys) -> None:
+    store, paths = _linked(env, "alpha")
+    (store / ".skill-tools" / "manifest.json").write_text("{not json", encoding="utf-8")
+    shutil.rmtree(store / paths["alpha"])
+
+    alpha = _link_results(env, capsys)[ALPHA_ID]
+    assert (alpha["state"], alpha["detail"]) == (
+        "missing",
+        f"the store entry {paths['alpha']} is gone",
+    )
+
+    journal = store / ".skill-tools" / "transaction.json"
+    journal.write_text("{not json", encoding="utf-8")
+    alpha = _link_results(env, capsys)[ALPHA_ID]
+    assert (alpha["state"], alpha["detail"]) == (
+        "interrupted",
+        f"the skill store {store} has an interrupted transaction",
+    )
+    assert journal.read_text(encoding="utf-8") == "{not json"
+
+
+def test_unreadable_store_manifest_drifts_every_link_into_it(env, capsys) -> None:
+    store, _ = _linked(env, "alpha", "beta")
+    path = store / ".skill-tools" / "manifest.json"
+    path.write_text("{not json", encoding="utf-8")
+
+    results = _link_results(env, capsys)
+
+    assert [results[key]["state"] for key in (ALPHA_ID, BETA_ID)] == ["drifted", "drifted"]
+    prefix = (
+        f"the store manifest is unreadable: managed manifest is unreadable or invalid: {path}: "
+    )
+    assert results[ALPHA_ID]["detail"].startswith(prefix)
+    assert results[BETA_ID]["detail"] == results[ALPHA_ID]["detail"]
+
+
+def test_store_manifest_without_the_entry_is_drift(env, capsys) -> None:
+    store, paths = _linked(env, "alpha")
+    path = store / ".skill-tools" / "manifest.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw["entries"] = []
+    path.write_text(json.dumps(raw), encoding="utf-8")
+
+    alpha = _link_results(env, capsys)[ALPHA_ID]
+
+    assert (alpha["state"], alpha["detail"]) == (
+        "drifted",
+        f"the store manifest has no entry {paths['alpha']}",
+    )
+
+
+def test_store_record_is_matched_ignoring_case_and_supplies_the_version(env, capsys) -> None:
+    store, _ = _linked(env, "alpha")
+    path = store / ".skill-tools" / "manifest.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    (record,) = raw["entries"]
+    record["destination"] = record["destination"].upper()
+    record["installPath"] = f"{record['destination']}/alpha"
+    record["version"] = "9.9.9"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+
+    alpha = _link_results(env, capsys)[ALPHA_ID]
+
+    assert (alpha["state"], alpha["detail"]) == ("intact", None)
+    assert alpha["installedVersion"] == "9.9.9"
+
+
+def test_store_entry_drift_lists_modified_and_missing_files(env, capsys) -> None:
+    store, paths = _linked(env, "alpha")
+    directory = store / paths["alpha"]
+    (directory / "SKILL.md").write_text("edited\n", encoding="utf-8")
+    (directory / "references" / "guide.md").unlink()
+
+    alpha = _link_results(env, capsys)[ALPHA_ID]
+
+    assert alpha["state"] == "drifted"
+    assert alpha["modified"] == ["SKILL.md"]
+    assert alpha["missing"] == ["references/guide.md"]
+    assert alpha["detail"] == (
+        f"store entry {paths['alpha']}: modified: SKILL.md; missing: references/guide.md"
+    )
+
+
+def test_symlink_inside_a_store_entry_is_drift(env, tmp_path, capsys) -> None:
+    store, paths = _linked(env, "alpha")
+    references = store / paths["alpha"] / "references"
+    moved = tmp_path / "moved-references"
+    references.rename(moved)
+    references.symlink_to(moved, target_is_directory=True)
+
+    alpha = _link_results(env, capsys)[ALPHA_ID]
+
+    assert (alpha["state"], alpha["detail"]) == (
+        "drifted",
+        f"managed installation contains a symlink: {references}",
+    )
+    assert (alpha["modified"], alpha["missing"]) == ([], [])
+
+
 def test_all_projects_walks_the_ledger_and_keeps_going(env, tmp_path, capsys) -> None:
     source, project, config = env
     gone = tmp_path / "gone"

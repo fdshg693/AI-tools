@@ -5,7 +5,9 @@ import pytest
 from PIL import Image
 
 import imagegen_cli
-from imagegen_core import providers
+from imagegen_core import plan, providers
+from imagegen_core.providers import ProviderError
+from imagegen_core.providers.base import GeneratedImage, GenerationResult
 
 
 @pytest.fixture
@@ -254,6 +256,231 @@ def test_dry_run_reports_tokens(isolated, capsys):
     assert rec["tokens_estimate"] == 4784 and rec["read_size"] == "2576x1449"
     assert rec["preview_tokens_estimate"] == 448
     assert any("3000px" in w for w in rec["read_warnings"])
+
+
+@pytest.fixture
+def fake_client(isolated, monkeypatch, make_image):
+    """A provider client that records how ``generate`` drives it."""
+    repo, home = isolated
+    (home / "config.toml").write_text(
+        'openai_api_key = "sk-o"\ngemini_api_key = "g-k"\n', encoding="utf-8"
+    )
+    state = {"events": [], "made": [], "cost": 0.5, "basis": "usage", "error": None}
+
+    class Client:
+        def generate(self, request):
+            state["events"].append("generate")
+            state["request"] = request
+            if state["error"]:
+                raise state["error"]
+            image = GeneratedImage(make_image("PNG", (64, 36)), "image/png")
+            return GenerationResult([image] * request.n, state["cost"], state["basis"], [], {})
+
+        def close(self):
+            state["events"].append("close")
+
+    def make(provider, **kw):
+        state["made"].append((provider, kw))
+        return Client()
+
+    def version():
+        state["events"].append("version")
+        return "9.9.9"
+
+    monkeypatch.setattr(imagegen_cli, "make_provider", make)
+    monkeypatch.setattr(imagegen_cli, "tool_version", version)
+    return repo, state
+
+
+def estimate(provider="openai", model="gpt-image-2.5-flare", **kw):
+    options = plan.Options(prompt="x", provider=provider, model=model, format="png", **kw)
+    return plan.build_plan(options).estimate_usd
+
+
+@pytest.mark.parametrize(("basis", "label"), [("usage", "応答の使用量"), ("table", "寸法ごとの表")])
+def test_generate_reports_cost_basis(fake_client, capsys, basis, label):
+    _, state = fake_client
+    state["basis"] = basis
+    code, _, err = run(capsys, "generate", "x", "-o", "a.png")
+    assert code == 0, err
+    assert err.splitlines()[-1] == f"imagegen: 費用の概算 $0.5000（{label}から計算）"
+
+
+@pytest.mark.parametrize(("cost", "shown"), [(None, False), (0.0, True)])
+def test_generate_cost_line_only_when_cost_known(fake_client, capsys, cost, shown):
+    _, state = fake_client
+    state["cost"] = cost
+    code, out, err = run(capsys, "generate", "x", "-o", "a.png")
+    assert code == 0, err
+    assert json.loads(out)["cost_usd"] == cost
+    assert ("費用の概算" in err) is shown
+
+
+def test_generate_client_lifecycle(fake_client, capsys):
+    repo, state = fake_client
+    code, out, err = run(capsys, "generate", "x", "-o", "a.png", "--timeout", "12")
+    assert code == 0, err
+    # user_agent asks for the version first, the sidecar asks again after close
+    assert state["events"] == ["version", "generate", "close", "version"]
+    ((provider, kw),) = state["made"]
+    assert provider == "openai"
+    assert kw["api_key"] == "sk-o"
+    assert kw["user_agent"] == "imagegen/9.9.9"
+    assert kw["timeout"] == 12
+    assert kw["on_retry"] is imagegen_cli.eprint
+    sidecar = json.loads((repo / "a.json").read_text(encoding="utf-8"))
+    assert sidecar["imagegen_version"] == "9.9.9"
+    assert json.loads(out)["sidecar"] == str((repo / "a.json").resolve())
+
+
+def test_generate_closes_client_on_error(fake_client, capsys):
+    repo, state = fake_client
+    state["error"] = ProviderError("boom")
+    code, out, err = run(capsys, "generate", "x", "-o", "a.png")
+    assert code == 1 and out == "" and "boom" in err
+    assert state["events"] == ["version", "generate", "close"]
+    assert not (repo / "a.png").exists()
+
+
+def test_generate_human_output(fake_client, capsys):
+    repo, _ = fake_client
+    code, out, err = run(capsys, "generate", "x", "-o", "a.png", "--human", "--no-preview")
+    assert code == 0, err
+    assert out.startswith(f"{(repo / 'a.png').resolve()}  64x36  ")
+
+
+def test_generate_sidecar_options_openai_aspect(fake_client, capsys, make_image):
+    repo, state = fake_client
+    (repo / "ref.png").write_bytes(make_image("PNG", (64, 36)))
+    (repo / "mask.png").write_bytes(make_image("PNG", (64, 36), "RGBA"))
+    code, _, err = run(
+        capsys,
+        "generate",
+        "x",
+        "--aspect",
+        "16:9",
+        "--resolution",
+        "1k",
+        "--ref",
+        "ref.png",
+        "--mask",
+        "mask.png",
+        "--background",
+        "opaque",
+        "--param",
+        "moderation=low",
+        "-o",
+        "a.webp",
+        "--compression",
+        "80",
+    )
+    assert code == 0, err
+    assert "参照画像 1 枚で編集・1 枚生成します" in err
+    assert len(state["request"].refs) == 1 and state["request"].mask is not None
+    options = json.loads((repo / "a.json").read_text(encoding="utf-8"))["options"]
+    assert list(options.items()) == [
+        ("quality", "medium"),
+        ("size", None),
+        ("aspect", "16:9"),
+        ("resolution", "1k"),
+        ("background", "opaque"),
+        ("compression", 80),
+        ("fit", "none"),
+        ("pad_color", None),
+        ("n", 1),
+        ("params", {"moderation": "low"}),
+        ("refs", [str((repo / "ref.png").resolve())]),
+        ("mask", str((repo / "mask.png").resolve())),
+        ("index", 1),
+    ]
+
+
+def test_generate_sidecar_options_gemini_defaults(fake_client, capsys):
+    repo, _ = fake_client
+    code, _, err = run(capsys, "generate", "x", "--provider", "gemini", "-o", "a.png")
+    assert code == 0, err
+    options = json.loads((repo / "a.json").read_text(encoding="utf-8"))["options"]
+    assert options["aspect"] == "1:1"
+    assert options["resolution"] == "1K"
+    assert options["quality"] is None
+    assert options["refs"] == [] and options["mask"] is None
+
+
+@pytest.mark.parametrize(
+    ("extra", "line"),
+    [
+        ([], "160x90 に合わせるなら --fit crop（中央で切る）か --fit pad（余白）を付けます"),
+        (["--fit", "crop"], "生成後に --fit crop で 160x90 に合わせます"),
+    ],
+)
+def test_generate_fit_notice_order(isolated, capsys, extra, line):
+    code, _, err = run(
+        capsys,
+        "generate",
+        "x",
+        "--provider",
+        "gemini",
+        "--size",
+        "160x90",
+        "--dry-run",
+        "-o",
+        "a.png",
+        *extra,
+    )
+    assert code == 0, err
+    lines = err.splitlines()
+    assert len(lines) == 3
+    assert lines[0].startswith("imagegen: Gemini は 160x90 を直接作れないため")
+    assert lines[1] == f"imagegen: {line}"
+    assert lines[2].startswith("imagegen: gemini/gemini-nano-banana-2.1 で 1 枚生成します（")
+
+
+def test_generate_max_cost_boundary(isolated, capsys):
+    exact = estimate(n=2)
+    argv = ["generate", "x", "-n", "2", "--dry-run", "-o", "a.png", "--max-cost"]
+    code, out, err = run(capsys, *argv, repr(exact))
+    assert code == 0, err
+    assert len(out.splitlines()) == 2
+    assert "2 枚生成します" in err and f"見込み ${exact:.3f}）" in err
+    code, out, err = run(capsys, *argv, repr(exact * 0.999))
+    assert code == 1 and out == ""
+    assert err.index("2 枚生成します") < err.index("上限")
+
+
+def test_generate_max_cost_from_settings_and_override(isolated, capsys, monkeypatch):
+    monkeypatch.setenv("IMAGEGEN_MAX_COST", "0")
+    code, _, err = run(capsys, "generate", "x", "--dry-run", "-o", "a.png")
+    assert code == 1 and "上限 $0.000" in err
+    code, _, err = run(capsys, "generate", "x", "--dry-run", "-o", "a.png", "--max-cost", "100")
+    assert code == 0, err
+
+
+def test_generate_dry_run_human_preview_and_tier(isolated, capsys, monkeypatch):
+    monkeypatch.setenv("IMAGEGEN_TOKEN_TIER", "standard")
+    base = ["generate", "x", "--dry-run", "--human", "--size", "3840x2160", "-o", "a.png"]
+    code, out, err = run(capsys, *base)
+    assert code == 0, err
+    default = json.loads(out)
+    assert default["token_tier"] == "standard" and default["dry_run"] is True
+    code, out, _ = run(capsys, *base, "--preview-size", "16", "--token-tier", "high")
+    small = json.loads(out)
+    assert code == 0 and small["token_tier"] == "high"
+    assert small["preview_tokens_estimate"] == 1
+    code, out, _ = run(capsys, *base, "--no-preview")
+    assert code == 0 and "preview_tokens_estimate" not in json.loads(out)
+    code, _, err = run(capsys, *base, "--preview-size", "15")
+    assert code == 2 and "--preview-size は 16 以上" in err
+
+
+def test_generate_overwrite_check_respects_no_sidecar_and_no_preview(fake_client, capsys):
+    repo, _ = fake_client
+    (repo / "a.json").write_text("old", encoding="utf-8")
+    (repo / "a.preview.jpg").write_bytes(b"old")
+    code, out, err = run(capsys, "generate", "x", "-o", "a.png", "--no-sidecar", "--no-preview")
+    assert code == 0, err
+    assert "sidecar" not in json.loads(out)
+    assert (repo / "a.json").read_text(encoding="utf-8") == "old"
+    assert (repo / "a.preview.jpg").read_bytes() == b"old"
 
 
 def test_inspect(isolated, capsys, make_image):

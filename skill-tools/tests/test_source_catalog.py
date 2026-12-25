@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+from itertools import pairwise
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -345,6 +346,233 @@ def test_github_source_refuses_unresolvable_submodules(
     _install_fake_github_repos(monkeypatch, {"owner/repo": (blobs, {"plugins": "sha"})})
     with pytest.raises(SourceError, match=message):
         GitHubSource("owner", "repo", "main")
+
+
+_API = "https://api.github.com/repos/owner"
+
+
+def _install_fake_github_responses(
+    monkeypatch: pytest.MonkeyPatch,
+    trees: dict[str, object],
+    blobs: dict[str, bytes] | None = None,
+) -> list[str]:
+    """trees: commit sha -> raw tree response. Returns requested URLs."""
+    requested: list[str] = []
+
+    def fake_request(self: GitHubSource, url: str):
+        requested.append(url)
+        if "/commits/" in url:
+            return {"sha": "root"}
+        if "/git/trees/" in url:
+            return trees[url.split("/git/trees/", 1)[1].split("?", 1)[0]]
+        content = (blobs or {})[url.rsplit("/", 1)[-1]]
+        return {"encoding": "base64", "content": base64.b64encode(content).decode()}
+
+    monkeypatch.setattr(GitHubSource, "_request_json", fake_request)
+    return requested
+
+
+def _blob(path: object, sha: object = "s", **extra: str) -> dict[str, object]:
+    return {"type": "blob", "path": path, "sha": sha, **extra}
+
+
+def _commit(path: object, sha: object = "s") -> dict[str, object]:
+    return {"type": "commit", "path": path, "sha": sha}
+
+
+def _github_error(monkeypatch: pytest.MonkeyPatch, response: object) -> str:
+    _install_fake_github_responses(monkeypatch, {"root": response})
+    with pytest.raises(SourceError) as caught:
+        GitHubSource("owner", "repo", "main")
+    return str(caught.value)
+
+
+@pytest.mark.parametrize("make_entry", [_blob, _commit])
+@pytest.mark.parametrize("path", ["", "/", "/etc/passwd", "..", "../a", "a/../b", "a/.."])
+def test_github_source_rejects_unsafe_tree_paths(
+    monkeypatch: pytest.MonkeyPatch, make_entry, path: str
+) -> None:
+    message = _github_error(monkeypatch, {"tree": [make_entry(path)]})
+    assert message == f"GitHub returned an unsafe repository path: {path!r}"
+
+
+def test_github_source_normalizes_tree_paths(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_fake_github_responses(
+        monkeypatch,
+        {"root": {"tree": [_blob("./a//b"), _blob("..c"), _blob("d..")]}},
+    )
+    remote = GitHubSource("owner", "repo", "main")
+    assert remote.list_files((PurePosixPath(),)) == (
+        PurePosixPath("..c"),
+        PurePosixPath("a/b"),
+        PurePosixPath("d.."),
+    )
+
+
+@pytest.mark.parametrize("response", [None, [], "tree", {"truncated": True, "tree": []}])
+def test_github_source_rejects_unavailable_tree(
+    monkeypatch: pytest.MonkeyPatch, response: object
+) -> None:
+    assert _github_error(monkeypatch, response) == (
+        "GitHub recursive tree is unavailable or truncated; refusing incomplete catalog"
+    )
+
+
+@pytest.mark.parametrize("extra", [{}, {"truncated": 1}, {"truncated": "true"}])
+def test_github_source_accepts_tree_not_marked_truncated(
+    monkeypatch: pytest.MonkeyPatch, extra: dict[str, object]
+) -> None:
+    _install_fake_github_responses(monkeypatch, {"root": {**extra, "tree": [_blob("a")]}})
+    remote = GitHubSource("owner", "repo", "main")
+    assert remote.list_files((PurePosixPath(),)) == (PurePosixPath("a"),)
+
+
+@pytest.mark.parametrize("response", [{}, {"tree": None}, {"tree": {}}, {"tree": "a"}])
+def test_github_source_rejects_non_list_tree(
+    monkeypatch: pytest.MonkeyPatch, response: object
+) -> None:
+    assert _github_error(monkeypatch, response) == (
+        "GitHub tree response did not contain a tree list"
+    )
+
+
+@pytest.mark.parametrize(
+    ("entries", "message"),
+    [
+        ([_commit(None)], "GitHub tree contained an invalid submodule entry"),
+        ([_commit("a", None)], "GitHub tree contained an invalid submodule entry"),
+        ([_blob(1)], "GitHub tree contained an invalid blob entry"),
+        ([_blob("a", None)], "GitHub tree contained an invalid blob entry"),
+        ([_blob(None, mode="120000")], "GitHub tree contained an invalid blob entry"),
+        (
+            [_blob("./link", mode="120000")],
+            "GitHub tree contains an unsupported symlink: ./link",
+        ),
+        (
+            [_blob("../link", mode="120000")],
+            "GitHub tree contains an unsupported symlink: ../link",
+        ),
+        ([_blob("a/b"), _blob("./a//b")], "GitHub tree contains duplicate file path: a/b"),
+        ([_blob(None), _commit(None)], "GitHub tree contained an invalid blob entry"),
+        ([_commit(None), _blob(None)], "GitHub tree contained an invalid submodule entry"),
+    ],
+)
+def test_github_source_rejects_invalid_tree_entries(
+    monkeypatch: pytest.MonkeyPatch, entries: list[object], message: str
+) -> None:
+    assert _github_error(monkeypatch, {"tree": entries}) == message
+
+
+def test_github_source_skips_other_tree_entries(monkeypatch: pytest.MonkeyPatch) -> None:
+    requested = _install_fake_github_responses(
+        monkeypatch,
+        {
+            "root": {
+                "tree": [
+                    None,
+                    "../x",
+                    {"type": "tree", "path": "../x", "sha": None},
+                    {"path": "/y", "mode": "120000"},
+                    _blob("a", mode="100755"),
+                ]
+            }
+        },
+    )
+    remote = GitHubSource("owner", "repo", "main")
+    assert remote.list_files((PurePosixPath(),)) == (PurePosixPath("a"),)
+    assert requested == [f"{_API}/repo/commits/main", f"{_API}/repo/git/trees/root?recursive=1"]
+
+
+def test_github_source_visits_submodules_in_path_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    gitmodules = b'[submodule "a"]\npath = a\nurl = ../ra\n[submodule "b"]\npath = b\nurl = ../rb\n'
+    requested = _install_fake_github_responses(
+        monkeypatch,
+        {
+            "root": {
+                "tree": [
+                    _commit("b", "sha-b"),
+                    _commit("a", "stale"),
+                    _blob(".gitmodules", "modules"),
+                    _commit("./a", "sha-a"),
+                ]
+            },
+            "sha-a": {"tree": [_blob("x", "xa")]},
+            "sha-b": {"tree": [_blob("x", "xb")]},
+        },
+        {"modules": gitmodules},
+    )
+    remote = GitHubSource("owner", "repo", "main")
+    assert requested == [
+        f"{_API}/repo/commits/main",
+        f"{_API}/repo/git/trees/root?recursive=1",
+        f"{_API}/repo/git/blobs/modules",
+        f"{_API}/ra/git/trees/sha-a?recursive=1",
+        f"{_API}/rb/git/trees/sha-b?recursive=1",
+    ]
+    assert remote.list_files((PurePosixPath(),)) == (
+        PurePosixPath(".gitmodules"),
+        PurePosixPath("a/x"),
+        PurePosixPath("b/x"),
+    )
+
+
+def test_github_source_rejects_path_shared_with_submodule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_fake_github_responses(
+        monkeypatch,
+        {
+            "root": {
+                "tree": [_blob("sub/x"), _blob(".gitmodules", "modules"), _commit("sub", "child")]
+            },
+            "child": {"tree": [_blob("x")]},
+        },
+        {"modules": b'[submodule "sub"]\npath = sub\nurl = ../child\n'},
+    )
+    with pytest.raises(SourceError) as caught:
+        GitHubSource("owner", "repo", "main")
+    assert str(caught.value) == "GitHub tree contains duplicate file path: sub/x"
+
+
+def _nested_trees(levels: int) -> dict[str, object]:
+    """A chain of ``levels`` submodules below the root, each mounted at ``sub``."""
+    names = ["root", *(f"level{index}" for index in range(1, levels + 1))]
+    trees: dict[str, object] = {
+        name: {"tree": [_blob(".gitmodules", "modules"), _commit("sub", child)]}
+        for name, child in pairwise(names)
+    }
+    trees[names[-1]] = {"tree": [_blob("leaf")]}
+    return trees
+
+
+_NESTED_MODULES = {"modules": b'[submodule "sub"]\npath = sub\nurl = ../next\n'}
+
+
+def test_github_source_follows_three_submodule_levels(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_fake_github_responses(monkeypatch, _nested_trees(3), _NESTED_MODULES)
+    remote = GitHubSource("owner", "repo", "main")
+    assert PurePosixPath("sub/sub/sub/leaf") in remote.list_files((PurePosixPath(),))
+
+
+def test_github_source_refuses_fourth_submodule_level(monkeypatch: pytest.MonkeyPatch) -> None:
+    trees = _nested_trees(4)
+    # No .gitmodules at the deepest level: the depth check must still come first.
+    trees["level3"] = {"tree": [_commit("sub", "level4")]}
+    _install_fake_github_responses(monkeypatch, trees, _NESTED_MODULES)
+    with pytest.raises(SourceError) as caught:
+        GitHubSource("owner", "repo", "main")
+    assert str(caught.value) == "submodules nested deeper than 3 levels"
+
+
+def test_github_source_names_nested_submodule_missing_from_gitmodules(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    trees = _nested_trees(1)
+    trees["level1"] = {"tree": [_blob(".gitmodules", "modules"), _commit("other", "x")]}
+    _install_fake_github_responses(monkeypatch, trees, _NESTED_MODULES)
+    with pytest.raises(SourceError) as caught:
+        GitHubSource("owner", "repo", "main")
+    assert str(caught.value) == "submodule sub/other is missing from .gitmodules"
 
 
 def test_local_source_lists_files_inside_checked_out_submodules(tmp_path: Path) -> None:

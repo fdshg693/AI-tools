@@ -251,17 +251,16 @@ def _split_external(
     findings: Sequence[Finding], *, show_external: bool
 ) -> tuple[list[Finding], list[Finding]]:
     """Return (findings to list, real problems) and report hidden externals."""
-    problems = [finding for finding in findings if finding.status != EXTERNAL]
-    external = len(findings) - len(problems)
-    if show_external:
-        return list(findings), problems
+    problems = [finding for finding in findings if finding.is_problem]
+    listed = [finding for finding in findings if show_external or finding.status != EXTERNAL]
+    external = len(findings) - len(listed)
     if external:
         print(
             f"{external} links not checked (in submodules, gitignored or outside the repository);"
             " use --external to list",
             file=sys.stderr,
         )
-    return problems, problems
+    return listed, problems
 
 
 def _find(
@@ -393,7 +392,7 @@ def _cmd_fix(scope: Scope, *, apply: bool, scripts: bool, external: bool) -> int
         print("skipped")
         _print_findings(remaining)
     if apply:
-        return 0 if not any(f.status != EXTERNAL for f in remaining) else 1
+        return 0 if not any(f.is_problem for f in remaining) else 1
     return 0 if not problems else 1
 
 

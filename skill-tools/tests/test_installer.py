@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import shutil
 import hashlib
 from pathlib import Path, PurePosixPath
@@ -8,9 +9,13 @@ import pytest
 
 from skill_tools.catalog import discover_bundles
 from skill_tools.config import IndexConfig, SkillToolsConfig, SourceConfig, load_config
+from skill_tools.fs_links import link_target
+from skill_tools.install.store import Store
+from skill_tools.install.store_links import install_links
 from skill_tools.install.installer import execute_install
 from skill_tools.install.plan import build_plan, resolve_install_target
 from skill_tools.install.installer import execute_remove
+from skill_tools.install.manifest import validate_manifest
 from skill_tools.install.state import load_project_manifest
 from skill_tools.install.transaction import recover_transaction
 from skill_tools.models import ConfigError, InstallError, SkillBundle, SourceError
@@ -428,6 +433,204 @@ def test_failed_remove_restores_both_forgotten_and_removed_entries(
     assert not (project / ".skill-tools" / "transaction.json").exists()
 
 
+def test_remove_first_recovers_an_interrupted_transaction(tmp_path: Path, make_repo) -> None:
+    project, (alpha, beta) = _install_two(tmp_path, make_repo)
+    manifest_file = project / ".skill-tools" / "manifest.json"
+    before = manifest_file.read_text(encoding="utf-8")
+    journal = {
+        "schemaVersion": 1,
+        "phase": "applying",
+        "manifestBefore": before,
+        "operations": [],
+    }
+    (project / ".skill-tools" / "transaction.json").write_text(
+        json.dumps(journal), encoding="utf-8"
+    )
+    manifest_file.write_text(json.dumps({**json.loads(before), "entries": []}), encoding="utf-8")
+
+    execute_remove(project, (alpha,))
+
+    assert load_project_manifest(project)["entries"] == [beta]
+    assert not (project / alpha["installPath"]).exists()
+    assert (project / beta["installPath"] / "SKILL.md").is_file()
+    assert not (project / ".skill-tools" / "transaction.json").exists()
+
+
+def _record_journal_at_manifest_write(project: Path, monkeypatch: pytest.MonkeyPatch) -> list:
+    from skill_tools.install import installer
+
+    seen: list = []
+    original = installer.write_manifest
+
+    def recording_write(*args, **kwargs):
+        journal_file = project / ".skill-tools" / "transaction.json"
+        seen.append(json.loads(journal_file.read_text(encoding="utf-8")))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(installer, "write_manifest", recording_write)
+    return seen
+
+
+def test_remove_journals_each_moved_directory(
+    tmp_path: Path, make_repo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, entries = _install_two(tmp_path, make_repo)
+    before = (project / ".skill-tools" / "manifest.json").read_text(encoding="utf-8")
+    seen = _record_journal_at_manifest_write(project, monkeypatch)
+
+    execute_remove(project, entries)
+
+    (journal,) = seen
+    assert list(journal) == ["schemaVersion", "phase", "manifestBefore", "operations"]
+    assert journal["schemaVersion"] == 1
+    assert journal["phase"] == "applying"
+    assert journal["manifestBefore"] == before
+    assert sorted(operation["target"] for operation in journal["operations"]) == [
+        ".claude/skills/alpha",
+        ".claude/skills/beta",
+    ]
+    for operation in journal["operations"]:
+        assert operation["hadTarget"] is True
+        assert operation["replaced"] is True
+        assert operation["newFiles"] == {}
+    assert not (project / ".skill-tools" / "transaction.json").exists()
+    assert list((project / ".claude" / "skills").iterdir()) == []
+
+
+def _install_link(tmp_path: Path, make_repo) -> tuple[Path, dict]:
+    source = LocalSource(make_repo(tmp_path / "source"))
+    project = (tmp_path / "project").resolve()
+    project.mkdir()
+    bundles = tuple(bundle for bundle in discover_bundles(source) if bundle.name == "alpha")
+    plan = build_plan(project, bundles, _config(), False)
+    store = Store((tmp_path / "store").resolve())
+    install_links(store, source, plan, project, overwrite=False)
+    (entry,) = load_project_manifest(project)["entries"]
+    return project, entry
+
+
+def test_remove_journals_a_link_operation(
+    tmp_path: Path, make_repo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, entry = _install_link(tmp_path, make_repo)
+    link = project / ".claude" / "skills" / "alpha"
+    pointed_at = link_target(link)
+    seen = _record_journal_at_manifest_write(project, monkeypatch)
+
+    execute_remove(project, (entry,))
+
+    (journal,) = seen
+    assert journal["schemaVersion"] == 4
+    (operation,) = journal["operations"]
+    backup = operation.pop("backup")
+    assert backup.startswith(".claude/skills/.alpha.skill-tools-backup-")
+    assert operation == {
+        "kind": "link",
+        "target": ".claude/skills/alpha",
+        "linkTarget": str(pointed_at),
+        "hadTarget": True,
+        "replaced": True,
+    }
+    assert list((project / ".claude" / "skills").iterdir()) == []
+    assert (pointed_at / "SKILL.md").is_file()
+
+
+def test_remove_keep_files_refuses_a_link_entry(tmp_path: Path, make_repo) -> None:
+    project, entry = _install_link(tmp_path, make_repo)
+
+    with pytest.raises(InstallError) as caught:
+        execute_remove(project, (entry,), keep_files=True)
+
+    assert str(caught.value) == (
+        "--keep-files cannot be used with a link entry: .claude/skills/alpha"
+    )
+    assert load_project_manifest(project)["entries"] == [entry]
+    assert not (project / ".skill-tools" / "transaction.json").exists()
+
+
+def test_remove_backup_cleanup_failure_finishes_the_committed_removal(
+    tmp_path: Path, make_repo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, (alpha, beta) = _install_two(tmp_path, make_repo)
+    original = shutil.rmtree
+    calls: list = []
+
+    def fail_once(path, *args, **kwargs):
+        calls.append(path)
+        if len(calls) == 1:
+            raise OSError("injected cleanup failure")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "rmtree", fail_once)
+    with pytest.raises(InstallError) as caught:
+        execute_remove(project, (alpha,))
+
+    assert str(caught.value) == (
+        "could not remove managed skill directory: injected cleanup failure"
+    )
+    assert load_project_manifest(project)["entries"] == [beta]
+    assert [path.name for path in (project / ".claude" / "skills").iterdir()] == ["beta"]
+    assert not (project / ".skill-tools" / "transaction.json").exists()
+
+
+def test_remove_reraises_an_unexpected_error_after_rollback(
+    tmp_path: Path, make_repo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from skill_tools.install import installer
+
+    project, (alpha, beta) = _install_two(tmp_path, make_repo)
+
+    def fail_write(*args, **kwargs):
+        raise RuntimeError("unexpected failure")
+
+    monkeypatch.setattr(installer, "write_manifest", fail_write)
+    with pytest.raises(RuntimeError, match="unexpected failure"):
+        execute_remove(project, (alpha, beta))
+
+    assert len(load_project_manifest(project)["entries"]) == 2
+    assert (project / alpha["installPath"] / "SKILL.md").is_file()
+    assert (project / beta["installPath"] / "SKILL.md").is_file()
+    assert not (project / ".skill-tools" / "transaction.json").exists()
+
+
+def test_remove_reports_when_recovery_also_fails(
+    tmp_path: Path, make_repo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from skill_tools.install import installer
+
+    project, (alpha, _beta) = _install_two(tmp_path, make_repo)
+    failure = InstallError("manifest write failed")
+
+    def fail_write(*args, **kwargs):
+        # Lose the backup so that the rollback cannot restore the directory.
+        (backup,) = (project / ".claude" / "skills").glob(".alpha.skill-tools-backup-*")
+        shutil.rmtree(backup)
+        raise failure
+
+    monkeypatch.setattr(installer, "write_manifest", fail_write)
+    with pytest.raises(InstallError) as caught:
+        execute_remove(project, (alpha,))
+
+    assert str(caught.value).startswith(
+        "manifest write failed; transaction recovery stopped: "
+        "interrupted transaction backup is missing; refusing cleanup: "
+    )
+    assert caught.value.__cause__ is failure
+    assert (project / ".skill-tools" / "transaction.json").is_file()
+
+
+def test_remove_refuses_entries_that_left_the_manifest(tmp_path: Path, make_repo) -> None:
+    project, (alpha, beta) = _install_two(tmp_path, make_repo)
+    execute_remove(project, (alpha,))
+
+    with pytest.raises(InstallError) as caught:
+        execute_remove(project, (alpha, beta))
+
+    assert str(caught.value) == "managed manifest changed before remove; refusing changes"
+    assert load_project_manifest(project)["entries"] == [beta]
+    assert (project / beta["installPath"] / "SKILL.md").is_file()
+
+
 def test_remove_keep_files_leaves_the_directory_unchecked(tmp_path: Path, make_repo) -> None:
     project, (alpha, beta) = _install_two(tmp_path, make_repo)
     skill = project / alpha["installPath"] / "SKILL.md"
@@ -439,3 +642,131 @@ def test_remove_keep_files_leaves_the_directory_unchecked(tmp_path: Path, make_r
     assert [entry["bundleName"] for entry in load_project_manifest(project)["entries"]] == [
         beta["bundleName"]
     ]
+
+
+def _manifest_entry(**changes: object) -> dict:
+    return {
+        "canonicalId": "repo/alpha",
+        "bundleName": "alpha",
+        "target": None,
+        "destination": ".claude/skills",
+        "installPath": ".claude/skills/alpha",
+        "source": {"type": "local", "path": "src"},
+        "files": {"SKILL.md": "a" * 64},
+        **changes,
+    }
+
+
+def _hook_entry(**changes: object) -> dict:
+    return {
+        "hookId": "guard",
+        "agent": "claude",
+        "installDir": ".claude/hooks/guard",
+        "files": {"run.py": "b" * 64},
+        "seedFiles": ["config.yaml"],
+        "registrations": [
+            {
+                "file": ".claude/settings.json",
+                "event": "PreToolUse",
+                "matcher": None,
+                "sha256": "c" * 64,
+            }
+        ],
+        "source": {"type": "local", "path": "src"},
+        **changes,
+    }
+
+
+def _manifest(entries: list | None = None, hooks: list | None = None) -> dict:
+    return {"schemaVersion": 4, "entries": entries or [], "hooks": hooks or []}
+
+
+def test_manifest_returns_valid_skill_and_hook_entries() -> None:
+    validated = validate_manifest(_manifest([_manifest_entry()], [_hook_entry()]))
+
+    assert validated == _manifest([_manifest_entry(mode="copy")], [_hook_entry()])
+
+
+@pytest.mark.parametrize("directory", ["a/.skill-tools", ".skill-tools-x"])
+def test_manifest_reserves_only_the_first_path_part(directory: str) -> None:
+    entry = _manifest_entry(destination=directory, installPath=f"{directory}/alpha")
+    hook = _hook_entry(installDir=directory)
+
+    validated = validate_manifest(_manifest([entry], [hook]))
+
+    assert validated["entries"][0]["installPath"] == f"{directory}/alpha"
+    assert validated["hooks"][0]["installDir"] == directory
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        (
+            {"destination": ".skill-tools", "installPath": ".skill-tools/alpha"},
+            "managed install path overlaps skill-tools metadata",
+        ),
+        (
+            {"destination": "other", "installPath": ".Skill-Tools/beta"},
+            "managed install path overlaps skill-tools metadata",
+        ),
+        (
+            {"installPath": ".claude/skills/beta"},
+            "managed manifest install path does not match its destination and bundle",
+        ),
+        (
+            {"destination": ".claude/other"},
+            "managed manifest install path does not match its destination and bundle",
+        ),
+        (
+            {"destination": "", "installPath": ".skill-tools/alpha"},
+            "managed manifest has an invalid destination path",
+        ),
+        (
+            {"installPath": None},
+            "managed manifest has an invalid install path",
+        ),
+        (
+            {"destination": ".", "installPath": ".skill-tools/alpha"},
+            "managed manifest destination path must stay inside the install root: '.'",
+        ),
+    ],
+)
+def test_manifest_rejects_bad_install_paths(changes: dict, message: str) -> None:
+    with pytest.raises(InstallError) as caught:
+        validate_manifest(_manifest([_manifest_entry(**changes)]))
+
+    assert str(caught.value) == message
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        (
+            {"installDir": ".skill-tools"},
+            "managed hook install directory overlaps skill-tools metadata",
+        ),
+        (
+            {"installDir": ".Skill-Tools/x", "files": {}},
+            "managed hook install directory overlaps skill-tools metadata",
+        ),
+        (
+            {"installDir": "../x", "files": {}},
+            "managed manifest hook install path must stay inside the install root: '../x'",
+        ),
+        ({"hookId": ""}, "managed manifest hook entry has an invalid hookId"),
+        ({"agent": None}, "managed manifest hook entry has an invalid agent"),
+        ({"extra": 1}, "managed manifest contains an invalid hook entry"),
+        ({"files": {}}, "managed manifest hook entry has an invalid files mapping"),
+        ({"files": []}, "managed manifest hook entry has an invalid files mapping"),
+        ({"seedFiles": None}, "managed manifest hook entry has an invalid seedFiles list"),
+        (
+            {"registrations": None},
+            "managed manifest hook entry has an invalid registrations list",
+        ),
+    ],
+)
+def test_manifest_rejects_bad_hook_entries(changes: dict, message: str) -> None:
+    with pytest.raises(InstallError) as caught:
+        validate_manifest(_manifest(hooks=[_hook_entry(**changes)]))
+
+    assert str(caught.value) == message

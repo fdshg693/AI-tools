@@ -22,6 +22,8 @@ from .resolve import (
     _split_target,
     fallback_candidates,
     narrow_candidates,
+    written_bases,
+    written_variants,
 )
 from .scan import Link, document_paths, is_script_file, is_under, scan_links, script_paths
 from .scope import Scope
@@ -67,6 +69,11 @@ class Finding:
             and self.confidence in APPLYABLE
             and self.replacement is not None
         )
+
+    @property
+    def is_problem(self) -> bool:
+        """Whether this finding counts toward a failing exit code."""
+        return self.status != EXTERNAL
 
 
 # A raw path with any of these characters in a script is a template or a code
@@ -335,22 +342,15 @@ def _descend(origin: Snapshot, tree: Snapshot, path: str) -> tuple[Snapshot, str
 def _exists_on_disk(root: Path, raw: str, source: str) -> bool:
     """Whether the written path names a file or directory on disk.
 
-    Mirrors the exact steps of the resolver (source-relative, then
-    root-relative, each also with ``.md`` appended when there is no
-    extension), but joins OS paths so ``..`` may leave the root.
+    Tries the resolver's ``written_bases`` and ``written_variants``, but joins
+    OS paths so ``..`` may leave the root.
     """
     path_part, _anchor = _split_target(raw)
     rel_parts = [part for part in path_part.split("/") if part]
     if not rel_parts:
         return False
-    bases: list[Path] = []
-    if not path_part.startswith("/"):
-        source_dir = _parent(source)
-        bases.append(abs_path(root, source_dir) if source_dir else root)
-    bases.append(root)
-    variants = [rel_parts]
-    if not PurePosixPath(path_part).suffix:
-        variants.append([*rel_parts[:-1], f"{rel_parts[-1]}.md"])
+    bases = [abs_path(root, base) for base in written_bases(path_part, _parent(source))]
+    variants = [variant.split("/") for variant in written_variants("/".join(rel_parts))]
     for base in bases:
         for parts in variants:
             try:
@@ -544,57 +544,43 @@ def _suggest(link: Link, files: FileIndex, renames: RenameIndex) -> Finding:
             confidence=link.confidence,
             suggested=(link.resolved,),
         )
-    path_part, _anchor = _split_target(link.raw)
-    basename = PurePosixPath(path_part).name if path_part else ""
-    ambiguous = narrow_candidates(link.raw, fallback_candidates(link.raw, files))
-    old_path = _join(_parent(link.source), path_part) if path_part else None
-    if old_path:
-        renamed = renames.lookup(basename=basename, old_path=old_path)
-    elif not ambiguous:
-        renamed = renames.lookup(basename=basename, old_path=None)
-    else:
-        renamed = RenameDestinations()
+    candidates = narrow_candidates(link.raw, fallback_candidates(link.raw, files))
+    renamed = _rename_destinations(link, renames, has_candidates=bool(candidates))
     for destinations, confidence in (
         (renamed.exact, GIT_RENAME),
         (tuple(narrow_candidates(link.raw, renamed.basename)), GIT_RENAME_BASENAME),
-    ):
-        if len(destinations) == 1:
-            return _finding(
-                link,
-                status=SUGGESTED,
-                confidence=confidence,
-                suggested=destinations,
-            )
-        if len(destinations) > 1:
-            return _finding(
-                link,
-                status=AMBIGUOUS,
-                confidence=AMBIGUOUS,
-                suggested=destinations,
-            )
-    if len(ambiguous) == 1:
         # Only basename hits can be narrowed down to one (suffix hits always
         # contain the link's directory names), and a basename guess is never
         # applied automatically.
-        return _finding(
-            link,
-            status=SUGGESTED,
-            confidence=UNIQUE_BASENAME,
-            suggested=tuple(ambiguous),
-        )
-    if len(ambiguous) > 1:
-        return _finding(
-            link,
-            status=AMBIGUOUS,
-            confidence=AMBIGUOUS,
-            suggested=tuple(ambiguous),
-        )
-    return _finding(
-        link,
-        status=UNRESOLVED,
-        confidence=UNRESOLVED,
-        suggested=(),
-    )
+        (tuple(candidates), UNIQUE_BASENAME),
+    ):
+        finding = _finding_for_candidates(link, destinations, confidence)
+        if finding is not None:
+            return finding
+    return _finding(link, status=UNRESOLVED, confidence=UNRESOLVED, suggested=())
+
+
+def _rename_destinations(
+    link: Link, renames: RenameIndex, *, has_candidates: bool
+) -> RenameDestinations:
+    path_part, _anchor = _split_target(link.raw)
+    basename = PurePosixPath(path_part).name if path_part else ""
+    old_path = _join(_parent(link.source), path_part) if path_part else None
+    if old_path:
+        return renames.lookup(basename=basename, old_path=old_path)
+    if has_candidates:
+        return RenameDestinations()
+    return renames.lookup(basename=basename, old_path=None)
+
+
+def _finding_for_candidates(
+    link: Link, candidates: tuple[str, ...], confidence: str
+) -> Finding | None:
+    if not candidates:
+        return None
+    if len(candidates) > 1:
+        return _finding(link, status=AMBIGUOUS, confidence=AMBIGUOUS, suggested=candidates)
+    return _finding(link, status=SUGGESTED, confidence=confidence, suggested=candidates)
 
 
 def _finding(

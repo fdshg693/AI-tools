@@ -10,6 +10,7 @@ an enumeration / installation target here.
 
 from __future__ import annotations
 
+import shlex
 import subprocess
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
@@ -55,6 +56,21 @@ class RepoTool:
     install: str
     release: bool = False
     description: DescriptionLocator | None = None
+
+    @property
+    def editable(self) -> bool:
+        """Whether the install runs the source clone in place (``--editable``).
+
+        An editable tool picks up an edit to its source at once; any other install
+        (``pnpm add -g .``, a build step) needs ``tools reinstall`` after an edit.
+        The check reads the command string, so ``repo-tools.yaml`` needs no extra key.
+        """
+
+        try:
+            tokens = shlex.split(self.install)
+        except ValueError:
+            return "--editable" in self.install
+        return "--editable" in tokens
 
 
 def _safe_relative_path(value: object, field: str) -> PurePosixPath:

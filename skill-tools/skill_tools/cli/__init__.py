@@ -42,6 +42,9 @@ from .hooks import (
     _command_hooks_sync,
     _command_hooks_update,
 )
+from .hooks_upstream import (
+    _command_hooks_upstream,
+)
 from .index_cmd import _add_index_command, _command_build_index, _command_search
 from .lock_cmd import _add_lock_command, _command_lock
 from .projects_cmd import PROJECTS_COMMANDS, _add_projects_command
@@ -140,6 +143,7 @@ _HOOKS_SCOPED_COMMANDS = {
     "update": _command_hooks_update,
     "remove": _command_hooks_remove,
     "sync": _command_hooks_sync,
+    "upstream": _command_hooks_upstream,
 }
 _SCOPED_COMMANDS = {
     **{("skills", name): handler for name, handler in SKILLS_SCOPED_COMMANDS.items()},

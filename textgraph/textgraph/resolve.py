@@ -91,12 +91,8 @@ def resolve_link(raw: str, source_path: str, files: Collection[str]) -> Resolved
     index = as_file_index(files)
     source_dir = _parent(source_path)
 
-    hit = _lookup_cascade(path_part, source_dir, index)
-    if hit is not None:
-        return ResolvedLink(resolved=hit, confidence=EXACT, anchor=anchor)
-
-    if not PurePosixPath(path_part).suffix:
-        hit = _lookup_cascade(f"{path_part}.md", source_dir, index)
+    for variant in written_variants(path_part):
+        hit = _lookup_cascade(variant, source_dir, index)
         if hit is not None:
             return ResolvedLink(resolved=hit, confidence=EXACT, anchor=anchor)
 
@@ -129,27 +125,37 @@ def directories_of(files: Collection[str]) -> frozenset[str]:
     return frozenset(dirs)
 
 
+def written_variants(path_part: str) -> list[str]:
+    """The written path forms to try, in order.
+
+    Shared by the resolver and the on-disk check of ``check``.
+    """
+    if not PurePosixPath(path_part).suffix:
+        return [path_part, f"{path_part}.md"]
+    return [path_part]
+
+
+def written_bases(path_part: str, source_dir: str) -> list[str]:
+    """The base directories to search a written path from, in order.
+
+    Source-relative, then root-relative; a leading ``/`` means the root only.
+    ``""`` is the root. Shared by the resolver and the on-disk check of
+    ``check``.
+    ``_join`` also drops the base for a leading ``/``, so change both together.
+    """
+    if path_part.startswith("/"):
+        return [""]
+    return [source_dir, ""]
+
+
 def _lookup_cascade(path_part: str, source_dir: str, index: FileIndex) -> str | None:
-    source_candidate = _join(source_dir, path_part)
-    if source_candidate is not None:
-        hit = _lookup_exact(source_candidate, index)
-        if hit is not None:
-            return hit
-
-    root_candidate = _join("", path_part)
-    if root_candidate is not None:
-        hit = _lookup_exact(root_candidate, index)
-        if hit is not None:
-            return hit
-
-    if source_candidate is not None:
-        hit = _lookup_ci(source_candidate, index)
-        if hit is not None:
-            return hit
-    if root_candidate is not None and root_candidate != source_candidate:
-        hit = _lookup_ci(root_candidate, index)
-        if hit is not None:
-            return hit
+    joined = (_join(base, path_part) for base in written_bases(path_part, source_dir))
+    candidates = list(dict.fromkeys(path for path in joined if path is not None))
+    for lookup in (_lookup_exact, _lookup_ci):
+        for candidate in candidates:
+            hit = lookup(candidate, index)
+            if hit is not None:
+                return hit
     return None
 
 

@@ -5,11 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from .check import Finding
+from .extract import replace_link_dest
 from .snapshot import abs_path
-
-
-# What can follow a link target on its line.
-_RAW_END = frozenset(" \t\r)>]|")
 
 
 def preview_hunks(root: Path, findings: list[Finding]) -> list[str]:
@@ -45,21 +42,9 @@ def apply_findings(root: Path, findings: list[Finding]) -> list[Finding]:
         except OSError as exc:
             raise OSError(f"failed to read {source}: {exc}") from exc
         lines = _split_lines_keepends(text)
-        changed = False
-        for finding in by_source[source]:
-            idx = finding.line - 1
-            if idx < 0 or idx >= len(lines) or finding.replacement is None:
-                failed.append(finding)
-                continue
-            patched = replace_raw_in_line(
-                lines[idx], finding.raw, finding.replacement, finding.kind
-            )
-            if patched is None:
-                failed.append(finding)
-                continue
-            lines[idx] = patched
-            changed = True
-        if changed:
+        unapplied = _patch_lines(lines, by_source[source])
+        failed.extend(unapplied)
+        if len(unapplied) < len(by_source[source]):
             try:
                 path.write_text("".join(lines), encoding="utf-8", newline="")
             except OSError as exc:
@@ -67,45 +52,28 @@ def apply_findings(root: Path, findings: list[Finding]) -> list[Finding]:
     return failed
 
 
+def _patch_lines(lines: list[str], findings: list[Finding]) -> list[Finding]:
+    """Rewrite ``lines`` in place and return the findings that could not be applied."""
+    failed: list[Finding] = []
+    for finding in findings:
+        idx = finding.line - 1
+        if idx < 0 or idx >= len(lines) or finding.replacement is None:
+            failed.append(finding)
+            continue
+        patched = replace_raw_in_line(lines[idx], finding.raw, finding.replacement, finding.kind)
+        if patched is None:
+            failed.append(finding)
+            continue
+        lines[idx] = patched
+    return failed
+
+
 def replace_raw_in_line(line: str, raw: str, new: str, kind: str) -> str | None:
     body, ending = _split_keepends(line)
-    replaced = _replace_body(body, raw, new, kind)
+    replaced = replace_link_dest(body, raw, new, kind)
     if replaced is None:
         return None
     return replaced + ending
-
-
-def _replace_body(body: str, raw: str, new: str, kind: str) -> str | None:
-    needles: list[tuple[str, str]] = []
-    if kind in {"markdown", "image"}:
-        needles.extend(
-            (
-                (f"]({raw}", f"]({new}"),
-                (f"](<{raw}>", f"](<{new}>"),
-            )
-        )
-    elif kind == "wiki":
-        needles.append((f"[[{raw}", f"[[{new}"))
-    elif kind == "at":
-        needles.append((f"@{raw}", f"@{new}"))
-    elif kind == "ref":
-        needles.extend(
-            (
-                (f"]: {raw}", f"]: {new}"),
-                (f"]:{raw}", f"]:{new}"),
-                (f"]: <{raw}>", f"]: <{new}>"),
-            )
-        )
-    needles.append((raw, new))
-    for needle, repl in needles:
-        index = body.find(needle)
-        while index != -1:
-            end = index + len(needle)
-            # "a.md" must not match the start of "a.md#x" or "a.mdx".
-            if needle.endswith(">") or end == len(body) or body[end] in _RAW_END:
-                return body[:index] + repl + body[end:]
-            index = body.find(needle, index + 1)
-    return None
 
 
 def _split_keepends(line: str) -> tuple[str, str]:

@@ -1,13 +1,20 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from textgraph.check import RenameDestinations, git_rename_destinations
+from textgraph.check import (
+    Finding,
+    RenameDestinations,
+    _exists_on_disk,
+    git_rename_destinations,
+)
 from textgraph.cli import main
+from textgraph.fix import apply_findings, preview_hunks, replace_raw_in_line
 
 
 def git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[bytes]:
@@ -785,6 +792,275 @@ def test_check_json_counts_external_and_lists_it_with_flag(
     shown = json.loads(capsys.readouterr().out)
     assert shown["external"] == hidden["external"]
     assert sum(f["status"] == "external" for f in shown["findings"]) == shown["external"]
+
+
+@pytest.mark.parametrize(
+    ("existing", "raw", "source", "expected"),
+    [
+        # Source-relative, then root-relative.
+        ("docs/a.md", "a.md", "docs/x.md", True),
+        ("a.md", "a.md", "docs/x.md", True),
+        ("a.md", "a.md", "x.md", True),
+        ("other/a.md", "a.md", "docs/x.md", False),
+        # A leading "/" is root-relative only.
+        ("a.md", "/a.md", "docs/x.md", True),
+        ("docs/a.md", "/a.md", "docs/x.md", False),
+        # ".md" is appended to the last non-empty part without an extension.
+        ("docs/g.md", "g", "docs/x.md", True),
+        ("g.md", "g#part", "docs/x.md", True),
+        ("foo.md", "foo/", "x.md", True),
+        ("a/b.md", "a//b", "x.md", True),
+        (".cfg.md", ".cfg", "x.md", True),
+        ("a.txt.md", "a.txt", "x.md", False),
+        # ".." may leave the root.
+        ("../outside.md", "../outside.md", "x.md", True),
+        ("../outside.md", "../outside", "x.md", True),
+        # ".." is normalized away even through a directory that is absent.
+        ("a.md", "absent/../a.md", "x.md", True),
+    ],
+)
+def test_exists_on_disk(
+    tmp_path: Path, write, existing: str, raw: str, source: str, expected: bool
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    write(root, existing, "x\n")
+    assert _exists_on_disk(root, raw, source) is expected
+
+
+@pytest.mark.parametrize("raw", ["", "#anchor", "/", "//"])
+def test_exists_on_disk_is_false_for_empty_path(tmp_path: Path, raw: str) -> None:
+    assert _exists_on_disk(tmp_path, raw, "docs/x.md") is False
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("g", ["docs/g", "docs/g.md", "g", "g.md"]),
+        ("/g", ["g", "g.md"]),
+        ("foo/", ["docs/foo", "docs/foo.md", "foo", "foo.md"]),
+        ("g.txt", ["docs/g.txt", "g.txt"]),
+        ("", []),
+    ],
+)
+def test_exists_on_disk_probe_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raw: str, expected: list[str]
+) -> None:
+    probed: list[str] = []
+
+    def missing(path: str) -> bool:
+        probed.append(Path(path).relative_to(tmp_path).as_posix())
+        return False
+
+    monkeypatch.setattr(os.path, "exists", missing)
+    result = _exists_on_disk(tmp_path, raw, "docs/x.md")
+    monkeypatch.undo()
+    assert result is False
+    assert probed == expected
+
+
+@pytest.mark.parametrize("error", [OSError, ValueError])
+def test_exists_on_disk_tries_next_candidate_after_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: type[Exception]
+) -> None:
+    probed: list[str] = []
+
+    def failing_first(path: str) -> bool:
+        probed.append(path)
+        if len(probed) == 1:
+            raise error("boom")
+        return True
+
+    monkeypatch.setattr(os.path, "exists", failing_first)
+    result = _exists_on_disk(tmp_path, "g", "docs/x.md")
+    monkeypatch.undo()
+    assert result is True
+    assert len(probed) == 2
+
+
+@pytest.mark.parametrize(
+    ("kind", "line", "expected"),
+    [
+        # markdown / image: "](raw", then "](<raw>", then the bare raw.
+        ("markdown", "p.md [a](p.md)", "p.md [a](n.md)"),
+        ("markdown", "[a](<p.md>) [b](p.md)", "[a](<p.md>) [b](n.md)"),
+        ("markdown", "p.md [a](<p.md>)", "p.md [a](<n.md>)"),
+        ("markdown", "see p.md and p.md", "see n.md and p.md"),
+        ("markdown", "[a](p.md) [b](p.md)", "[a](n.md) [b](p.md)"),
+        ("image", "p.md ![a](p.md)", "p.md ![a](n.md)"),
+        ("image", "![a](<p.md>) ![b](p.md)", "![a](<p.md>) ![b](n.md)"),
+        ("image", "p.md ![a](<p.md>)", "p.md ![a](<n.md>)"),
+        # wiki: "[[raw", then the bare raw.
+        ("wiki", "p.md [[p.md]]", "p.md [[n.md]]"),
+        ("wiki", "see p.md and p.md", "see n.md and p.md"),
+        # at: "@raw", then the bare raw.
+        ("at", "p.md @p.md", "p.md @n.md"),
+        ("at", "see p.md and p.md", "see n.md and p.md"),
+        # ref: "]: raw", "]:raw", "]: <raw>", then the bare raw.
+        ("ref", "p.md [a]: p.md", "p.md [a]: n.md"),
+        ("ref", "[a]:p.md [b]: p.md", "[a]:p.md [b]: n.md"),
+        ("ref", "p.md [a]:p.md", "p.md [a]:n.md"),
+        ("ref", "[a]: <p.md> [b]:p.md", "[a]: <p.md> [b]:n.md"),
+        ("ref", "p.md [a]: <p.md>", "p.md [a]: <n.md>"),
+        # "]:<raw>" without a space is not tried on its own.
+        ("ref", "p.md [a]:<p.md>", "n.md [a]:<p.md>"),
+        ("ref", "see p.md and p.md", "see n.md and p.md"),
+        # Any other kind only replaces the bare raw.
+        ("other", "p.md [a](p.md) @p.md", "n.md [a](p.md) @p.md"),
+    ],
+)
+def test_replace_raw_in_line_needle_priority(kind: str, line: str, expected: str) -> None:
+    assert replace_raw_in_line(line, "p.md", "n.md", kind) == expected
+
+
+@pytest.mark.parametrize("ending", ["\r\n", "\n", "\r", ""])
+def test_replace_raw_in_line_keeps_ending(ending: str) -> None:
+    line = f"[a](p.md){ending}"
+    assert replace_raw_in_line(line, "p.md", "n.md", "markdown") == f"[a](n.md){ending}"
+
+
+@pytest.mark.parametrize("kind", ["markdown", "image", "wiki", "at", "ref", "other"])
+@pytest.mark.parametrize("line", ["", "\n", "nothing here\r\n"])
+def test_replace_raw_in_line_returns_none_without_match(kind: str, line: str) -> None:
+    assert replace_raw_in_line(line, "p.md", "n.md", kind) is None
+
+
+def test_unmatched_finding_is_skipped_by_preview_and_failed_by_apply(tmp_path: Path, write) -> None:
+    write(tmp_path, "a.md", "nothing here\n[b](p.md)\n")
+    missed, found = (
+        Finding(
+            source="a.md",
+            raw="p.md",
+            kind="markdown",
+            line=line,
+            status="suggested",
+            confidence="unique-suffix",
+            suggested=("n.md",),
+            replacement="n.md",
+        )
+        for line in (1, 2)
+    )
+    assert preview_hunks(tmp_path, [missed, found]) == ["--- a.md:2\n- [b](p.md)\n+ [b](n.md)"]
+    assert apply_findings(tmp_path, [missed, found]) == [missed]
+    assert (tmp_path / "a.md").read_text(encoding="utf-8") == "nothing here\n[b](n.md)\n"
+
+
+def _link_finding(
+    source: str,
+    line: int,
+    raw: str = "p.md",
+    replacement: str | None = "n.md",
+) -> Finding:
+    return Finding(
+        source=source,
+        raw=raw,
+        kind="markdown",
+        line=line,
+        status="suggested",
+        confidence="unique-suffix",
+        suggested=(),
+        replacement=replacement,
+    )
+
+
+def test_apply_findings_empty_input_returns_empty_list(tmp_path: Path) -> None:
+    assert apply_findings(tmp_path, []) == []
+
+
+def test_apply_findings_line_boundaries_and_failed_order(tmp_path: Path, write) -> None:
+    write(tmp_path, "b.md", "[a](p.md)\n[b](p.md)\n")
+    write(tmp_path, "docs/a.md", "[a](p.md)\n[b](p.md)")
+    b_past_end = _link_finding("b.md", 3)
+    b_first = _link_finding("b.md", 1)
+    a_zero = _link_finding("docs/a.md", 0)
+    a_none = _link_finding("docs/a.md", 1, replacement=None)
+    a_last = _link_finding("docs/a.md", 2)
+    a_negative = _link_finding("docs/a.md", -1)
+    a_unmatched = _link_finding("docs/a.md", 1, raw="absent.md")
+
+    failed = apply_findings(
+        tmp_path, [a_zero, b_past_end, b_first, a_none, a_last, a_negative, a_unmatched]
+    )
+
+    # Sources are processed in ascending order ("b.md" < "docs/a.md").
+    assert failed == [b_past_end, a_zero, a_none, a_negative, a_unmatched]
+    assert (tmp_path / "docs" / "a.md").read_bytes() == b"[a](p.md)\n[b](n.md)"
+    assert (tmp_path / "b.md").read_bytes() == b"[a](n.md)\n[b](p.md)\n"
+
+
+def test_apply_findings_chains_same_line_in_input_order(tmp_path: Path) -> None:
+    path = tmp_path / "a.md"
+    path.write_bytes("見出し\r\n[x](p.md) [y](q.md)\r\ntail\rmore\n".encode())
+    too_early = _link_finding("a.md", 2, raw="n.md", replacement="m.md")
+    first = _link_finding("a.md", 2)
+    second = _link_finding("a.md", 2, raw="n.md", replacement="z.md")
+    third = _link_finding("a.md", 2, raw="q.md", replacement="r.md")
+
+    assert apply_findings(tmp_path, [too_early, first, second, third]) == [too_early]
+    assert path.read_bytes() == "見出し\r\n[x](z.md) [y](r.md)\r\ntail\rmore\n".encode()
+
+
+@pytest.mark.parametrize(
+    ("raw", "rewritten"),
+    [("p.md", True), ("absent.md", False)],
+    ids=["same-content-is-written", "all-failed-is-not-written"],
+)
+def test_apply_findings_writes_only_after_a_match(
+    tmp_path: Path, write, raw: str, rewritten: bool
+) -> None:
+    write(tmp_path, "a.md", "[a](p.md)\n")
+    path = tmp_path / "a.md"
+    os.utime(path, (1_000_000, 1_000_000))
+
+    apply_findings(tmp_path, [_link_finding("a.md", 1, raw=raw, replacement=raw)])
+
+    assert (path.stat().st_mtime != 1_000_000) is rewritten
+    assert path.read_bytes() == b"[a](p.md)\n"
+
+
+def test_apply_findings_read_error_stops_at_that_source(tmp_path: Path, write) -> None:
+    write(tmp_path, "a.md", "[a](p.md)\n")
+    write(tmp_path, "c.md", "[c](p.md)\n")
+    findings = [_link_finding(name, 1) for name in ("c.md", "b.md", "a.md")]
+
+    with pytest.raises(OSError) as info:
+        apply_findings(tmp_path, findings)
+
+    assert type(info.value) is OSError
+    assert isinstance(info.value.__cause__, FileNotFoundError)
+    assert str(info.value) == f"failed to read b.md: {info.value.__cause__}"
+    assert (tmp_path / "a.md").read_bytes() == b"[a](n.md)\n"
+    assert (tmp_path / "c.md").read_bytes() == b"[c](p.md)\n"
+
+
+def test_apply_findings_write_error_stops_at_that_source(tmp_path: Path, write) -> None:
+    for name in ("a.md", "b.md", "c.md"):
+        write(tmp_path, name, "[a](p.md)\n")
+    findings = [_link_finding(name, 1) for name in ("c.md", "b.md", "a.md")]
+    locked = tmp_path / "b.md"
+    locked.chmod(0o444)
+    try:
+        with pytest.raises(OSError) as info:
+            apply_findings(tmp_path, findings)
+    finally:
+        locked.chmod(0o644)
+
+    assert type(info.value) is OSError
+    assert isinstance(info.value.__cause__, PermissionError)
+    assert str(info.value) == f"failed to write b.md: {info.value.__cause__}"
+    assert (tmp_path / "a.md").read_bytes() == b"[a](n.md)\n"
+    assert locked.read_bytes() == b"[a](p.md)\n"
+    assert (tmp_path / "c.md").read_bytes() == b"[a](p.md)\n"
+
+
+def test_apply_findings_does_not_wrap_decode_error(tmp_path: Path) -> None:
+    path = tmp_path / "a.md"
+    path.write_bytes(b"\xff [a](p.md)\n")
+
+    with pytest.raises(UnicodeDecodeError):
+        apply_findings(tmp_path, [_link_finding("a.md", 1)])
+
+    assert path.read_bytes() == b"\xff [a](p.md)\n"
 
 
 def test_check_clean_repo_json_is_empty(

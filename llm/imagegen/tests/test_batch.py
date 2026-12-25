@@ -1,3 +1,4 @@
+import io
 import json
 from pathlib import Path
 
@@ -218,6 +219,155 @@ def test_failure_is_per_image_and_dependants_skip(api, capsys):
     boat = next(r for r in lines if r.get("id") == "boat")
     assert "style_ref" in boat["error"]
     assert lines[-1]["failed"] == 2
+
+
+@pytest.mark.parametrize("value, expected", [(0, 2), (1, 0), (8, 0), (9, 2)])
+def test_concurrency_bounds(isolated, capsys, value, expected):
+    repo, _ = isolated
+    spec = str(write_spec(repo))
+    code, lines, err = run(capsys, "batch", spec, "--dry-run", "--concurrency", str(value))
+    assert code == expected
+    if expected == 2:
+        assert lines == [] and "--concurrency は 1〜8 にしてください" in err
+    else:
+        assert len(lines) == 4
+
+
+@pytest.mark.parametrize("value, expected", [(15, 2), (16, 0)])
+def test_batch_preview_size_bounds(isolated, capsys, value, expected):
+    repo, _ = isolated
+    spec = str(write_spec(repo))
+    code, lines, err = run(capsys, "batch", spec, "--dry-run", "--preview-size", str(value))
+    assert code == expected
+    if expected == 2:
+        assert lines == [] and "--preview-size は 16 以上にしてください" in err
+    else:
+        assert len(lines) == 4
+
+
+def test_plan_notes_are_printed_with_id(isolated, capsys):
+    repo, _ = isolated
+    text = "images:\n  - {id: hero, prompt: x, out: a.webp, model: gemini-nano-banana-2.1}\n"
+    code, _, err = run(capsys, "batch", str(write_spec(repo, text)), "--dry-run")
+    assert code == 0, err
+    note = "hero: Gemini は WebP を返せないため、受け取った画像を WebP に変換して書き出します"
+    assert f"imagegen: {note}" in err.splitlines()
+    assert "1 枚中 1 枚を生成し 0 枚をスキップします（見込み $" in err
+
+
+def fix_estimates(monkeypatch, value):
+    real = batch.plan_spec
+
+    def fake(spec, rs):
+        planned = real(spec, rs)
+        for item in planned:
+            if item.action == "generate":
+                item.estimate_usd = value
+        return planned
+
+    monkeypatch.setattr(batch, "plan_spec", fake)
+
+
+def test_dry_run_rounds_estimate_to_five_places(isolated, capsys, monkeypatch):
+    repo, _ = isolated
+    fix_estimates(monkeypatch, 0.123456789)
+    code, lines, err = run(capsys, "batch", str(write_spec(repo)), "--dry-run")
+    assert code == 0, err
+    assert [r["estimate_usd"] for r in lines[:-1]] == [0.12346] * 3
+    assert lines[-1]["estimate_usd"] == 0.37037
+
+
+@pytest.mark.parametrize("limit, expected", [("0.75", 0), ("0.7499", 1)])
+def test_max_cost_boundary_applies_to_dry_run(isolated, capsys, monkeypatch, limit, expected):
+    repo, _ = isolated
+    fix_estimates(monkeypatch, 0.25)
+    spec = str(write_spec(repo))
+    code, lines, err = run(capsys, "batch", spec, "--dry-run", "--max-cost", limit)
+    assert code == expected
+    if expected:
+        assert lines == [] and "見込み費用の合計 $0.750 が上限 $0.750 を超える" in err
+    else:
+        assert len(lines) == 4
+
+
+def test_dry_run_record_shape_and_skips(isolated, capsys, monkeypatch):
+    repo, _ = isolated
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("dry-run must not generate")
+
+    monkeypatch.setattr(imagegen_cli, "make_provider", forbidden)
+    monkeypatch.setattr(batch, "execute", forbidden)
+    monkeypatch.setattr(imagegen_cli, "tool_version", forbidden)
+    spec = str(write_spec(repo))
+    code, lines, err = run(capsys, "batch", spec, "--dry-run", "--only", "boat")
+    assert code == 0, err
+    cover, boat, icon, total = lines
+    cover_path = str((repo / "deck/img/cover.png").resolve())
+    assert list(cover.items()) == [
+        ("id", "cover"),
+        ("status", "skipped"),
+        ("reason", "--only の対象外（未生成）"),
+        ("path", cover_path),
+    ]
+    assert icon["status"] == "skipped"
+    keys = list(boat)
+    assert keys[:7] == ["id", "status", "reason", "path", "dry_run", "width", "height"]
+    assert keys[-4:] == ["provider", "model", "estimate_usd", "refs"]
+    assert (boat["status"], boat["reason"], boat["provider"]) == ("planned", "--only", "openai")
+    assert boat["refs"] == [cover_path]
+    assert "preview_tokens_estimate" in boat
+    assert (total["images"], total["planned"], total["skipped"]) == (3, 1, 2)
+
+    code, lines, err = run(capsys, "batch", spec, "--dry-run", "--no-preview")
+    assert code == 0, err
+    assert all("preview_tokens_estimate" not in r for r in lines[:-1])
+    assert lines[0]["reason"] == "new"
+
+
+def test_dry_run_flushes_each_line(isolated, monkeypatch):
+    repo, _ = isolated
+
+    class Stdout(io.StringIO):
+        def __init__(self):
+            super().__init__()
+            self.flushed = []
+
+        def flush(self):
+            self.flushed.append(self.getvalue().count("\n"))
+
+    out = Stdout()
+    spec = str(write_spec(repo))
+    monkeypatch.setattr("sys.stdout", out)
+    assert imagegen_cli.main(["batch", spec, "--dry-run"]) == 0
+    assert out.flushed[:4] == [1, 2, 3, 4]
+
+
+def test_dry_run_emits_each_record_before_building_the_next(isolated, capsys, monkeypatch):
+    repo, _ = isolated
+    real = imagegen_cli.runner.dry_run_records
+
+    def fail_on_boat(job):
+        if job.paths[0].name == "boat.jpg":
+            raise OSError("boom")
+        return real(job)
+
+    monkeypatch.setattr(imagegen_cli.runner, "dry_run_records", fail_on_boat)
+    code, lines, err = run(capsys, "batch", str(write_spec(repo)), "--dry-run")
+    assert code == 1 and "boom" in err
+    assert [r["id"] for r in lines] == ["cover"]
+
+
+def test_dry_run_human_output(isolated, capsys, monkeypatch):
+    repo, _ = isolated
+    fix_estimates(monkeypatch, 0.25)
+    spec = str(write_spec(repo))
+    assert imagegen_cli.main(["batch", spec, "--dry-run", "--human"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith(f"[cover] planned  {(repo / 'deck/img/cover.png').resolve()}")
+    assert out[-1].startswith(
+        "合計: 3 枚（生成 0・スキップ 0・失敗 0・予定 3）  見込み $0.7500  縮小版の合計 ≈"
+    )
 
 
 def test_mask_on_gemini_is_usage_error(isolated, capsys):

@@ -26,7 +26,7 @@ import json
 import os
 import time
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -35,12 +35,10 @@ from ..config import SkillToolsConfig
 from ..fs_links import is_link_like, same_link_target, same_path
 from ..models import ConfigError, InstallError, SkillBundle
 from .installer import execute_install_locked, execute_remove_locked, record_entry_versions_locked
-from .plan import InstallPlan
-from .state import load_project_manifest, _project_install_lock
+from .state import load_project_manifest, manifest_path, _project_install_lock
 from .transaction import recover_transaction
-from .manifest import MANIFEST_RELATIVE_PATH
-from .manifest_entries import bundle_file_hashes
-from .manifest_verify import verify_entry
+from .manifest import MANIFEST_RELATIVE_PATH, write_manifest
+from .store_plan import plan_store_copies
 from .store_keys import (
     GC_GRACE_SECONDS,
     GcResult,
@@ -210,44 +208,27 @@ class Store:
             with self._lock():
                 recover_transaction(root, state_dir=self.state_dir)
                 existing = self._entries_by_path()
-                to_copy: list[InstallPlan] = []
-                managed: list[dict[str, Any]] = []
-                versions: dict[str, str | None] = {}
-                for bundle in bundles:
-                    target = root.joinpath(*PurePosixPath(relative[bundle.canonical_id]).parts)
-                    entry = existing.get(relative[bundle.canonical_id].casefold())
-                    if entry is not None:
-                        if refresh and force and not os.path.lexists(target):
-                            # Deleted by hand: --force re-creates it from the source.
-                            to_copy.append(
-                                InstallPlan(
-                                    bundle=bundle, target=target, target_name=None, overwrite=True
-                                )
-                            )
-                            continue
-                        verify_entry(root, entry, force=force and refresh)
-                        if not refresh:
-                            if entry.get("version") != bundle.version and (
-                                bundle_file_hashes(source, bundle) == entry["files"]
-                            ):
-                                versions[entry["installPath"]] = bundle.version
-                            continue
-                        managed.append(entry)
-                    to_copy.append(
-                        InstallPlan(bundle=bundle, target=target, target_name=None, overwrite=True)
+                slots = [
+                    (
+                        bundle,
+                        root.joinpath(*PurePosixPath(relative[bundle.canonical_id]).parts),
+                        existing.get(relative[bundle.canonical_id].casefold()),
                     )
-                if to_copy:
+                    for bundle in bundles
+                ]
+                plan = plan_store_copies(source, slots, root=root, refresh=refresh, force=force)
+                if plan.to_copy:
                     execute_install_locked(
                         source,
-                        tuple(to_copy),
+                        plan.to_copy,
                         root,
                         overwrite=True,
-                        managed_entries=tuple(managed),
+                        managed_entries=plan.managed,
                         force_managed=force,
                         state_dir=self.state_dir,
                     )
-                if versions:
-                    record_entry_versions_locked(root, versions, state_dir=self.state_dir)
+                if plan.versions:
+                    record_entry_versions_locked(root, plan.versions, state_dir=self.state_dir)
                 if new_referrers:
                     now = time.time()
                     stamped = [
@@ -290,6 +271,45 @@ class Store:
                 item for item in referrers if item.store_path.casefold() == path.casefold()
             ),
         )
+
+    @contextlib.contextmanager
+    def locked_manifest(self) -> Iterator[dict[str, Any]]:
+        """Hold the store lock (journal recovered) and yield the store manifest.
+
+        For ``skills upstream`` on link entries: the store entry's recorded
+        hashes are the base, and ``record_files_locked`` re-records them while
+        the lock is still held. The project lock must not be held meanwhile.
+        """
+
+        if is_link_like(self.root) or not self.root.is_dir():
+            raise InstallError(f"skill store is missing or is a link: {self.root}")
+        with self._lock():
+            recover_transaction(self.root, state_dir=self.state_dir)
+            yield load_project_manifest(self.root, state_dir=self.state_dir)
+
+    def record_files_locked(
+        self, manifest: Mapping[str, Any], files: Mapping[str, Mapping[str, str]]
+    ) -> None:
+        """Re-record the ``files`` of store entries (keyed by store path) under ``locked_manifest``.
+
+        Only the manifest changes; the files themselves are already what the
+        hashes say (they were written back to the source as they are).
+        """
+
+        wanted = {path.casefold(): dict(hashes) for path, hashes in files.items()}
+        entries = [
+            {**entry, "files": wanted[entry["installPath"].casefold()]}
+            if entry["installPath"].casefold() in wanted
+            else entry
+            for entry in manifest["entries"]
+        ]
+        try:
+            write_manifest(
+                manifest_path(self.root, state_dir=self.state_dir),
+                {**manifest, "entries": entries},
+            )
+        except OSError as exc:
+            raise InstallError(f"could not re-record the skill store manifest: {exc}") from exc
 
     def list_entries(self) -> tuple[StoreEntry, ...]:
         """Every store entry with its recorded referrers (records are not re-checked)."""

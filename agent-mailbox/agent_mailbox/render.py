@@ -37,6 +37,7 @@ KIND = {
     "cancelled": "取り消し",
     "reopened": "再開",
 }
+ISSUE_STATUS = {"open": "進行中", "closed": "終了"}
 AUDIENCE = {"human": "人間", "ai": "AI"}
 
 
@@ -120,6 +121,8 @@ def head(request: dict) -> str:
     ]
     if claimer := request.get("claimer"):
         lines.append(f"着手: {party(claimer)}（{when(claimer.get('claimed_at'))}）")
+    if issue := request.get("issue_id"):
+        lines.append(f"イシュー: {line(issue)}")
     return "\n".join(lines)
 
 
@@ -132,23 +135,29 @@ def title(request: dict) -> str:
     return f"件名: {line(request['title'])}"
 
 
-def inbox(data: dict, branch: str | None) -> str:
+def inbox(data: dict, branch: str | None, *, everything: bool = False) -> str:
+    """``everything``: the inbox of every environment, each item with its target."""
+
     sections = []
-    for name, heading in (("open", "届いている依頼"), ("claimed", "着手中の依頼")):
+    scope = "（全環境）" if everything else ""
+    waiting = "未着手の依頼" if everything else "届いている依頼"
+    for name, heading in (("open", waiting + scope), ("claimed", f"着手中の依頼{scope}")):
         found = data[name]
         if not found:
             continue
         sections.append(_heading(heading, len(found), data[f"{name}_total"]))
         for request in found:
-            text = head(request)
-            if name == "claimed" and request["claimer"].get("branch") != branch:
+            text = head(request)  # with the target and the claimer
+            other_branch = name == "claimed" and request["claimer"].get("branch") != branch
+            if other_branch and not everything:
                 text += (
                     "\n注意: 別のブランチ（worktree）が着手したものです。"
                     "続きを頼まれない限り触らないでください"
                 )
             sections.append(f"{text}\n{block(title(request), _preview(request['preview']))}")
     if replies := data["replies"]:
-        sections.append(_heading("未読の返信がある依頼", len(replies), data["replies_total"]))
+        heading = f"未読の返信がある依頼{scope}"
+        sections.append(_heading(heading, len(replies), data["replies_total"]))
         for reply in replies:
             parts = [title(reply["request"])]
             parts += [
@@ -167,8 +176,15 @@ def inbox(data: dict, branch: str | None) -> str:
             ]
             sections.append("\n".join((head(reply["request"]), *written, block(*parts))))
     if not sections:
+        if everything:
+            return "全環境に、未着手の依頼・着手中の依頼・未読の返信はありません。"
         return "届いている依頼・着手中の依頼・未読の返信はありません。"
-    return "\n\n".join((NOTICE, *sections, "全文は `agent-mailbox show <ID>`（読んだ返信は既読）"))
+    notes = [NOTICE]
+    if everything:
+        notes.append(
+            "ほかの環境宛のものも含みます。手を出すのはユーザーの了承を得てからにしてください。"
+        )
+    return "\n\n".join((*notes, *sections, "全文は `agent-mailbox show <ID>`（読んだ返信は既読）"))
 
 
 def _heading(name: str, shown: int, total: int) -> str:
@@ -179,9 +195,14 @@ def _kind(message: dict) -> str:
     return KIND.get(str(message["kind"]), line(message["kind"]))
 
 
-def thread(data: dict) -> str:
+def thread(data: dict, issue_title: str | None = None, *, issue_deleted: bool = False) -> str:
     request = data["request"]
-    sections = [NOTICE, head(request), block(title(request), clean(request["body"]))]
+    heading = head(request)
+    if issue_deleted:
+        heading += "\n注意: 属していたイシューは削除済みです"
+    elif issue_title is not None:
+        heading += "\n" + block(f"イシューの件名: {line(issue_title)}")
+    sections = [NOTICE, heading, block(title(request), clean(request["body"]))]
     for message in data["messages"]:
         text = f"## {_kind(message)} — {party(message['author'])}（{when(message['created_at'])}）"
         text = "\n".join((text, *addressed(message)))
@@ -194,10 +215,50 @@ def thread(data: dict) -> str:
 def listing(requests: list[dict]) -> str:
     if not requests:
         return "該当する依頼はありません。"
-    rows = [
+    return "\n".join((NOTICE, *map(_row, requests)))
+
+
+def _row(request: dict) -> str:
+    return (
         f"{line(request['id'])}  {status(request['status'])}  {when(request['updated_at'])}\n"
         f"  {party(request['sender'])} → {'  '.join(addressed(request))}\n"
         f"  {block(title(request)).replace(chr(10), ' ')}"
-        for request in requests
+    )
+
+
+def issue_status(value: object) -> str:
+    return ISSUE_STATUS.get(str(value), line(value))
+
+
+def issue_head(issue: dict) -> str:
+    return "\n".join(
+        (
+            f"イシューの ID: {line(issue['id'])}",
+            f"状態: {issue_status(issue['status'])}",
+            f"作成: {party(issue['sender'])}（{when(issue['created_at'])}）",
+        )
+    )
+
+
+def issue(data: dict) -> str:
+    """The issue and the list of its requests."""
+
+    found, requests = data["issue"], data["requests"]
+    return "\n\n".join(
+        (
+            NOTICE,
+            f"{issue_head(found)}\n{block(title(found), clean(found['body']))}",
+            "\n".join((f"## 属する依頼 {len(requests)} 件", *map(_row, requests))),
+        )
+    )
+
+
+def issues(found: list[dict]) -> str:
+    if not found:
+        return "該当するイシューはありません。"
+    rows = [
+        f"{line(item['id'])}  {issue_status(item['status'])}  {when(item['updated_at'])}\n"
+        f"  {block(title(item)).replace(chr(10), ' ')}"
+        for item in found
     ]
     return "\n".join((NOTICE, *rows))

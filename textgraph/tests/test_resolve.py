@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from textgraph.resolve import (
     ResolvedLink,
     directories_of,
@@ -146,6 +148,53 @@ def test_narrow_candidates_keeps_paths_sharing_a_directory_name() -> None:
     candidates = ["maintenance/plugin/README.md", "tools/coding-agent/README.md"]
     assert narrow_candidates("../tools/x/README.md", candidates) == ["tools/coding-agent/README.md"]
     assert narrow_candidates("../workflow/README.md", candidates) == []
+
+
+@pytest.mark.parametrize(
+    ("raw", "anchor"),
+    [("", None), ("   ", None), ("@", None), ("#", None), ("#top", "top")],
+)
+def test_empty_path_is_unresolved_without_reading_files(raw: str, anchor: str | None) -> None:
+    # Not a set subclass: frozenset() would copy a set without calling __iter__.
+    class UnreadableFiles:
+        def __iter__(self):
+            raise AssertionError("files must not be read")
+
+    assert resolve_link(raw, "docs/intro.md", UnreadableFiles()) == ResolvedLink(
+        resolved=None,
+        confidence="unresolved",
+        anchor=anchor,
+    )
+
+
+@pytest.mark.parametrize(
+    ("raw", "files", "expected"),
+    [
+        ("a.md", {"docs/a.md", "a.md"}, "docs/a.md"),
+        ("a.md", {"docs/A.md", "a.md"}, "a.md"),
+        ("a.md", {"docs/A.md", "A.md"}, "docs/A.md"),
+        ("a.md", {"A.md", "x/b.md"}, "A.md"),
+        # Every step for the written path comes before the ".md" variant.
+        ("g", {"docs/g.md", "G"}, "G"),
+        ("g", {"docs/G.md", "g.md"}, "g.md"),
+        # ".md" is appended to the path as written, trailing "/" included.
+        ("foo/", {"FOO/.md"}, "FOO/.md"),
+    ],
+)
+def test_lookup_order(raw: str, files: set[str], expected: str) -> None:
+    assert resolve_link(f"{raw}#s", "docs/intro.md", files) == ResolvedLink(
+        resolved=expected,
+        confidence="exact",
+        anchor="s",
+    )
+
+
+def test_trailing_slash_does_not_resolve_to_sibling_md() -> None:
+    assert resolve_link("foo/", "README.md", {"foo.md"}) == ResolvedLink(
+        resolved=None,
+        confidence="unresolved",
+        anchor=None,
+    )
 
 
 def test_narrow_candidates_passes_bare_basename_through() -> None:

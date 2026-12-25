@@ -421,3 +421,75 @@ def test_invalid_hooks_section_is_rejected(tmp_path: Path, text: str) -> None:
 
     with pytest.raises(ConfigError):
         load_config(config_path=path)
+
+
+def _load_claude_hooks(tmp_path: Path, settings: str):
+    path = tmp_path / "explicit.yaml"
+    path.write_text(f"hooks:\n  agents:\n    claude: {settings}\n", encoding="utf-8")
+    return load_config(config_path=path).hooks
+
+
+@pytest.mark.parametrize("key", ["destination", "global_destination"])
+@pytest.mark.parametrize("value", [".skill-tools", ".Skill-Tools/x", "./.skill-tools/x"])
+def test_hooks_destination_under_metadata_is_rejected(tmp_path: Path, key: str, value: str) -> None:
+    with pytest.raises(ConfigError) as caught:
+        _load_claude_hooks(tmp_path, f"{{{key}: '{value}'}}")
+
+    assert str(caught.value) == f"explicit.yaml.hooks.agents.claude.{key} overlaps metadata"
+
+
+@pytest.mark.parametrize("value", ["a/.skill-tools", ".skill-tools-x"])
+def test_hooks_destination_only_checks_the_first_part(tmp_path: Path, value: str) -> None:
+    hooks = _load_claude_hooks(
+        tmp_path, f"{{destination: '{value}', global_destination: '{value}'}}"
+    )
+
+    assert hooks.destinations == {"claude": value}
+    assert hooks.global_destinations == {"claude": value}
+
+
+@pytest.mark.parametrize("key", ["destination", "global_destination"])
+def test_hooks_destination_is_checked_before_separators_are_replaced(
+    tmp_path: Path, key: str
+) -> None:
+    settings = f"{{{key}: '.skill-tools\\x'}}"
+
+    # A backslash separates parts only on Windows, so only there is this metadata.
+    if os.name == "nt":
+        with pytest.raises(ConfigError, match="overlaps metadata"):
+            _load_claude_hooks(tmp_path, settings)
+    else:
+        hooks = _load_claude_hooks(tmp_path, settings)
+        stored = hooks.destinations if key == "destination" else hooks.global_destinations
+        assert stored == {"claude": ".skill-tools/x"}
+
+
+@pytest.mark.parametrize("key", ["destination", "global_destination"])
+def test_hooks_destination_without_parts_raises_index_error(tmp_path: Path, key: str) -> None:
+    with pytest.raises(IndexError):
+        _load_claude_hooks(tmp_path, f"{{{key}: '.'}}")
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (
+            "{destination: .skill-tools, global_destination: .skill-tools, settings_file: user}",
+            "explicit.yaml.hooks.agents.claude.destination overlaps metadata",
+        ),
+        (
+            "{global_destination: .skill-tools, settings_file: user}",
+            "explicit.yaml.hooks.agents.claude.global_destination overlaps metadata",
+        ),
+        (
+            "{destination: .skill-tools, extra: 1}",
+            "explicit.yaml.hooks.agents.claude may only contain: "
+            "destination, global_destination, settings_file",
+        ),
+    ],
+)
+def test_hooks_agent_checks_run_in_order(tmp_path: Path, settings: str, message: str) -> None:
+    with pytest.raises(ConfigError) as caught:
+        _load_claude_hooks(tmp_path, settings)
+
+    assert str(caught.value) == message

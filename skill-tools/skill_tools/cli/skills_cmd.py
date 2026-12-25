@@ -16,6 +16,7 @@ from .skills_install import _command_install, _command_list
 from .skills_manage import _command_installed, _command_remove
 from .skills_sync import _command_sync
 from .skills_update import _command_update
+from .skills_upstream import _command_upstream
 
 SKILLS_LIST_COMMANDS = {"list": _command_list}
 """Subcommands that read the catalog only: ``handler(args, cwd)``."""
@@ -27,6 +28,7 @@ SKILLS_SCOPED_COMMANDS = {
     "sync": _command_sync,
     "remove": _command_remove,
     "adopt": _command_adopt,
+    "upstream": _command_upstream,
 }
 """Subcommands that act on a scope: ``handler(args, cwd, scope, *, sources=None)``."""
 
@@ -56,6 +58,7 @@ def _add_skills_command(commands) -> None:
     _add_sync_command(sub)
     _add_remove_command(sub)
     _add_adopt_command(sub)
+    _add_upstream_command(sub)
 
 
 def _add_list_command(sub) -> None:
@@ -401,3 +404,86 @@ def _add_adopt_command(sub) -> None:
         f"(`{DEFAULT_TARGET}` = no target)",
     )
     adopt.add_argument("--dry-run", action="store_true", help="show what would be adopted")
+
+
+def _add_upstream_command(sub) -> None:
+    upstream = sub.add_parser(
+        "upstream",
+        help="write skill files edited at the install location back to the local source clone",
+        description=(
+            "For skills edited where they are installed, write the changed files back into the "
+            "skill's directory in the configured local source (a clone on this machine), and "
+            "record the new hashes so the next `skills update` does not stop on drift. Nothing "
+            "is committed: commit in the source repository yourself.\n\n"
+            "A link-mode skill was edited in its skill store copy: that copy is written back "
+            "and the store entry's hashes are re-recorded (the project's own entry does not "
+            "change), so every project linking to it stays current.\n\n"
+            "Each recorded file is compared three ways: the installed file, the source file, "
+            "and the hash recorded at install. A file changed only here is written; a file "
+            "already equal to the source is only re-recorded; a file changed here and in the "
+            "source (or gone from the source) is a conflict.\n\n"
+            "- Every chosen skill is planned first; one conflict writes nothing (exit 4). "
+            "--force writes the installed version over the source anyway.\n"
+            "- Files deleted here are skipped unless --include-deleted (SKILL.md is never "
+            "deleted). New files are skipped unless --include-new; files the bundle policy or "
+            "the source's .gitignore would leave out are never added, and files bundled only "
+            "through an include: in .skill-tools (.env etc.) are never written back.\n"
+            "- Only entries installed from the configured local source are written (another "
+            "source, or a GitHub source: exit 3). A skill gone from the catalog exits 2; a "
+            "missing installed directory or a broken link exits 4 (with --all: skipped).\n"
+            "- Files in the source that changed since install are left alone; the next "
+            "`skills update` brings them in. Other projects with a copy of the same skill pick "
+            "up the change on their next `skills update`.\n"
+            "- A write that fails restores the source files it changed. Copy entries and each "
+            "skill store are written in separate steps, each planned again first. The output "
+            "lists the git repositories written to: bump meta.version and commit there.\n\n"
+            "--patch [FILE] writes nothing to the source or the manifest: it prints (or saves "
+            "to FILE) a git-style diff from the skill as installed to the installed files, with "
+            "paths relative to the source root, for `git apply` in the source repository or "
+            "for a `feedback add` body. It works for any source: a GitHub entry is compared "
+            "with the commit recorded at install, a local one with its clone. A file whose "
+            "original is no longer there (changed in the source since install, or the clone "
+            "is gone) is left out as `base unavailable`, and so is a non-UTF-8 file "
+            "(`binary`); --include-new / --include-deleted work as above."
+        ),
+        epilog=_examples(
+            "skill-tools skills upstream --dry-run alpha",
+            "skill-tools skills upstream alpha",
+            "skill-tools skills upstream --all --include-new",
+            "skill-tools skills upstream --global alpha",
+            "skill-tools skills upstream alpha --patch > alpha.patch",
+            "skill-tools skills upstream --patch alpha.patch --all",
+        ),
+    )
+    _add_runtime_arguments(upstream, index_path=False)
+    _add_scope_arguments(upstream, global_option=True)
+    upstream.add_argument(
+        "skills", nargs="*", help="canonical skill IDs, bundle names, or install paths"
+    )
+    upstream.add_argument("--all", action="store_true", help="every managed skill in the scope")
+    upstream.add_argument(
+        "--dry-run", action="store_true", help="show what would be written without writing"
+    )
+    upstream.add_argument(
+        "--force",
+        action="store_true",
+        help="on a conflict, write the installed version over the source file",
+    )
+    upstream.add_argument(
+        "--include-new",
+        action="store_true",
+        help="also add files created at the install location to the source",
+    )
+    upstream.add_argument(
+        "--include-deleted",
+        action="store_true",
+        help="also delete from the source the files deleted at the install location",
+    )
+    upstream.add_argument(
+        "--patch",
+        nargs="?",
+        const="-",
+        metavar="FILE",
+        help="write nothing; print the changes as a diff for `git apply`, or save it to FILE "
+        "(without FILE, put --patch after the skill names)",
+    )

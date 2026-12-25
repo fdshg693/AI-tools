@@ -21,12 +21,13 @@ from collections.abc import Mapping
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
+from ..locations import STATE_DIR_NAME, is_reserved_state_path
 from ..models import InstallError
 
 MANIFEST_SCHEMA_VERSION = 4
 _READABLE_SCHEMA_VERSIONS = (1, 2, 3, 4)
 INSTALL_MODES = ("copy", "link")
-MANIFEST_RELATIVE_PATH = PurePosixPath(".skill-tools/manifest.json")
+MANIFEST_RELATIVE_PATH = PurePosixPath(STATE_DIR_NAME, "manifest.json")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -92,7 +93,7 @@ def _validate_install_path(value: dict[str, Any]) -> tuple[PurePosixPath, PurePo
     name = value["bundleName"]
     destination = _safe_relative(value["destination"], "destination")
     install_path = _safe_relative(value["installPath"], "install")
-    if install_path.parts[0].casefold() == ".skill-tools":
+    if is_reserved_state_path(install_path):
         raise InstallError("managed install path overlaps skill-tools metadata")
     if install_path.name != name or install_path.parent != destination:
         raise InstallError(
@@ -216,7 +217,7 @@ def _validate_hook_entry(value: object) -> dict[str, Any]:
         if not isinstance(value[key], str) or not value[key]:
             raise InstallError(f"managed manifest hook entry has an invalid {key}")
     install_dir = _safe_relative(value["installDir"], "hook install")
-    if install_dir.parts[0].casefold() == ".skill-tools":
+    if is_reserved_state_path(install_dir):
         raise InstallError("managed hook install directory overlaps skill-tools metadata")
     files = value["files"]
     if not isinstance(files, dict) or not files:

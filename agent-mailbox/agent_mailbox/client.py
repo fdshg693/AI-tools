@@ -70,6 +70,9 @@ class Client:
     def post(self, path: str, session: dict, **fields: object) -> dict:
         return self._call("POST", path, {"session": session, **fields})
 
+    def patch(self, path: str, session: dict, **fields: object) -> dict:
+        return self._call("PATCH", path, {"session": session, **fields})
+
     def _call(self, method: str, path: str, body: dict | None) -> dict:
         data = None if body is None else json.dumps(body).encode("utf-8")
         for wait in (*RETRY_WAITS, None):
