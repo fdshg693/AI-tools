@@ -18,15 +18,13 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ..config import projects_recording_enabled
+from ..hooks.changes import hook_operations
 from ..install.manifest import MANIFEST_RELATIVE_PATH
 from ..install.scope import InstallScope, is_home_or_ancestor
 from ..projects import Event, record_event, record_scope, source_label
 from ..telemetry import queue_event
 from ..templates.install import TemplateOperation
 from ..templates.lock import has_template_lock
-
-_HOOK_INSTALL_VERBS = {"install", "seed", "keep-seed", "register"}
-_HOOK_REMOVE_VERBS = {"remove", "unregister"}
 
 
 @dataclass(frozen=True)
@@ -136,32 +134,6 @@ def record_store_updates(
                 version=version,
             )
         )
-
-
-def hook_operations(actions: Iterable[tuple[str, ...]]) -> dict[tuple[str, str], str]:
-    """The operation per (hook id, agent) from a hooks command's printed actions.
-
-    ``update`` / ``unchanged`` lines already merge an update's remove + install.
-    A key with only remove/unregister lines was removed; any placement or
-    registration line means it was newly installed (an already managed hook is
-    refused by ``hooks install``, so there is no reinstall for hooks).
-    """
-
-    verbs: dict[tuple[str, str], set[str]] = {}
-    for verb, *fields in actions:
-        if len(fields) >= 2:
-            verbs.setdefault((fields[0], fields[1]), set()).add(verb)
-    operations: dict[tuple[str, str], str] = {}
-    for key, seen in verbs.items():
-        if "update" in seen:
-            operations[key] = "update"
-        elif "unchanged" in seen:
-            continue
-        elif seen & _HOOK_INSTALL_VERBS:
-            operations[key] = "install"
-        elif seen & _HOOK_REMOVE_VERBS:
-            operations[key] = "remove"
-    return operations
 
 
 def record_hook_changes(

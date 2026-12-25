@@ -5,8 +5,9 @@ from itertools import pairwise
 from pathlib import Path, PurePosixPath
 
 import pytest
+import yaml
 
-from skill_tools.catalog import discover_catalog, select_records
+from skill_tools.catalog import discover_catalog, read_skill_header, select_records
 from skill_tools.models import CatalogError, SourceError
 from skill_tools.source import GitHubSource, LocalSource, display_skill_path
 
@@ -250,6 +251,110 @@ def test_github_catalog_applies_excludes_and_include_to_tree(
     # GitHub can only include files that exist in the tree; the include restores
     # the committed ``.env`` (no untracked rescue exists for remote sources).
     assert PurePosixPath(".env") in discover_catalog(remote)[0].files
+
+
+def _write_site_overrides(root: Path, body: str) -> None:
+    directory = root / "site" / "skills-site"
+    directory.mkdir(parents=True)
+    (directory / "site-overrides.yaml").write_text(body, encoding="utf-8")
+
+
+def _register_alpha_twice(root: Path) -> None:
+    (root / "ai-tools.yaml").write_text(
+        CATALOG + "      - path: plugins/one/skills/alpha\n        skills_layout: direct\n",
+        encoding="utf-8",
+    )
+
+
+def test_site_overrides_exclude_skill_path(tmp_path: Path) -> None:
+    root = make_repository(tmp_path / "source")
+    _write_site_overrides(root, "exclude:\n  skills:\n    - plugins/one/skills/alpha/SKILL.md\n")
+    records = discover_catalog(LocalSource(root))
+    assert [record.canonical_id for record in records] == ["plugins/two/beta/SKILL.md"]
+
+
+def test_site_overrides_exclude_source_id(tmp_path: Path) -> None:
+    root = make_repository(tmp_path / "source")
+    _write_site_overrides(root, "exclude:\n  sources:\n    - claude-one\n")
+    records = discover_catalog(LocalSource(root))
+    assert [record.canonical_id for record in records] == ["plugins/two/beta/SKILL.md"]
+
+
+def test_skill_under_two_registered_roots_is_rejected(tmp_path: Path) -> None:
+    root = make_repository(tmp_path / "source")
+    _register_alpha_twice(root)
+    with pytest.raises(CatalogError) as caught:
+        discover_catalog(LocalSource(root))
+    assert str(caught.value) == (
+        "skill is registered more than once: plugins/one/skills/alpha/SKILL.md"
+    )
+
+
+def test_excluded_skill_is_skipped_before_duplicate_check(tmp_path: Path) -> None:
+    root = make_repository(tmp_path / "source")
+    _register_alpha_twice(root)
+    _write_site_overrides(root, "exclude:\n  skills:\n    - plugins/one/skills/alpha/SKILL.md\n")
+    records = discover_catalog(LocalSource(root))
+    assert [record.canonical_id for record in records] == ["plugins/two/beta/SKILL.md"]
+
+
+def test_files_belong_only_to_the_nearest_skill_directory(tmp_path: Path) -> None:
+    root = make_repository(tmp_path / "source")
+    skills = root / "plugins" / "one" / "skills"
+    (skills / "README.md").write_text("outside any skill\n", encoding="utf-8")
+    inner = skills / "alpha" / "inner"
+    inner.mkdir()
+    (inner / "SKILL.md").write_bytes(_skill("inner"))
+    (inner / "note.md").write_text("note\n", encoding="utf-8")
+
+    records = discover_catalog(LocalSource(root))
+
+    assert [(record.canonical_id, record.files) for record in records] == [
+        (
+            "plugins/one/skills/alpha/SKILL.md",
+            (PurePosixPath("SKILL.md"), PurePosixPath("guide.md")),
+        ),
+        (
+            "plugins/one/skills/alpha/inner/SKILL.md",
+            (PurePosixPath("SKILL.md"), PurePosixPath("note.md")),
+        ),
+        ("plugins/two/beta/SKILL.md", (PurePosixPath("SKILL.md"),)),
+    ]
+
+
+def test_include_does_not_duplicate_already_listed_files(tmp_path: Path) -> None:
+    root = make_repository(tmp_path / "source")
+    _write_policy_files(root, include=["guide.md"])
+    records = discover_catalog(LocalSource(root))
+    assert records[0].files == (PurePosixPath("SKILL.md"), PurePosixPath("guide.md"))
+
+
+def test_include_rescue_adds_a_repeated_candidate_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = make_repository(tmp_path / "source")
+    _write_policy_files(root, include=["extra.md"])
+    extra = PurePosixPath("extra.md")
+    monkeypatch.setattr(
+        LocalSource, "include_candidates", lambda self, directory, policy: (extra, extra)
+    )
+    records = discover_catalog(LocalSource(root))
+    assert records[0].files == (PurePosixPath("SKILL.md"), extra, PurePosixPath("guide.md"))
+
+
+def test_skill_whose_skill_md_is_excluded_is_rejected(tmp_path: Path) -> None:
+    root = make_repository(tmp_path / "source")
+    _write_policy_files(root, gitignore="SKILL.md\n")
+    with pytest.raises(CatalogError) as caught:
+        discover_catalog(LocalSource(root))
+    assert str(caught.value) == ("plugins/one/skills/alpha/SKILL.md did not include its SKILL.md")
+
+
+def test_catalog_without_skills_is_an_empty_tuple(tmp_path: Path) -> None:
+    root = tmp_path / "source"
+    root.mkdir()
+    (root / "ai-tools.yaml").write_text(CATALOG, encoding="utf-8")
+    assert discover_catalog(LocalSource(root)) == ()
 
 
 def test_display_skill_path_uses_source_kind() -> None:
@@ -573,6 +678,65 @@ def test_github_source_names_nested_submodule_missing_from_gitmodules(
     with pytest.raises(SourceError) as caught:
         GitHubSource("owner", "repo", "main")
     assert str(caught.value) == "submodule sub/other is missing from .gitmodules"
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"---\nname: a\n---\nbody\n",
+        b"---\r\nname: a\r\n---\r\nbody\r\n",
+        b"---\nname: a\n---",
+        b"---\nname: '  a  '\n---\n",
+    ],
+)
+def test_skill_header_accepts_frontmatter_line_endings(content: bytes) -> None:
+    name, needs = read_skill_header(content, "x/SKILL.md")
+    assert name == "a"
+    assert (needs.skills, needs.hooks) == ((), ())
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (b"", "YAML frontmatter is missing or incomplete"),
+        (b"name: a\n", "YAML frontmatter is missing or incomplete"),
+        (b"\xef\xbb\xbf---\nname: a\n---\n", "YAML frontmatter is missing or incomplete"),
+        (b"\n---\nname: a\n---\n", "YAML frontmatter is missing or incomplete"),
+        (b"---\n---\n", "YAML frontmatter is missing or incomplete"),
+        (b"---\nname: a\n----\n", "YAML frontmatter is missing or incomplete"),
+        (b"---\n\n---\n", "frontmatter must be a YAML mapping"),
+        (b"---\n- a\n---\n", "frontmatter must be a YAML mapping"),
+        (b"---\ntext\n---\n", "frontmatter must be a YAML mapping"),
+        (b"---\nname: ' '\n---\n", "frontmatter field 'name' must be a non-empty string"),
+    ],
+)
+def test_skill_header_rejects_bad_frontmatter(content: bytes, message: str) -> None:
+    with pytest.raises(CatalogError) as caught:
+        read_skill_header(content, "x/SKILL.md")
+    assert str(caught.value) == f"x/SKILL.md: {message}"
+
+
+def test_skill_header_rejects_non_utf8() -> None:
+    with pytest.raises(CatalogError) as caught:
+        read_skill_header(b"\xff", "x/SKILL.md")
+    assert str(caught.value) == "x/SKILL.md: SKILL.md is not UTF-8"
+    assert isinstance(caught.value.__cause__, UnicodeDecodeError)
+
+
+def test_skill_header_reports_yaml_error_details() -> None:
+    with pytest.raises(yaml.YAMLError) as expected:
+        yaml.safe_load("name: [")
+    with pytest.raises(CatalogError) as caught:
+        read_skill_header(b"---\nname: [\n---\n", "x/SKILL.md")
+    assert str(caught.value) == f"x/SKILL.md: invalid YAML frontmatter: {expected.value}"
+
+
+def test_catalog_body_starts_after_the_first_closing_fence(tmp_path: Path) -> None:
+    root = make_repository(tmp_path / "source")
+    alpha = root / "plugins" / "one" / "skills" / "alpha" / "SKILL.md"
+    alpha.write_bytes(b"---\r\nname: alpha\r\ndescription: d\r\n---\r\n\r\ntext\r\n---\r\nend\r\n")
+    record = discover_catalog(LocalSource(root))[0]
+    assert record.body == "\r\ntext\r\n---\r\nend\r\n"
 
 
 def test_local_source_lists_files_inside_checked_out_submodules(tmp_path: Path) -> None:

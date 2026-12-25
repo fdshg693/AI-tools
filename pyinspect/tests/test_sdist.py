@@ -201,8 +201,11 @@ def test_too_large_after_unpacking_is_over_size(tmp_path: Path) -> None:
     assert not (outcome.index_path.parent / "tree").exists()
 
 
+# The archives hold their creation time, so without ids the test names change on every run.
 @pytest.mark.parametrize(
-    "content", [b"not an archive", build_sdist_bytes(SRC_LAYOUT)[:-40], build_sdist_bytes({})]
+    "content",
+    [b"not an archive", build_sdist_bytes(SRC_LAYOUT)[:-40], build_sdist_bytes({})],
+    ids=["not-an-archive", "truncated", "empty"],
 )
 def test_broken_archive_leaves_an_index(tmp_path: Path, content: bytes) -> None:
     outcome = run_inspect("demo", output_dir=tmp_path, session=_session(content))

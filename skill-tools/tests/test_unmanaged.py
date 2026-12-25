@@ -20,6 +20,7 @@ from skill_tools.install.unmanaged import (
     classify,
     destination_candidates,
     directory_hashes,
+    find_unmanaged,
 )
 
 ALPHA_ID = "plugins/one/skills/alpha/SKILL.md"
@@ -257,6 +258,76 @@ def _destinations_config(
         target_destinations=target_destinations or {},
         global_destination_for=lambda name: resolved[name],
     )
+
+
+def _find_one(root: Path, content: bytes) -> FoundDirectory:
+    directory = root / ".claude" / "skills" / "x"
+    directory.mkdir(parents=True)
+    (directory / "SKILL.md").write_bytes(content)
+    (found,) = find_unmanaged(root, _destinations_config(), [], global_scope=False)
+    return found
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"---\nname: a\n---\nbody\n",
+        b"---\r\nname: a\r\n---\r\n",
+        b"---\nname: ' a '\n---",
+    ],
+)
+def test_found_skill_takes_the_frontmatter_name(tmp_path: Path, content: bytes) -> None:
+    found = _find_one(tmp_path, content)
+
+    assert (found.name, found.error) == ("a", None)
+
+
+_MISSING = "YAML frontmatter is missing or incomplete"
+_NO_NAME = "frontmatter field 'name' must be a non-empty string"
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (b"", _MISSING),
+        (b"\xef\xbb\xbf---\nname: a\n---\n", _MISSING),
+        (b"\n---\nname: a\n---\n", _MISSING),
+        (b"---\n---\n", _MISSING),
+        (b"---\nname: a\n----\n", _MISSING),
+        (b"---\nname: [\n---\n", "invalid YAML frontmatter"),
+        (b"---\n\n---\n", _NO_NAME),
+        (b"---\n- a\n---\n", _NO_NAME),
+        (b"---\ndescription: d\n---\n", _NO_NAME),
+        (b"---\nname: 1\n---\n", _NO_NAME),
+        (b"---\nname: '  '\n---\n", _NO_NAME),
+    ],
+)
+def test_found_skill_reports_bad_frontmatter(tmp_path: Path, content: bytes, message: str) -> None:
+    found = _find_one(tmp_path, content)
+
+    assert (found.name, found.error) == (None, f"invalid SKILL.md: {message}")
+
+
+def test_found_skill_reports_non_utf8(tmp_path: Path) -> None:
+    with pytest.raises(UnicodeDecodeError) as expected:
+        b"\xff".decode("utf-8")
+
+    found = _find_one(tmp_path, b"\xff")
+
+    assert (found.name, found.error) == (None, f"invalid SKILL.md: {expected.value}")
+
+
+def test_found_skill_reports_an_unreadable_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(self: Path) -> bytes:
+        raise OSError("boom")
+
+    monkeypatch.setattr(Path, "read_bytes", fail)
+
+    found = _find_one(tmp_path, b"---\nname: a\n---\n")
+
+    assert (found.name, found.error) == (None, "invalid SKILL.md: boom")
 
 
 def test_project_destination_candidates_list_every_setting_in_order() -> None:
