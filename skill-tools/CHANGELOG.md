@@ -8,6 +8,12 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.31.1 - 2026-12-25
+
+### Fixed
+
+- Windows で複数の `skill-tools` を同時に動かすと、ロックの取得が `Permission denied` で失敗し、コマンドが止まったり操作の記録が抜けたりすることがあったのを直した。
+
 ## 0.31.0 - 2026-12-25
 
 ### Added

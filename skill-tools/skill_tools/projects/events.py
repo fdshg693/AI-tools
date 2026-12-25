@@ -206,12 +206,8 @@ def _append_lock(path: Path) -> Iterator[None]:
     if is_link_like(lock_path):
         raise EventsError(f"event record lock must not be a symlink: {lock_path}")
     with lock_path.open("a+b") as lock_file:
-        if os.name == "nt":
-            lock_file.seek(0)
-            if lock_file.read(1) == b"":
-                lock_file.write(b"0")
-                lock_file.flush()
-            lock_file.seek(0)
+        # Lock the first byte without touching the content first (see file_lock.py).
+        lock_file.seek(0)
         deadline = time.monotonic() + LOCK_TIMEOUT_SECONDS
         while not _try_lock(lock_file):
             if time.monotonic() >= deadline:
