@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import shutil
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -99,6 +99,29 @@ class InspectOutcome:
     exit_code: int
     index_path: Path | None  # the comparison file for ``--diff``
     search: SymbolSearch | None = None  # None also when there was no tree to search
+
+
+@dataclass(frozen=True)
+class _Plan:
+    """What to do with one release: _decide's choice, updated by what unpacking finds."""
+
+    fetch: bool
+    state: str
+    reason: str
+    read_file: DistFile | None
+    import_wheel: DistFile | None
+
+
+@dataclass(frozen=True)
+class _Options:
+    """How the caller asked to inspect a release."""
+
+    pinned: bool
+    do_import: bool
+    module: str | None
+    limit: int
+    session: requests.Session | None
+    runner: ImportRunner
 
 
 def _default_import_runner(wheel_path: Path, module: str) -> ImportResult:
@@ -340,6 +363,169 @@ def _inspect_offline(
     )
 
 
+def _keeps_existing(existing: CacheState, plan: _Plan) -> bool:
+    """Whether the downloaded tree of a fetched ``existing`` state stays in use."""
+    # A wheel that is no longer usable on PyPI still shows what gets installed.
+    downgrade = existing.status == FETCHED_WHEEL and plan.state == FETCHED_SDIST
+    return (
+        not plan.fetch
+        or plan.read_file is None
+        or downgrade
+        or existing.read_wheel == plan.read_file.filename
+    )
+
+
+def _reuse_import_wheel(
+    final: Path,
+    release: ProjectRelease,
+    existing: CacheState,
+    plan: _Plan,
+    options: _Options,
+) -> tuple[Path | None, str | None, str | None]:
+    """Find or download the wheel for importing from a reused tree.
+
+    Return ``(wheel_path, downloaded_name, no_wheel_reason)``. ``downloaded_name``
+    is set only when the planned import wheel is the one to use.
+    """
+    if not options.do_import or _import_is_cached(final, existing, options.module):
+        return None, None, None
+    if plan.import_wheel is not None and plan.import_wheel.size <= options.limit:
+        wheel_path = _ensure_file(
+            plan.import_wheel, final / WHEELS_DIRNAME, session=options.session
+        )
+        return wheel_path, plan.import_wheel.filename, None
+    wheel_path = _local_import_wheel(final, existing, release)
+    # ``reason`` is about the import wheel only in these two cases.
+    if plan.import_wheel is not None or (release.yanked and not options.pinned):
+        return wheel_path, None, plan.reason
+    return wheel_path, None, None
+
+
+def _reuse_existing(
+    final: Path,
+    release: ProjectRelease,
+    existing: CacheState,
+    plan: _Plan,
+    options: _Options,
+) -> InspectOutcome:
+    (final / SNAPSHOT_NAME).write_text(dump_release_snapshot(release), encoding="utf-8")
+    wheel_path, downloaded_name, no_wheel_reason = _reuse_import_wheel(
+        final, release, existing, plan, options
+    )
+    if downloaded_name is not None:
+        existing.import_wheel = downloaded_name
+    return _reuse_tree(
+        final,
+        release,
+        existing,
+        do_import=options.do_import,
+        module=options.module,
+        wheel_path=wheel_path,
+        runner=options.runner,
+        no_wheel_reason=no_wheel_reason,
+    )
+
+
+def _unpack_read_file(staging: Path, plan: _Plan, options: _Options) -> tuple[_Plan, int]:
+    """Download and unpack the read file. Return ``(plan, skipped_links)``.
+
+    An sdist that cannot be unpacked turns the plan into a metadata-only one.
+    """
+    if not plan.fetch or plan.read_file is None:
+        return plan, 0
+    wheels_dir = staging / WHEELS_DIRNAME
+    wheels_dir.mkdir()
+    read_path = _ensure_file(plan.read_file, wheels_dir, session=options.session)
+    if plan.state != FETCHED_SDIST:
+        extract_wheel(read_path, staging / TREE_DIRNAME)
+        return plan, 0
+    try:
+        skipped_links = extract_sdist(
+            read_path, staging / TREE_DIRNAME, max_total=options.limit * SDIST_UNPACK_RATIO
+        )
+    except SdistError as exc:
+        too_large = isinstance(exc, SdistTooLargeError)
+        state = "metadata-only:over-size" if too_large else SDIST_UNEXTRACTABLE
+        reason = f"no wheel; sdist {plan.read_file.filename} was not unpacked: {exc}"
+        shutil.rmtree(wheels_dir, ignore_errors=True)
+        return replace(plan, fetch=False, state=state, reason=reason), 0
+    reason = _fetched_reason(plan.read_file.filename, plan.read_file.size, skipped_links)
+    return replace(plan, reason=reason), skipped_links
+
+
+def _staged_import(staging: Path, plan: _Plan, options: _Options) -> ImportResult | None:
+    """Import from the unpacked staging directory, or return None without ``--import``."""
+    if not options.do_import:
+        return None
+    if not plan.fetch or plan.read_file is None:
+        return ImportResult(False, options.module, [], "metadata-only; not importing")
+    wheel_path = None
+    if plan.import_wheel is not None:
+        wheel_path = _ensure_file(
+            plan.import_wheel, staging / WHEELS_DIRNAME, session=options.session
+        )
+    return _run_import(
+        tree_root=staging / TREE_DIRNAME,
+        wheel_path=wheel_path,
+        module=options.module,
+        is_sdist=plan.state == FETCHED_SDIST,
+        runner=options.runner,
+    )
+
+
+def _new_state(
+    plan: _Plan, result: ImportResult | None, options: _Options, skipped_links: int
+) -> CacheState:
+    stored_read = plan.read_file.filename if plan.read_file and plan.fetch else None
+    stored_import = plan.import_wheel.filename if plan.import_wheel and plan.fetch else None
+    return CacheState(
+        status=plan.state if plan.fetch else "metadata-only",
+        reason=plan.state,
+        max_bytes=options.limit,
+        read_wheel=stored_read,
+        import_wheel=stored_import,
+        import_done=bool(options.do_import),
+        import_ok=bool(result is not None and result.ok),
+        import_module=result.module if result is not None else None,
+        skipped_links=skipped_links,
+    )
+
+
+def _fill_cache(
+    final: Path, release: ProjectRelease, plan: _Plan, options: _Options
+) -> InspectOutcome:
+    """Build the cache directory in staging, then swap it into place."""
+    staging = staging_dir(final)
+    if staging.exists():
+        shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True)
+
+    try:
+        (staging / SNAPSHOT_NAME).write_text(dump_release_snapshot(release), encoding="utf-8")
+        plan, skipped_links = _unpack_read_file(staging, plan, options)
+        result = _staged_import(staging, plan, options)
+        import_lines = format_import_lines(result) if result is not None else None
+        _write_index_file(
+            staging,
+            release,
+            state=plan.state,
+            reason=plan.reason,
+            import_lines=import_lines,
+        )
+        write_state(staging, _new_state(plan, result, options, skipped_links))
+        atomic_replace(staging, final)
+    except Exception:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+
+    index_path = final / INDEX_NAME
+    if not plan.fetch:
+        return InspectOutcome(EXIT_METADATA_ONLY, index_path)
+    if options.do_import and result is not None and not result.ok:
+        return InspectOutcome(EXIT_IMPORT_FAILED, index_path)
+    return InspectOutcome(EXIT_SUCCESS, index_path)
+
+
 def _inspect_locked(
     final: Path,
     release: ProjectRelease,
@@ -352,128 +538,22 @@ def _inspect_locked(
     runner: ImportRunner,
 ) -> InspectOutcome:
     """Reuse or fill the cache directory with a fresh ``release``. The caller holds the lock."""
-    fetch, state_name, reason, read_file, import_wheel = _decide(
-        release, pinned=pinned, do_import=do_import, max_bytes=limit
+    plan = _Plan(*_decide(release, pinned=pinned, do_import=do_import, max_bytes=limit))
+    options = _Options(
+        pinned=pinned,
+        do_import=do_import,
+        module=module,
+        limit=limit,
+        session=session,
+        runner=runner,
     )
 
     remove_incomplete(final)
     existing = load_state(final)
 
-    if existing is not None and existing.is_fetched:
-        # A wheel that is no longer usable on PyPI still shows what gets installed.
-        downgrade = existing.status == FETCHED_WHEEL and state_name == FETCHED_SDIST
-        if not fetch or read_file is None or downgrade or existing.read_wheel == read_file.filename:
-            (final / SNAPSHOT_NAME).write_text(dump_release_snapshot(release), encoding="utf-8")
-            wheel_path = None
-            no_wheel_reason = None
-            if do_import and not _import_is_cached(final, existing, module):
-                if import_wheel is not None and import_wheel.size <= limit:
-                    wheel_path = _ensure_file(import_wheel, final / WHEELS_DIRNAME, session=session)
-                    existing.import_wheel = import_wheel.filename
-                else:
-                    wheel_path = _local_import_wheel(final, existing, release)
-                    # ``reason`` is about the import wheel only in these two cases.
-                    if import_wheel is not None or (release.yanked and not pinned):
-                        no_wheel_reason = reason
-            return _reuse_tree(
-                final,
-                release,
-                existing,
-                do_import=do_import,
-                module=module,
-                wheel_path=wheel_path,
-                runner=runner,
-                no_wheel_reason=no_wheel_reason,
-            )
-
-    staging = staging_dir(final)
-    if staging.exists():
-        shutil.rmtree(staging, ignore_errors=True)
-    staging.mkdir(parents=True)
-
-    try:
-        (staging / SNAPSHOT_NAME).write_text(dump_release_snapshot(release), encoding="utf-8")
-        import_lines: list[str] | None = None
-        import_result: ImportResult | None = None
-        skipped_links = 0
-        wheels_dir = staging / WHEELS_DIRNAME
-        tree_root = staging / TREE_DIRNAME
-        is_sdist = state_name == FETCHED_SDIST
-
-        if fetch and read_file is not None:
-            wheels_dir.mkdir()
-            read_path = _ensure_file(read_file, wheels_dir, session=session)
-            if is_sdist:
-                try:
-                    skipped_links = extract_sdist(
-                        read_path, tree_root, max_total=limit * SDIST_UNPACK_RATIO
-                    )
-                    reason = _fetched_reason(read_file.filename, read_file.size, skipped_links)
-                except SdistError as exc:
-                    fetch = False
-                    too_large = isinstance(exc, SdistTooLargeError)
-                    state_name = "metadata-only:over-size" if too_large else SDIST_UNEXTRACTABLE
-                    reason = f"no wheel; sdist {read_file.filename} was not unpacked: {exc}"
-                    shutil.rmtree(wheels_dir, ignore_errors=True)
-            else:
-                extract_wheel(read_path, tree_root)
-        stored_read = read_file.filename if read_file and fetch else None
-        stored_import = import_wheel.filename if import_wheel and fetch else None
-
-        if fetch and read_file is not None:
-            if do_import:
-                import_path = read_path
-                if import_wheel is not None:
-                    import_path = _ensure_file(import_wheel, wheels_dir, session=session)
-                import_result = _run_import(
-                    tree_root=tree_root,
-                    wheel_path=import_path if import_wheel is not None else None,
-                    module=module,
-                    is_sdist=is_sdist,
-                    runner=runner,
-                )
-                import_lines = format_import_lines(import_result)
-        elif do_import:
-            import_result = ImportResult(
-                False,
-                module,
-                [],
-                "metadata-only; not importing",
-            )
-            import_lines = format_import_lines(import_result)
-
-        _write_index_file(
-            staging,
-            release,
-            state=state_name,
-            reason=reason,
-            import_lines=import_lines,
-        )
-        write_state(
-            staging,
-            CacheState(
-                status=state_name if fetch else "metadata-only",
-                reason=state_name,
-                max_bytes=limit,
-                read_wheel=stored_read,
-                import_wheel=stored_import,
-                import_done=bool(do_import),
-                import_ok=bool(import_result is not None and import_result.ok),
-                import_module=import_result.module if import_result is not None else None,
-                skipped_links=skipped_links,
-            ),
-        )
-        atomic_replace(staging, final)
-    except Exception:
-        shutil.rmtree(staging, ignore_errors=True)
-        raise
-
-    index_path = final / INDEX_NAME
-    if not fetch:
-        return InspectOutcome(EXIT_METADATA_ONLY, index_path)
-    if do_import and import_result is not None and not import_result.ok:
-        return InspectOutcome(EXIT_IMPORT_FAILED, index_path)
-    return InspectOutcome(EXIT_SUCCESS, index_path)
+    if existing is not None and existing.is_fetched and _keeps_existing(existing, plan):
+        return _reuse_existing(final, release, existing, plan, options)
+    return _fill_cache(final, release, plan, options)
 
 
 def _fetch_release(
