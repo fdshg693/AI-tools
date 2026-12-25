@@ -33,10 +33,10 @@ from typing import Any
 
 import yaml
 
-from ..catalog import _FRONTMATTER
 from ..config.model import DEFAULT_DESTINATION
 from ..fs_links import is_link_like, link_target
 from ..models import ConfigError, InstallError, SkillRecord
+from ..skill_md import FRONTMATTER
 from .plan import resolve_install_target
 from .state import load_project_manifest, manifest_path, _project_install_lock
 from .transaction import recover_transaction
@@ -125,7 +125,7 @@ def _skill_name(skill_md: Path) -> tuple[str | None, str | None]:
         text = skill_md.read_bytes().decode("utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         return None, f"invalid SKILL.md: {exc}"
-    match = _FRONTMATTER.match(text)
+    match = FRONTMATTER.match(text)
     if not match:
         return None, "invalid SKILL.md: YAML frontmatter is missing or incomplete"
     try:
