@@ -8,6 +8,12 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.31.4 - 2026-12-26
+
+### Fixed
+
+- GitHub から入れた（editable でない）skill-tools で、`skill-tools --version` が `FileNotFoundError` で落ちていたのを直した。
+
 ## 0.31.0 - 2026-12-25
 
 ### Added
