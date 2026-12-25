@@ -33,6 +33,7 @@ env:
 jobs:
   discover:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       dirs: ${{ steps.dirs.outputs.dirs }}
     steps:
@@ -78,6 +79,7 @@ jobs:
       matrix:
         dir: ${{ fromJson(needs.discover.outputs.dirs) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
