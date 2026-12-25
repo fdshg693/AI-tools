@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import json
 import shutil
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from skill_tools.catalog import discover_catalog
 from skill_tools.cli import main
 from skill_tools.config import create_source, load_config
+from skill_tools.models import CatalogError
+from skill_tools.needs import skill_requirements
 
 ALPHA = "plugins/one/skills/alpha/SKILL.md"
 BETA = "plugins/two/beta/SKILL.md"
@@ -79,6 +83,86 @@ def test_catalog_reads_needs_and_ignores_unusable_values(env) -> None:
     record = next(r for r in discover_catalog(create_source(config)) if r.canonical_id == ALPHA)
     assert record.needs.skills == ("beta",)
     assert record.needs.hooks == ()
+
+
+# --- requirements ----------------------------------------------------------------
+
+_TOOLS = (SimpleNamespace(key="one", path=PurePosixPath("tools/one")),)
+
+
+def _source(content: bytes | OSError) -> SimpleNamespace:
+    def read_file(path: PurePosixPath) -> bytes:
+        assert path == PurePosixPath("x/SKILL.md")
+        if isinstance(content, OSError):
+            raise content
+        return content
+
+    return SimpleNamespace(read_file=read_file)
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize("tail", ["", "newline"])
+def test_requirements_are_read_from_meta(newline: str, tail: str) -> None:
+    lines = [
+        "---",
+        "meta:",
+        "  requires_repo_tools: tools/one, unknown, none",
+        "  requires_env: B, , A",
+        "---",
+    ]
+    text = newline.join(lines) + (newline if tail else "")
+    assert skill_requirements(_source(text.encode()), "x/SKILL.md", _TOOLS) == (
+        ("one",),
+        ("B", "A"),
+    )
+
+
+@pytest.mark.parametrize("body", ["name: a", "meta: {}"])
+def test_requirements_without_meta_values_are_empty(body: str) -> None:
+    content = f"---\n{body}\n---\n".encode()
+    assert skill_requirements(_source(content), "x/SKILL.md", _TOOLS) == ((), ())
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (b"", "YAML frontmatter is missing or incomplete"),
+        (b"\xef\xbb\xbf---\nmeta: {}\n---\n", "YAML frontmatter is missing or incomplete"),
+        (b"---\n---\n", "YAML frontmatter is missing or incomplete"),
+        (b"---\nmeta: {}\n----\n", "YAML frontmatter is missing or incomplete"),
+        (b"---\n\n---\n", "frontmatter metadata must be a mapping"),
+        (b"---\n- a\n---\n", "frontmatter metadata must be a mapping"),
+        (b"---\nmeta:\n---\n", "frontmatter metadata must be a mapping"),
+        (b"---\nmeta: []\n---\n", "frontmatter metadata must be a mapping"),
+        (b"---\nmeta: text\n---\n", "frontmatter metadata must be a mapping"),
+    ],
+)
+def test_requirements_reject_bad_frontmatter(content: bytes, message: str) -> None:
+    with pytest.raises(CatalogError) as caught:
+        skill_requirements(_source(content), "x/SKILL.md", _TOOLS)
+    assert str(caught.value) == f"x/SKILL.md: {message}"
+
+
+def test_requirements_report_yaml_error_details() -> None:
+    with pytest.raises(yaml.YAMLError) as expected:
+        yaml.safe_load("meta: [")
+    with pytest.raises(CatalogError) as caught:
+        skill_requirements(_source(b"---\nmeta: [\n---\n"), "x/SKILL.md", _TOOLS)
+    assert str(caught.value) == f"x/SKILL.md: invalid YAML frontmatter: {expected.value}"
+
+
+def test_requirements_report_an_unreadable_file() -> None:
+    with pytest.raises(CatalogError) as caught:
+        skill_requirements(_source(OSError("boom")), "x/SKILL.md", _TOOLS)
+    assert str(caught.value) == "x/SKILL.md: could not read skill metadata: boom"
+
+
+def test_requirements_report_non_utf8() -> None:
+    with pytest.raises(UnicodeDecodeError) as expected:
+        b"\xff".decode("utf-8")
+    with pytest.raises(CatalogError) as caught:
+        skill_requirements(_source(b"\xff"), "x/SKILL.md", _TOOLS)
+    assert str(caught.value) == f"x/SKILL.md: could not read skill metadata: {expected.value}"
 
 
 # --- status ----------------------------------------------------------------------

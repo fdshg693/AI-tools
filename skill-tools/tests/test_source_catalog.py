@@ -5,8 +5,9 @@ from itertools import pairwise
 from pathlib import Path, PurePosixPath
 
 import pytest
+import yaml
 
-from skill_tools.catalog import discover_catalog, select_records
+from skill_tools.catalog import discover_catalog, read_skill_header, select_records
 from skill_tools.models import CatalogError, SourceError
 from skill_tools.source import GitHubSource, LocalSource, display_skill_path
 
@@ -677,6 +678,65 @@ def test_github_source_names_nested_submodule_missing_from_gitmodules(
     with pytest.raises(SourceError) as caught:
         GitHubSource("owner", "repo", "main")
     assert str(caught.value) == "submodule sub/other is missing from .gitmodules"
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"---\nname: a\n---\nbody\n",
+        b"---\r\nname: a\r\n---\r\nbody\r\n",
+        b"---\nname: a\n---",
+        b"---\nname: '  a  '\n---\n",
+    ],
+)
+def test_skill_header_accepts_frontmatter_line_endings(content: bytes) -> None:
+    name, needs = read_skill_header(content, "x/SKILL.md")
+    assert name == "a"
+    assert (needs.skills, needs.hooks) == ((), ())
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (b"", "YAML frontmatter is missing or incomplete"),
+        (b"name: a\n", "YAML frontmatter is missing or incomplete"),
+        (b"\xef\xbb\xbf---\nname: a\n---\n", "YAML frontmatter is missing or incomplete"),
+        (b"\n---\nname: a\n---\n", "YAML frontmatter is missing or incomplete"),
+        (b"---\n---\n", "YAML frontmatter is missing or incomplete"),
+        (b"---\nname: a\n----\n", "YAML frontmatter is missing or incomplete"),
+        (b"---\n\n---\n", "frontmatter must be a YAML mapping"),
+        (b"---\n- a\n---\n", "frontmatter must be a YAML mapping"),
+        (b"---\ntext\n---\n", "frontmatter must be a YAML mapping"),
+        (b"---\nname: ' '\n---\n", "frontmatter field 'name' must be a non-empty string"),
+    ],
+)
+def test_skill_header_rejects_bad_frontmatter(content: bytes, message: str) -> None:
+    with pytest.raises(CatalogError) as caught:
+        read_skill_header(content, "x/SKILL.md")
+    assert str(caught.value) == f"x/SKILL.md: {message}"
+
+
+def test_skill_header_rejects_non_utf8() -> None:
+    with pytest.raises(CatalogError) as caught:
+        read_skill_header(b"\xff", "x/SKILL.md")
+    assert str(caught.value) == "x/SKILL.md: SKILL.md is not UTF-8"
+    assert isinstance(caught.value.__cause__, UnicodeDecodeError)
+
+
+def test_skill_header_reports_yaml_error_details() -> None:
+    with pytest.raises(yaml.YAMLError) as expected:
+        yaml.safe_load("name: [")
+    with pytest.raises(CatalogError) as caught:
+        read_skill_header(b"---\nname: [\n---\n", "x/SKILL.md")
+    assert str(caught.value) == f"x/SKILL.md: invalid YAML frontmatter: {expected.value}"
+
+
+def test_catalog_body_starts_after_the_first_closing_fence(tmp_path: Path) -> None:
+    root = make_repository(tmp_path / "source")
+    alpha = root / "plugins" / "one" / "skills" / "alpha" / "SKILL.md"
+    alpha.write_bytes(b"---\r\nname: alpha\r\ndescription: d\r\n---\r\n\r\ntext\r\n---\r\nend\r\n")
+    record = discover_catalog(LocalSource(root))[0]
+    assert record.body == "\r\ntext\r\n---\r\nend\r\n"
 
 
 def test_local_source_lists_files_inside_checked_out_submodules(tmp_path: Path) -> None:
