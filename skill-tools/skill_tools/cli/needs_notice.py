@@ -169,7 +169,7 @@ def note_skills_using_hooks(scope: InstallScope, config, source, hook_ids: Itera
     """`hooks install`: name the skills made for a hook when none of them is there.
 
     Only a hint, so a catalog that cannot be read leaves it out. So does a GitHub source,
-    where the skill catalog costs one request per skill.
+    where the skill catalog can cost downloading more repositories.
     """
 
     if not isinstance(source, LocalSource):

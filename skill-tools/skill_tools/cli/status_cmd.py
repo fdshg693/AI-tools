@@ -692,7 +692,7 @@ class _Checker:
     def _same_template(self, entry: dict, template, config, source) -> bool:
         origin = lock_source(source.descriptor)
         if origin["type"] != "local" and entry["source"] == origin:
-            return True  # the very commit it was taken from; saves one request per file
+            return True  # the very commit it was taken from; saves reading its files
         key = (SourceCache.key(config), template.name)
         if key not in self.templates:
             self.templates[key] = upstream_hashes(template, source)

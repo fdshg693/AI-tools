@@ -183,7 +183,7 @@ def test_unknown_keys_are_ignored_with_a_warning(
     assert "warning: templates/core/plans/template.toml: ignoring unknown keys: notes, parts" in err
 
 
-def test_github_source_reads_submodule_templates_with_one_request_each(
+def test_github_source_reads_submodule_templates_from_one_archive(
     tmp_path: Path, fake_github
 ) -> None:
     local = load_template_catalog(LocalSource(write_templates(tmp_path)))
@@ -203,7 +203,11 @@ def test_github_source_reads_submodule_templates_with_one_request_each(
     fake_github.clear()
 
     assert load_template_catalog(source) == local
-    assert len(fake_github.api) == 1 + len(local)  # repo-templates.yaml and each template.toml
+    assert fake_github.api == []
+    # The umbrella's archive was already read for .gitmodules.
+    assert fake_github.archives == [
+        "https://github.com/owner/repo-templates/archive/sub-sha.tar.gz"
+    ]
 
 
 def test_rate_limit_error_names_the_token(monkeypatch: pytest.MonkeyPatch) -> None:

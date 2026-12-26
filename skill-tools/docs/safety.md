@@ -5,7 +5,8 @@
 ## Safety
 
 - GitHub source は指定 ref を commit SHA に固定し、truncated tree は拒否します。
-- GitHub source はサブモジュール（gitlink）を辿ります。`.gitmodules` の URL（github.com のもの、または `../<repo>.git` の相対指定）から、記録された commit のツリーを取得し、サブモジュールのパスの下のファイルとして扱います。`.gitmodules` が無い・記載が無い・github.com 以外の URL のときは、ファイルを黙って欠落させずエラーで止まります。リポジトリ数だけ API 呼び出しが増えるので、レート制限に当たるときは環境変数 `GITHUB_TOKEN` を設定します（設定すれば `Authorization` ヘッダーで送ります）。
+- GitHub source はサブモジュール（gitlink）を辿ります。`.gitmodules` の URL（github.com のもの、または `../<repo>.git` の相対指定）から、記録された commit のツリーを取得し、サブモジュールのパスの下のファイルとして扱います。`.gitmodules` が無い・記載が無い・github.com 以外の URL のときは、ファイルを黙って欠落させずエラーで止まります。API を呼ぶのは commit の解決とリポジトリごとのツリーの取得で、レート制限に当たるときは環境変数 `GITHUB_TOKEN` を設定します（設定すれば `Authorization` ヘッダーで送ります）。
+- GitHub source のファイルの中身は、そのリポジトリのファイルを初めて読むときに、解決済みの commit の書庫（tar.gz）を 1 回だけダウンロードしてメモリから読みます（API のレート制限には数えられません）。ディスクには展開しません。使うのは、ツリーと同じパスにあり、計算した git の blob sha がツリーと一致した通常ファイルだけです。一致しない・書庫に無いファイルは、1 件ずつ blob API で読みます。書庫が取れない・壊れている・大きすぎる（圧縮後 200 MB、展開後 1 GB まで）ときは、stderr に警告を 1 行出し、そのリポジトリ全体を blob API で読みます。どの場合も、導入されるのは commit に記録されたバイト列です。トークンは、書庫のリダイレクト先には送りません。
 - symlink の検査・走査の除外は Windows の Junction にも同じく効きます（`Path.is_symlink()` は Junction で False のため、`skill_tools/fs_links.py` の `is_link_like` で判定）。local source で git が Junction 越しに列挙したファイルは数えません。
 - local source は Git 管理対象または `.gitignore` 対象外のファイルだけを束ね、さらに[バンドルコピーの除外/包含ポリシー](bundle-policy.md)（既定除外 → `.gitignore` → `.skill-tools` の `include:`）で絞り込みます。
 - 配置は staging 完了後に置換し、後続失敗時は完了済みの置換を rollback します。

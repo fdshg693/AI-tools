@@ -277,7 +277,8 @@ def test_github_source_installs_the_same_files(template_project, fake_github) ->
 
     fake_github.clear()
     assert project.states(*github)["plans"]["state"] == "up-to-date"
-    assert len(fake_github.blobs) == 3  # registry and declarations only
+    assert fake_github.blobs == []
+    assert len(fake_github.archives) == 1
     assert project.states()["plans"]["state"] == "up-to-date"  # the local source agrees
     assert project.templates("update")[0] == 0
     assert (project.root / TEMPLATE_LOCK_NAME).read_bytes() == lock

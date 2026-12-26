@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.31.5。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.31.6。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -1205,8 +1205,8 @@ usage: skill-tools templates list [-h] [--config CONFIG] [--source {local,github
 Print `name<TAB>version<TAB>default destination<TAB>summary`; the resolved source goes to stderr.
 The destination is relative to the adopting repository's root (`.` is the root itself). --json
 adds the template's location, the templates, skills, hooks, and tools that come with it, and what
-to do after installing. A GitHub source is read with one API request per template; set
-GITHUB_TOKEN when the rate limit is hit.
+to do after installing. The files of a GitHub source are downloaded as one archive per repository;
+set GITHUB_TOKEN when the API rate limit is hit.
 
 options:
   -h, --help            show this help message and exit

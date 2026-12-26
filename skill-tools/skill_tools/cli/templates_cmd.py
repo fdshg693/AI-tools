@@ -83,8 +83,9 @@ def _add_list_command(sub) -> None:
             "Print `name<TAB>version<TAB>default destination<TAB>summary`; the resolved source "
             "goes to stderr. The destination is relative to the adopting repository's root "
             "(`.` is the root itself). --json adds the template's location, the templates, skills, "
-            "hooks, and tools that come with it, and what to do after installing. A GitHub source is read with one "
-            "API request per template; set GITHUB_TOKEN when the rate limit is hit."
+            "hooks, and tools that come with it, and what to do after installing. The files of a "
+            "GitHub source are downloaded as one archive per repository; set GITHUB_TOKEN when the "
+            "API rate limit is hit."
         ),
         epilog=_examples("skill-tools templates list", "skill-tools templates list --json"),
     )

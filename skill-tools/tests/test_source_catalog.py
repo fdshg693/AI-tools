@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import urllib.error
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
 
@@ -377,7 +378,10 @@ def _install_fake_github_responses(
     trees: dict[str, object],
     blobs: dict[str, bytes] | None = None,
 ) -> list[str]:
-    """trees: commit sha -> raw tree response. Returns requested URLs."""
+    """trees: commit sha -> raw tree response. Returns requested API URLs.
+
+    The SHAs are made up, so there is no archive and every file is read from the blob API.
+    """
     requested: list[str] = []
 
     def fake_request(self: GitHubSource, url: str):
@@ -389,7 +393,13 @@ def _install_fake_github_responses(
         content = (blobs or {})[url.rsplit("/", 1)[-1]]
         return {"encoding": "base64", "content": base64.b64encode(content).decode()}
 
+    def no_archive(request, timeout):
+        assert "/archive/" in request.full_url
+        raise urllib.error.URLError("no archive")
+
     monkeypatch.setattr(GitHubSource, "_request_json", fake_request)
+    monkeypatch.setattr("urllib.request.urlopen", no_archive)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     return requested
 
 

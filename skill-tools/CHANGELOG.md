@@ -8,6 +8,12 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.31.6 - 2026-12-26
+
+### Changed
+
+- GitHub source のファイルを、1 件ずつの API ではなくリポジトリごとの書庫のダウンロードで読む。`GITHUB_TOKEN` が無くても API のレート制限に当たりにくくなり、`skills install`・`templates install`・`index build` などが速くなる。導入されるファイルの中身は変わらない。書庫が使えないときは、警告を 1 行出して今までの読み方に切り替える。
+
 ## 0.31.4 - 2026-12-26
 
 ### Fixed

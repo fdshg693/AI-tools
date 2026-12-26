@@ -5,6 +5,7 @@ import copy
 import hashlib
 import io
 import json
+import tarfile
 import urllib.parse
 import urllib.request
 from collections.abc import Mapping
@@ -232,12 +233,31 @@ class FakeGitHub:
     def blobs(self) -> list[str]:
         return [url for url in self.api if "/git/blobs/" in url]
 
+    def archive(self, name: str) -> bytes:
+        """The tar.gz of ``owner/repo``, below one top directory as on GitHub."""
+
+        packed = io.BytesIO()
+        with tarfile.open(fileobj=packed, mode="w:gz") as archive:
+            for path, content in self.repos[name][0].items():
+                member = tarfile.TarInfo(f"{name.replace('/', '-')}-commit/{path}")
+                member.size = len(content)
+                archive.addfile(member, io.BytesIO(content))
+        return packed.getvalue()
+
     def clear(self) -> None:
         self.api.clear()
         self.archives.clear()
 
     def urlopen(self, request, timeout=None):
         url = request.full_url
+        if "/tarball/" in url or url.startswith("https://github.com/"):
+            self.archives.append(url)
+            path = urllib.parse.urlsplit(url).path.removeprefix("/repos")
+            name = "/".join(path.split("/")[1:3])
+            body = self.archive_bodies.get(name)
+            if isinstance(body, Exception):
+                raise body
+            return io.BytesIO(self.archive(name) if body is None else body)
         self.api.append(url)
         owner, repo, rest = url.removeprefix("https://api.github.com/repos/").split("/", 2)
         return io.BytesIO(json.dumps(self._api(f"{owner}/{repo}", rest)).encode())

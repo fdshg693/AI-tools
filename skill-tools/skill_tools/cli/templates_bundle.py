@@ -122,7 +122,7 @@ def plan_bundle(
     skills = [root.skill for root in roots]
     if args.no_deps or not any(skill.needs.skills or skill.needs.hooks for skill in skills):
         return result
-    # A GitHub source reads one file per skill, so only when a skill has to be found.
+    # A GitHub source may download more repositories, so only when a skill has to be found.
     records = discover_catalog(source) if any(skill.needs.skills for skill in skills) else ()
     manifest = load_project_manifest(scope.root, state_dir=scope.state_dir)
     result.additions = plan_additions(scope, config, source, records, skills, manifest, agents)
