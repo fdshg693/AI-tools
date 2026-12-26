@@ -7,6 +7,7 @@ from .embedding import (
     EMBEDDING_DIMENSIONS,
     OPENROUTER_EMBEDDINGS_URL,
     EMBEDDING_TIMEOUT_SECONDS,
+    SEARCH_TIMEOUT_SECONDS,
     EMBEDDING_BATCH_SIZE,
     build_embedding_text,
     hash_embedding_text,
@@ -30,6 +31,7 @@ from .entries import (
 
 from .build import (
     INDEX_SCHEMA_VERSION,
+    READABLE_SCHEMA_VERSIONS,
     DEFAULT_MAX_AGE_DAYS,
     MAX_LEXICAL_TEXT_BYTES,
     lexical_hash,
@@ -55,6 +57,7 @@ __all__ = [
     "EMBEDDING_DIMENSIONS",
     "OPENROUTER_EMBEDDINGS_URL",
     "EMBEDDING_TIMEOUT_SECONDS",
+    "SEARCH_TIMEOUT_SECONDS",
     "EMBEDDING_BATCH_SIZE",
     "build_embedding_text",
     "hash_embedding_text",
@@ -72,6 +75,7 @@ __all__ = [
     "load_kind_entries",
     "collect_entries",
     "INDEX_SCHEMA_VERSION",
+    "READABLE_SCHEMA_VERSIONS",
     "DEFAULT_MAX_AGE_DAYS",
     "MAX_LEXICAL_TEXT_BYTES",
     "lexical_hash",

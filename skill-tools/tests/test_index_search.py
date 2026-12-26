@@ -217,6 +217,26 @@ def test_old_schema_requires_explicit_index_rebuild(tmp_path: Path) -> None:
         validate_index(old)
 
 
+def test_rows_without_an_embedding_are_read_from_version_4_only(tmp_path: Path) -> None:
+    source = make_source(tmp_path)
+    index = make_index(
+        load_entries(source), source, embedder=lambda texts: [vector(1.0) for _ in texts]
+    )
+    alpha, beta = index["entries"]
+    entries = [dict(alpha, embedding=None), beta]
+    mixed = validate_index(dict(index, schemaVersion=4, entries=entries))
+    with pytest.raises(IndexError, match="invalid embedding"):
+        validate_index(dict(index, schemaVersion=3, entries=entries))
+    without_key = {key: value for key, value in alpha.items() if key != "embedding"}
+    with pytest.raises(IndexError, match="invalid embedding"):
+        validate_index(dict(index, schemaVersion=4, entries=[without_key]))
+
+    with pytest.warns(UserWarning, match="1 of 2 searched items have no embedding"):
+        results = search_index("alpha", mixed, embedder=lambda _: [vector(1.0)])
+    assert {result.name for result in results} == {"alpha", "beta"}
+    assert {result.method for result in results} == {"hybrid"}
+
+
 def test_built_at_is_recorded_and_optional(tmp_path: Path) -> None:
     source = make_source(tmp_path)
     records = load_entries(source)

@@ -8,6 +8,17 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.32.0 - 2026-12-26
+
+### Changed
+
+- `index search` が `OPENROUTER_API_KEY` 無しでも動く。語彙検索だけで結果を返し、意味検索を使っていないことを stderr に 1 行で知らせて、終了コード 0 で終わる（今までは終了コード 1）。キーがあっても API につながらない・失敗したときは、同じように理由を知らせて語彙検索に切り替える。API の応答を待つ上限は 60 秒から 10 秒に縮めた。
+
+### Added
+
+- `index search --json` の各結果に、使った方式 `method`（`hybrid` / `lexical`）を足した。
+- 埋め込みの無い行を持つ形式 4 のインデックスを読める。形式 3 も今までどおり読める。
+
 ## 0.31.11 - 2026-12-26
 
 ### Changed

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import http.client
 import json
 from pathlib import Path
 
@@ -66,3 +67,15 @@ def test_embedding_shape_and_key_diagnostics(
 
 def test_default_env_path_is_next_to_tool_package() -> None:
     assert _tool_env_path() == Path(__file__).resolve().parents[1] / ".env"
+
+
+@pytest.mark.parametrize(
+    "error", [http.client.IncompleteRead(b""), TimeoutError("slow"), ValueError("Bearer secret")]
+)
+def test_every_request_failure_is_an_embedding_error_without_the_key(error: Exception) -> None:
+    def failing_urlopen(request, timeout):
+        raise error
+
+    with pytest.raises(EmbeddingError) as caught:
+        fetch_embeddings(["text"], api_key="secret", urlopen=failing_urlopen)
+    assert "secret" not in str(caught.value)

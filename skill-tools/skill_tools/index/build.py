@@ -26,6 +26,8 @@ from ..models import IndexEntry, IndexError
 from ..source import CatalogSource, fingerprint_key
 
 INDEX_SCHEMA_VERSION = 3
+READABLE_SCHEMA_VERSIONS = (3, 4)
+"""Only version 4 may hold rows whose ``embedding`` is ``None`` (built without an API key)."""
 DEFAULT_MAX_AGE_DAYS = 7
 MAX_LEXICAL_TEXT_BYTES = 1024 * 1024
 
@@ -90,7 +92,7 @@ _KIND_LIST_KEYS = {
 }
 
 
-def _validate_row(row: object) -> None:
+def _validate_row(row: object, *, embedding_optional: bool) -> None:
     if not isinstance(row, dict):
         raise IndexError("CLI skill index contains a non-object row")
     for key in _ROW_STRING_KEYS:
@@ -109,6 +111,8 @@ def _validate_row(row: object) -> None:
         status = row.get("status")
         if not isinstance(status, dict) or not isinstance(status.get("key"), str):
             raise IndexError("CLI skill index skill row has an invalid status")
+    if embedding_optional and "embedding" in row and row["embedding"] is None:
+        return
     if not _is_number_list(row.get("embedding"), EMBEDDING_DIMENSIONS):
         raise IndexError("CLI skill index row has an invalid embedding")
 
@@ -118,7 +122,8 @@ def validate_index(index: object) -> dict[str, Any]:
 
     if not isinstance(index, dict):
         raise IndexError("CLI skill index must contain a JSON object")
-    if index.get("schemaVersion") != INDEX_SCHEMA_VERSION:
+    schema_version = index.get("schemaVersion")
+    if schema_version not in READABLE_SCHEMA_VERSIONS:
         raise IndexError(
             "CLI skill index schema version is unsupported; "
             "rebuild the index with `skill-tools index build`"
@@ -141,7 +146,7 @@ def validate_index(index: object) -> dict[str, Any]:
     if not isinstance(rows, list):
         raise IndexError("CLI skill index entries must be a list")
     for row in rows:
-        _validate_row(row)
+        _validate_row(row, embedding_optional=schema_version >= 4)
     return index
 
 

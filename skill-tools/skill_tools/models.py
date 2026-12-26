@@ -236,7 +236,8 @@ class SearchResult:
 
     ``tool`` (the AI tool a skill is for), ``plugin``, and ``status`` are set for
     skills only, ``agents`` for hooks only, ``install`` for tools only, and
-    ``version``, ``install_to``, and ``bundle`` for templates only.
+    ``version``, ``install_to``, and ``bundle`` for templates only. ``method`` is how the
+    whole search was ranked: ``hybrid`` (words and embeddings) or ``lexical`` (words only).
     """
 
     kind: str
@@ -246,6 +247,7 @@ class SearchResult:
     description: str
     score: float
     snippet: str | None
+    method: str
     tool: str | None = None
     plugin: str | None = None
     status: str | None = None

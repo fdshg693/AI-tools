@@ -67,8 +67,10 @@ def _add_search_command(sub) -> None:
             "saved index together; --kind narrows the search. The `canonicalId` of a result is what "
             "`skills install`, `hooks install`, `tools install`, or `templates install` accepts for "
             "its kind (`tools install` needs a local source). "
-            "A GitHub source is not fetched again. A missing index, a missing API key, or an "
-            "index of another source exits non-zero; a fingerprint mismatch or an old index only warns. With a local source, results no "
+            "A GitHub source is not fetched again. Without OPENROUTER_API_KEY, or when the "
+            "embedding API fails, the search uses words only and says so on stderr (`method: "
+            "lexical` in --json). A missing index or an index of another source exits non-zero; "
+            "a fingerprint mismatch or an old index only warns. With a local source, results no "
             "longer in the source's catalog are warned about (`inSourceCatalog: false` in "
             "--json); run `index build` to refresh."
         ),
@@ -227,6 +229,7 @@ def _result_payload(result: SearchResult, in_source_catalog: bool | None) -> dic
         "status": None if result.status is None else {"key": result.status},
         "score": result.score,
         "snippet": result.snippet,
+        "method": result.method,
         "inSourceCatalog": in_source_catalog,
     }
     if result.agents is not None:
@@ -279,11 +282,13 @@ def _command_search(
     config = _load_runtime_config(args, cwd)
     if args.top < 0:
         raise CatalogError("--top must not be negative")
-    api_key = _resolve_api_key_or_raise(embedder)
     index = _read_search_index(config)
-    results = search_index(
-        args.query, index, kinds=args.kind, top_k=args.top, embedder=embedder, api_key=api_key
-    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        results = search_index(
+            args.query, index, kinds=args.kind, top_k=args.top, embedder=embedder
+        )
+    _print_warnings(caught)
     in_catalog = _check_results_in_catalog(config, results)
     _warn_about_unknown_results(results, in_catalog)
     if args.json:

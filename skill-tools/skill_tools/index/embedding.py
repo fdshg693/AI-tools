@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import math
 import os
@@ -19,6 +20,8 @@ EMBEDDING_MODEL = "openai/text-embedding-3-small"
 EMBEDDING_DIMENSIONS = 1536
 OPENROUTER_EMBEDDINGS_URL = "https://openrouter.ai/api/v1/embeddings"
 EMBEDDING_TIMEOUT_SECONDS = 60
+SEARCH_TIMEOUT_SECONDS = 10
+"""Shorter than for a build: a search can go on without the API."""
 EMBEDDING_BATCH_SIZE = 64
 
 
@@ -124,8 +127,13 @@ def fetch_embeddings(
         raise EmbeddingError(
             f"OpenRouter embeddings failed ({exc.code}){f': {detail}' if detail else ''}"
         ) from exc
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as exc:
+    except (json.JSONDecodeError, http.client.HTTPException, OSError) as exc:
         raise EmbeddingError(f"could not read OpenRouter embeddings: {exc}") from exc
+    except ValueError as exc:
+        # An API key that is not a valid header value is quoted in the message: leave it out.
+        raise EmbeddingError(
+            f"could not read OpenRouter embeddings: {type(exc).__name__}"
+        ) from None
 
     rows = data.get("data") if isinstance(data, dict) else None
     if not isinstance(rows, list) or len(rows) != len(texts):

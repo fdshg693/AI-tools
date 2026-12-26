@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.31.11。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.32.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -1518,10 +1518,11 @@ usage: skill-tools index search [-h] [--config CONFIG] [--source {local,github}]
 Rank the skills, distributable hooks, registered tools, and templates in the saved index together;
 --kind narrows the search. The `canonicalId` of a result is what `skills install`, `hooks
 install`, `tools install`, or `templates install` accepts for its kind (`tools install` needs a
-local source). A GitHub source is not fetched again. A missing index, a missing API key, or an
-index of another source exits non-zero; a fingerprint mismatch or an old index only warns. With a
-local source, results no longer in the source's catalog are warned about (`inSourceCatalog: false`
-in --json); run `index build` to refresh.
+local source). A GitHub source is not fetched again. Without OPENROUTER_API_KEY, or when the
+embedding API fails, the search uses words only and says so on stderr (`method: lexical` in
+--json). A missing index or an index of another source exits non-zero; a fingerprint mismatch or
+an old index only warns. With a local source, results no longer in the source's catalog are warned
+about (`inSourceCatalog: false` in --json); run `index build` to refresh.
 
 options:
   -h, --help            show this help message and exit
