@@ -164,10 +164,9 @@ def projects_recording_enabled() -> tuple[bool, str]:
 def telemetry_settings() -> TelemetrySettings:
     """Whether usage records are sent, and the user, endpoint, and key they are sent with.
 
-    ``SKILL_TOOLS_TELEMETRY_DISABLE=1`` and ``CI`` turn it off; otherwise
-    ``telemetry`` from the global config file only. Unlike the local records, an
-    unreadable or invalid global config turns sending *off*: it may be the file
-    that opts out.
+    Off unless ``telemetry.enabled`` is true in the global config file (never
+    another config file). ``SKILL_TOOLS_TELEMETRY_DISABLE=1`` and ``CI`` turn it
+    off regardless, and so does an unreadable or invalid global config.
     """
 
     path = user_config_path()
@@ -179,6 +178,7 @@ def telemetry_settings() -> TelemetrySettings:
     except (ConfigError, OSError):
         data, config = {}, TelemetryConfig()
         problem = "global config is invalid"
+    undecided = False
     override = os.environ.get(TELEMETRY_ENDPOINT_ENV, "").strip()
     endpoint = override or config.endpoint
     if os.environ.get(TELEMETRY_DISABLE_ENV, "").strip() not in ("", "0"):
@@ -192,12 +192,14 @@ def telemetry_settings() -> TelemetrySettings:
     else:
         explicit = isinstance(data.get("telemetry"), dict) and "enabled" in data["telemetry"]
         enabled, reason = config.enabled, "global config" if explicit else "default"
+        undecided = not explicit
     return TelemetrySettings(
         enabled=enabled,
         reason=reason,
         user=config.user,
         endpoint=endpoint,
         key=os.environ.get(TELEMETRY_KEY_ENV, "").strip() or DEFAULT_TELEMETRY_KEY,
+        undecided=undecided,
     )
 
 

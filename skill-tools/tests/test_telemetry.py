@@ -51,8 +51,14 @@ class FakeApi:
         return self.reply
 
 
+OPTED_IN = "telemetry: {enabled: true}\n"
+
+
 @pytest.fixture
 def api(monkeypatch: pytest.MonkeyPatch) -> FakeApi:
+    """No environment switch, and a global config that opts in; tests may rewrite it."""
+
+    _write_global(OPTED_IN)
     monkeypatch.delenv("SKILL_TOOLS_TELEMETRY_DISABLE")
     monkeypatch.delenv("CI", raising=False)
     fake = FakeApi()
@@ -61,8 +67,8 @@ def api(monkeypatch: pytest.MonkeyPatch) -> FakeApi:
 
 
 @pytest.fixture
-def notified(api: FakeApi) -> FakeApi:
-    outbox.write_state({"notified_at": 1})
+def consented(api: FakeApi) -> FakeApi:
+    outbox.write_state({"consented_at": 1})
     return api
 
 
@@ -121,9 +127,14 @@ def _queue(count: int = 1) -> list[str]:
 # --- settings ---------------------------------------------------------------
 
 
-def test_on_by_default_and_not_written_by_config_init(api) -> None:
+@pytest.mark.parametrize("text", [None, "", "telemetry: {user: me}\n"])
+def test_off_by_default_and_not_written_by_config_init(api, text) -> None:
+    if text is None:
+        user_config_path().unlink()
+    else:
+        _write_global(text)
     settings = telemetry_settings()
-    assert (settings.enabled, settings.reason, settings.user) == (True, "default", None)
+    assert (settings.enabled, settings.reason, settings.undecided) == (False, "default", True)
     assert "telemetry" not in default_config_text()
 
 
@@ -139,7 +150,8 @@ def test_on_by_default_and_not_written_by_config_init(api) -> None:
 )
 def test_environment_switches(api, monkeypatch, name, value, enabled) -> None:
     monkeypatch.setenv(name, value)
-    assert telemetry_settings().enabled is enabled
+    settings = telemetry_settings()
+    assert (settings.enabled, settings.undecided) == (enabled, False)
 
 
 def test_the_global_config_and_environment_set_the_values(api, monkeypatch) -> None:
@@ -159,7 +171,8 @@ def test_the_global_config_and_environment_set_the_values(api, monkeypatch) -> N
 @pytest.mark.parametrize("text", ["telemetry: [", "telemetry: {enabled: 'no'}\n"])
 def test_a_broken_global_config_turns_sending_off(api, text) -> None:
     _write_global(text)
-    assert telemetry_settings().enabled is False
+    settings = telemetry_settings()
+    assert (settings.enabled, settings.undecided) == (False, False)
 
 
 @pytest.mark.parametrize(
@@ -172,9 +185,10 @@ def test_invalid_values_are_config_errors(tmp_path: Path, value: str) -> None:
 
 
 def test_a_project_config_cannot_set_telemetry(api, tmp_path: Path) -> None:
-    (tmp_path / "skill-tools.yaml").write_text("telemetry: {enabled: false}\n", encoding="utf-8")
+    (tmp_path / "skill-tools.yaml").write_text(OPTED_IN, encoding="utf-8")
+    _write_global("")
     assert any("`telemetry`" in warning for warning in load_config(cwd=tmp_path).warnings)
-    assert telemetry_settings().enabled is True
+    assert telemetry_settings().enabled is False
 
 
 def test_config_show_reports_the_state(env, api, capsys) -> None:
@@ -220,10 +234,10 @@ def test_a_long_feedback_body_is_cut_to_fit(char: str) -> None:
 
 
 def test_skill_operations_are_queued_with_their_version(env, api) -> None:
+    api.reply = None
     source, _, _ = env
     assert _run(env, "skills", "install", "alpha") == 0
     _set_version(source, "1.3.0")
-    api.reply = None
     assert _run(env, "skills", "update") == 0
     assert main(["skills", "remove", "alpha"], cwd=env[1]) == 0
 
@@ -245,6 +259,7 @@ def test_store_updates_carry_the_new_version(env, api) -> None:
 
 
 def test_hooks_are_queued(env, api) -> None:
+    api.reply = None
     assert _run(env, "hooks", "install", "nested_rules", "--agent", "claude") == 0
     (record,) = _waiting()
     assert (record["kind"], record["target"], record["agent"]) == ("hook", "nested_rules", "claude")
@@ -254,27 +269,29 @@ def test_dry_run_and_failures_queue_nothing(env, api) -> None:
     assert _run(env, "skills", "install", "--dry-run", "alpha") == 0
     assert _run(env, "skills", "install", "missing") != 0
     assert _waiting() == []
-    assert not telemetry_dir().exists()
+    assert not outbox.outbox_dir().exists()
 
 
 def test_local_recording_and_telemetry_are_independent(env, api, monkeypatch) -> None:
+    api.reply = None
     monkeypatch.setenv("SKILL_TOOLS_PROJECTS_DISABLE", "1")
     assert _run(env, "skills", "install", "alpha") == 0
     assert read_events() == ()
     assert len(_waiting()) == 1
 
 
-def test_turned_off_nothing_is_queued_or_sent(env, notified, monkeypatch) -> None:
+def test_turned_off_nothing_is_queued_or_sent(env, consented, monkeypatch) -> None:
     _queue()
     monkeypatch.setenv("SKILL_TOOLS_TELEMETRY_DISABLE", "1")
     assert _run(env, "skills", "install", "alpha") == 0
     assert len(_waiting()) == 1
-    assert notified.requests == []
+    assert consented.requests == []
     assert len(read_events()) == 1
 
 
 def test_feedback_is_queued_without_local_paths(env, api, tmp_path: Path) -> None:
-    _write_global("telemetry: {user: me}\n")
+    api.reply = None
+    _write_global("telemetry: {enabled: true, user: me}\n")
     argv = ["alpha", "--kind", "skill", "--title", "題", "--text", "本文"]
     assert _run(env, "feedback", "add", *argv) == 0
     (record,) = _waiting()
@@ -318,45 +335,41 @@ def test_templates_are_queued_in_the_shape_the_api_accepts(
 # --- sending ----------------------------------------------------------------
 
 
-def test_the_first_run_only_tells_and_the_next_one_sends(env, api, capsys) -> None:
+def test_with_consent_the_first_record_is_sent_at_once(env, api, capsys) -> None:
     assert _run(env, "skills", "install", "alpha") == 0
-    assert "SKILL_TOOLS_TELEMETRY_DISABLE=1" in capsys.readouterr().err
-    assert api.requests == []
-    queued = _waiting()
-
-    assert _run(env, "skills", "list") == 0
     assert "note:" not in capsys.readouterr().err
-    assert api.requests == [queued]
+    ((record,),) = api.requests
+    assert record["target"] == ALPHA
     assert _waiting() == []
-    assert [(e["status"], e["record"]) for e in _sent()] == [("sent", queued[0])]
+    assert [(e["status"], e["record"]) for e in _sent()] == [("sent", record)]
 
     assert _run(env, "skills", "list") == 0
     assert len(api.requests) == 1
 
 
-def test_one_command_sends_one_small_batch_oldest_first(notified) -> None:
+def test_one_command_sends_one_small_batch_oldest_first(consented) -> None:
     ids = _queue(12)
     telemetry.finish()
-    assert [[r["id"] for r in request] for request in notified.requests] == [ids[:10]]
+    assert [[r["id"] for r in request] for request in consented.requests] == [ids[:10]]
     telemetry.finish()
-    assert [r["id"] for r in notified.requests[1]] == ids[10:]
+    assert [r["id"] for r in consented.requests[1]] == ids[10:]
 
 
-def test_a_batch_stays_below_the_size_limit(notified) -> None:
+def test_a_batch_stays_below_the_size_limit(consented) -> None:
     feedback = FbRecord(Path("x"), "skill", "a", {"title": "t"}, "a" * 40_000, legacy=False)
     for _ in range(3):
         outbox.add(feedback_record(feedback, None, INSTALL_ID, None))
     telemetry.finish()
-    (request,) = notified.requests
+    (request,) = consented.requests
     assert len(request) == 1
     assert len(encode({"records": request})) <= 64 * 1024
     assert len(_waiting()) == 2
 
 
-def test_rejected_records_are_not_sent_again(notified) -> None:
+def test_rejected_records_are_not_sent_again(consented) -> None:
     ids = _queue(2)
     rejected = [{"index": 1, "id": ids[1], "error": "kind: unsupported"}]
-    notified.reply = Reply(202, json.dumps({"rejected": rejected}).encode())
+    consented.reply = Reply(202, json.dumps({"rejected": rejected}).encode())
     telemetry.finish()
     assert _waiting() == []
     assert [(e["status"], e.get("error")) for e in _sent()] == [
@@ -366,33 +379,35 @@ def test_rejected_records_are_not_sent_again(notified) -> None:
 
 
 @pytest.mark.parametrize("status", [400, 413])
-def test_a_refused_request_is_dropped(notified, status: int) -> None:
+def test_a_refused_request_is_dropped(consented, status: int) -> None:
     _queue()
-    notified.reply = Reply(status)
+    consented.reply = Reply(status)
     telemetry.finish()
     assert _waiting() == []
     assert _sent()[0]["status"] == "rejected"
 
 
 @pytest.mark.parametrize("reply", [None, Reply(200), Reply(403), Reply(429), Reply(500)])
-def test_other_failures_keep_the_records_and_back_off(notified, monkeypatch, reply) -> None:
+def test_other_failures_keep_the_records_and_back_off(consented, monkeypatch, reply) -> None:
     _queue()
     before = _waiting()
-    notified.reply = reply
+    consented.reply = reply
     telemetry.finish()
     telemetry.finish()
-    assert len(notified.requests) == 1
+    assert len(consented.requests) == 1
     assert _waiting() == before
 
     later = time.time() + telemetry.BACKOFF_SECONDS + 1
     monkeypatch.setattr(telemetry.time, "time", lambda: later)
-    notified.reply = Reply(202, b"{}")
+    consented.reply = Reply(202, b"{}")
     telemetry.finish()
-    assert notified.requests[1] == before
+    assert consented.requests[1] == before
     assert _waiting() == []
 
 
-def test_a_failure_changes_neither_exit_code_nor_output(env, notified, monkeypatch, capsys) -> None:
+def test_a_failure_changes_neither_exit_code_nor_output(
+    env, consented, monkeypatch, capsys
+) -> None:
     def explode(*_):
         raise RuntimeError("boom")
 
@@ -408,21 +423,96 @@ def test_an_unwritable_state_directory_is_ignored(env, api) -> None:
     assert api.requests == []
 
 
+# --- consent ----------------------------------------------------------------
+
+NOTE = "sends no usage records unless you opt in"
+
+
+@pytest.mark.parametrize(
+    ("config", "ci", "told", "requests", "waiting"),
+    [
+        (None, False, True, 0, 0),
+        (OPTED_IN, False, False, 1, 0),
+        ("telemetry: {enabled: false}\n", False, False, 0, 1),
+        ("telemetry: [", False, False, 0, 1),
+        (OPTED_IN, True, False, 0, 1),
+        (None, True, False, 0, 1),
+    ],
+    ids=["unset", "true", "false", "broken", "ci", "unset-in-ci"],
+)
+def test_each_state_after_consent(
+    api, monkeypatch, capsys, config, ci, told, requests, waiting
+) -> None:
+    """One record waits from a time with consent; then the config or environment changes."""
+
+    outbox.write_state({"consented_at": 1})
+    _queue()
+    if config is None:
+        user_config_path().unlink()
+    else:
+        _write_global(config)
+    if ci:
+        monkeypatch.setenv("CI", "true")
+    for _ in range(2):
+        telemetry.queue_event(Event("skill", "install", ALPHA, "global", at=1.0))
+        telemetry.finish()
+    assert capsys.readouterr().err.count(NOTE) == int(told)
+    assert len(api.requests) == (2 if requests else 0)
+    assert len(_waiting()) == waiting
+    assert ("consented_at" in outbox.read_state()) is not told
+
+
+def test_an_update_from_sending_by_default_stops_and_tells(env, api, capsys) -> None:
+    user_config_path().unlink()
+    outbox.write_state({"notified_at": 1, "retry_at": 2})
+    _queue(2)
+    assert _run(env, "skills", "install", "alpha") == 0
+    assert NOTE in capsys.readouterr().err
+    assert (_waiting(), api.requests, _sent()) == ([], [], [])
+    assert _run(env, "skills", "list") == 0
+    assert NOTE not in capsys.readouterr().err
+    assert len(read_events()) == 1
+
+
+def test_records_from_before_consent_are_never_sent(env, api) -> None:
+    outbox.write_state({"notified_at": 1})
+    old = _queue(2)
+    assert _run(env, "skills", "install", "alpha") == 0
+    ((record,),) = api.requests
+    assert record["id"] not in old
+    assert _waiting() == []
+
+
+def test_nothing_is_sent_while_an_older_record_cannot_be_dropped(api, monkeypatch) -> None:
+    _queue()
+
+    def refuse(*_, **__):
+        raise PermissionError("in use")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", refuse)
+        telemetry.queue_event(Event("skill", "install", ALPHA, "global", at=1.0))
+        telemetry.finish()
+    assert api.requests == []
+    assert "consented_at" not in outbox.read_state()
+    assert len(_waiting()) == 1
+
+
 # --- outbox -----------------------------------------------------------------
 
 
-def test_the_oldest_records_beyond_the_limit_are_dropped(notified, monkeypatch) -> None:
+def test_the_oldest_records_beyond_the_limit_are_dropped(consented, monkeypatch) -> None:
     monkeypatch.setattr(outbox, "MAX_PENDING", 2)
     ids = _queue(3)
     telemetry.finish()
-    assert [r["id"] for r in notified.requests[0]] == ids[1:]
+    assert [r["id"] for r in consented.requests[0]] == ids[1:]
 
 
-def test_damaged_files_do_not_block_the_outbox(notified) -> None:
+def test_damaged_files_do_not_block_the_outbox(consented) -> None:
     ids = _queue()
     (outbox.outbox_dir() / "broken.json").write_text("{", encoding="utf-8")
     telemetry.finish()
-    assert [r["id"] for r in notified.requests[0]] == ids
+    assert [r["id"] for r in consented.requests[0]] == ids
     assert outbox.pending_count() == 0
 
 
@@ -439,7 +529,7 @@ def test_the_install_id_is_kept_and_repaired(api) -> None:
     assert outbox.install_id() == outbox.install_id() != results[0]
 
 
-def test_the_sent_log_rotates(notified, monkeypatch) -> None:
+def test_the_sent_log_rotates(consented, monkeypatch) -> None:
     monkeypatch.setattr(outbox, "SENT_MAX_BYTES", 10)
     _queue(2)
     telemetry.finish()

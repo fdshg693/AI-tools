@@ -5,7 +5,8 @@
   send at once is stored once by the API.
 - ``sent.jsonl``: every record that left the outbox after a request, for the user to read.
 - ``install_id``: a random id for this machine's skill-tools.
-- ``state.json``: when the notice was shown and when sending may be tried again.
+- ``state.json``: when consent was first seen, when the notice was shown, and when
+  sending may be tried again.
 """
 
 from __future__ import annotations
@@ -126,6 +127,13 @@ def _remove(path: Path) -> None:
         path.unlink()
     except OSError:
         pass
+
+
+def clear() -> None:
+    """Delete every waiting record; raises when one stays."""
+
+    for path in pending():
+        path.unlink(missing_ok=True)
 
 
 def prune() -> None:

@@ -342,7 +342,7 @@ def _parse_telemetry(data: object) -> TelemetryConfig:
     if unknown:
         names = ", ".join(sorted(map(str, unknown)))
         raise ConfigError(f"telemetry contains unknown keys: {names}")
-    enabled = data.get("enabled", True)
+    enabled = data.get("enabled", False)
     if not isinstance(enabled, bool):
         raise ConfigError("telemetry.enabled must be true or false")
     user = data.get("user")

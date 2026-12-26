@@ -66,7 +66,7 @@ class StoreConfig:
 class TelemetryConfig:
     """``telemetry:`` settings as written in the global config file."""
 
-    enabled: bool = True
+    enabled: bool = False
     user: str | None = None
     endpoint: str = DEFAULT_TELEMETRY_ENDPOINT
 
@@ -93,6 +93,8 @@ class TelemetrySettings:
     user: str | None = None
     endpoint: str = DEFAULT_TELEMETRY_ENDPOINT
     key: str = DEFAULT_TELEMETRY_KEY
+    undecided: bool = False
+    """Off only because the readable global config does not say ``telemetry.enabled``."""
 
 
 def _default_fb_config() -> FbConfig:
