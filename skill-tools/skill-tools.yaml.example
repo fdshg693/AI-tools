@@ -111,11 +111,11 @@ hooks:
   #   claude: [nested_agents_md, agent_sessions]
   #   codex: [nested_agents_md]
 
-# Usage records (installs and `feedback add` text) are sent to the maintainer by default.
+# Usage records (installs and `feedback add` text) are sent to the maintainer only with `enabled: true`.
 # Read only from the global config file, not from a project's skill-tools.yaml; skill-tools
 # 0.19.x and older stop on this key. What is sent: docs/telemetry.md.
 # telemetry:
-#   enabled: false
+#   enabled: true
 #   user: your-name
 
 # What `skill-tools doctor` checks on this device. Read only from the global config file;

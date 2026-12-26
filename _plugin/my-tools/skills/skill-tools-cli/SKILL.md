@@ -14,7 +14,7 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・sourceへの書き戻し・使い方FBの判断基準
-  version: 1.11.0
+  version: 1.11.1
 ---
 
 # skill-tools の使い方
@@ -212,7 +212,7 @@ skill-tools projects report --kind hook --json
 - `projects prune`はディレクトリやmanifestが消えたスコープを台帳から外すだけで、プロジェクトのファイルもイベント記録も触らない。外付けドライブのプロジェクトも外れ得るので先に`--dry-run`
 - **「全プロジェクトのスキル・フックを最新にしたい」ときは、まず`status --all-projects`で古い・drift・source違いを確認してから`skills update --all-projects` / `hooks update --all-projects`（設定どおりに揃えるなら`skills sync --all-projects --update`）。** 先に`--dry-run`を付けて結果をユーザーに見せる。各プロジェクトはそれぞれの`skill-tools.yaml`で動き、1つ失敗しても残りを続け、最後に最大の終了コードで終わる。`--all-projects`に`--source` / `--config`などの上書きは付けられない（終了コード`2`）。1プロジェクトだけなら`status`（`--project-dir`）。詳細は`tools/skill-tools/docs/projects.md`
 - **「どのスキルがよく使われているか・使われていないか」と聞かれたら`projects report`。** スキルごとに、今入れているスコープ数（`current`。プロジェクト / `--global`）・管理外のコピーを持つスコープ数（`unmanaged`）・累計の`install` / `remove` / `update`回数を出し、カタログにあって一度も入れていないスキルも0件で出る（`--sort total`で回数順、`--since YYYY-MM-DD`で期間、`--kind hook`でフック、`--kind template`でテンプレート）。**呼び出し回数ではなくインストール数の指標**で、範囲はこのPCだけ、と添えて答える。`--offline`はsourceを読まない代わりに未導入と管理外のコピーを出さない。一覧に数を並べるだけなら`skills list --with-counts`
-- 台帳は絶対パスを含むローカルファイルで、外へは送られない。ただし0.20.0からは、操作の記録（絶対パスを除く）と`feedback add`の本文が既定で収集APIへ送られる。送信を止めたいユーザーにはグローバル設定の`telemetry: {enabled: false}`か`SKILL_TOOLS_TELEMETRY_DISABLE=1`を案内する（状態は`config show`の`telemetry.enabled`）。ローカルの記録を止めたいユーザーにはグローバル設定の`projects: {record: false}`か`SKILL_TOOLS_PROJECTS_DISABLE=1`を案内する（プロジェクトの`skill-tools.yaml`に書いても効かない）。詳細は`tools/skill-tools/docs/projects.md`
+- 台帳は絶対パスを含むローカルファイルで、外へは送られない。操作の記録（絶対パスを除く）と`feedback add`の本文は、グローバル設定に`telemetry: {enabled: true}`を書いた端末だけが収集APIへ送る（0.33.x以前は既定で送る）。同意はユーザーが決めることなので、頼まれずに書かない。送信を止めたいユーザーには、その設定を消すか`SKILL_TOOLS_TELEMETRY_DISABLE=1`を案内する（状態は`config show`の`telemetry.enabled`）。ローカルの記録を止めたいユーザーにはグローバル設定の`projects: {record: false}`か`SKILL_TOOLS_PROJECTS_DISABLE=1`を案内する（プロジェクトの`skill-tools.yaml`に書いても効かない）。詳細は`tools/skill-tools/docs/projects.md`
 
 ## `tools list` / `tools install` / `tools reinstall` — repo-tools.yaml のCLIツール
 
@@ -392,7 +392,7 @@ echo "..." | skill-tools feedback add <name> --title "<要点を1行>"
 - **書く前に`feedback list <name>`で重複を確かめる**。同じ指摘が`open`で残っていれば新しく書かない。足したい事実があるときだけ、既存の題名に触れて新しく書く。`current`列に` *`が付いた行は、その後にsourceが変わった（直っているかもしれない）印なので、今の版で再現するかを先に確かめる
 - `--title`は「何が・どう困るか」を1行で（例: `feedback list の --since が UTC 基準だと書かれていない`）。省略すると本文の最初の行が題名になり、`feedback list`で見分けにくくなる
 - 書いた時点のsourceの版・実際に入っていた版・skill-tools自身の版は自動で記録される。本文に書き写さなくてよい
-- **題名と本文は、既定で収集APIにもそのまま送られる**（設定したユーザー名とスキルの版も付く）。秘密・絶対パス・顧客情報を書かない。止め方は「`projects`」の節のとおりで、今の状態は`config show`の`telemetry.enabled`に出る
+- **題名と本文は、送信に同意した端末では収集APIにもそのまま送られる**（設定したユーザー名とスキルの版も付く）。秘密・絶対パス・顧客情報を書かない。止め方は「`projects`」の節のとおりで、今の状態は`config show`の`telemetry.enabled`に出る
 - `<name>`はスキル名・ツール名・フックID（`skill-tools hooks list --all`に出るもの）・テンプレート名（`skill-tools templates list`）。`--kind`を省略すると4種すべてから探す。同名で曖昧なら保存せず終了コード`2`で候補が出るので、`--kind skill|tool|hook|template`か、スキルならcanonical IDで指定し直す
 - ツールを使って出た不満は、スキルではなく**ツール名**宛てにする。スキルとツールのどちらの問題か迷ったら、直す対象のほうに残す
 - 配布されたフックの不具合（通知が二重に出る、誤って止められる等）は、`skill-tools`ではなく**フックID**宛てにする。`skill-tools`宛てにするのは、`hooks install`などCLI側の問題だけ

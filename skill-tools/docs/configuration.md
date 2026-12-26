@@ -140,11 +140,11 @@ projects:
   record: false
 ```
 
-`telemetry`（`enabled`・`user`・`endpoint`）は、利用記録を収集 API へ送るかどうかと、付けるユーザー名・送信先です。**既定で有効**です。送る内容・止め方・環境変数は [telemetry.md](telemetry.md)。`config show` が `telemetry.enabled: true (default)` のように値と根拠を出します。旧版が止まらないよう、`config init` はこのキーを書き出しません。
+`telemetry`（`enabled`・`user`・`endpoint`）は、利用記録を収集 API へ送るかどうかと、付けるユーザー名・送信先です。**既定では送らず**、`enabled: true` を書いたときだけ送ります。送る内容・止め方・環境変数は [telemetry.md](telemetry.md)。`config show` が `telemetry.enabled: false (default)` のように値と根拠を出します。旧版が止まらないよう、`config init` はこのキーを書き出しません。
 
 ```yaml
 telemetry:
-  enabled: false
+  enabled: true
 ```
 
 `doctor`（`profile`・`skip`）は、`skill-tools doctor` と導入時の警告がこの端末で何を調べるかです。`--config`・`SKILL_TOOLS_CONFIG` を使っても、グローバル設定のファイルから読みます。書き方は [doctor.md](doctor.md#端末側の設定)。`config show` が `doctor.profile`・`doctor.skip` を出し、`config init` はこのキーを書き出しません。
