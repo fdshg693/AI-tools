@@ -1,7 +1,13 @@
 from __future__ import annotations
 
+import base64
 import copy
+import hashlib
+import io
 import json
+import urllib.parse
+import urllib.request
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -195,6 +201,87 @@ def _multi_agent_hook_catalog(hook_catalog: dict) -> dict:
             "registrations": [registration],
         }
     return catalog
+
+
+def git_blob_sha(content: bytes) -> str:
+    return hashlib.sha1(b"blob %d\0" % len(content) + content).hexdigest()
+
+
+class FakeGitHub:
+    """``urlopen`` of a GitHub holding ``repos``: real blob SHAs, submodules, and archives.
+
+    ``api`` and ``archives`` keep the requested URLs apart, because only the API counts
+    against the rate limit. ``archive_bodies`` replaces the archive of a repository with
+    other bytes, or with an exception to raise.
+    """
+
+    def __init__(self) -> None:
+        self.repos: dict[str, tuple[dict[str, bytes], dict[str, str]]] = {}
+        self.archive_bodies: dict[str, bytes | Exception] = {}
+        self.api: list[str] = []
+        self.archives: list[str] = []
+
+    def add(
+        self, name: str, files: Mapping[str, bytes], links: Mapping[str, str] | None = None
+    ) -> None:
+        """Hold ``owner/repo`` with ``files`` and ``links`` (submodule path -> commit)."""
+
+        self.repos[name] = (dict(files), dict(links or {}))
+
+    @property
+    def blobs(self) -> list[str]:
+        return [url for url in self.api if "/git/blobs/" in url]
+
+    def clear(self) -> None:
+        self.api.clear()
+        self.archives.clear()
+
+    def urlopen(self, request, timeout=None):
+        url = request.full_url
+        self.api.append(url)
+        owner, repo, rest = url.removeprefix("https://api.github.com/repos/").split("/", 2)
+        return io.BytesIO(json.dumps(self._api(f"{owner}/{repo}", rest)).encode())
+
+    def _api(self, name: str, rest: str) -> dict:
+        if rest.startswith("commits/"):
+            return {"sha": "commit-sha"}
+        files, links = self.repos[name]
+        if rest.startswith("git/trees/"):
+            tree = [
+                {"type": "blob", "path": path, "mode": "100644", "sha": git_blob_sha(content)}
+                for path, content in sorted(files.items())
+            ]
+            tree += [{"type": "commit", "path": path, "sha": sha} for path, sha in links.items()]
+            return {"truncated": False, "tree": tree}
+        wanted = rest.removeprefix("git/blobs/")
+        content = next(item for item in files.values() if git_blob_sha(item) == wanted)
+        return {"encoding": "base64", "content": base64.b64encode(content).decode()}
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A request no test replaced fails with an error the code under test does not handle.
+
+    Only a server the test itself runs on 127.0.0.1 can be reached.
+    """
+
+    real = urllib.request.urlopen
+
+    def refuse(request, *args, **kwargs):
+        url = getattr(request, "full_url", request)
+        if urllib.parse.urlsplit(url).hostname == "127.0.0.1":
+            return real(request, *args, **kwargs)
+        raise AssertionError(f"unexpected network request: {url}")
+
+    monkeypatch.setattr("urllib.request.urlopen", refuse)
+
+
+@pytest.fixture
+def fake_github(no_network, monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
+    fake = FakeGitHub()
+    monkeypatch.setattr("urllib.request.urlopen", fake.urlopen)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    return fake
 
 
 @pytest.fixture(autouse=True)

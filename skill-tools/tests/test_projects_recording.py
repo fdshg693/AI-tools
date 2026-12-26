@@ -306,7 +306,9 @@ def test_the_old_home_manifest_is_never_recorded(env, isolated_home) -> None:
     assert read_events() == before
 
 
-def test_fleet_commands_skip_a_home_row_already_in_the_ledger(env, isolated_home, capsys) -> None:
+def test_fleet_commands_skip_a_home_row_already_in_the_ledger(
+    env, isolated_home, monkeypatch, capsys
+) -> None:
     from skill_tools.projects import touch_scopes
 
     _, project, config = env
@@ -334,6 +336,7 @@ def test_fleet_commands_skip_a_home_row_already_in_the_ledger(env, isolated_home
     )
     assert f"{home}\t-\t-\thome" in capsys.readouterr().out
 
+    monkeypatch.setenv("SKILL_TOOLS_CONFIG", str(config))  # else the default GitHub source
     main(["skills", "update", "--all-projects"], cwd=project)
     assert "(skipped: the home directory" in capsys.readouterr().out
     # Not dropped automatically.

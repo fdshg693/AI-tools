@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import io
 import json
 import urllib.error
@@ -185,40 +184,26 @@ def test_unknown_keys_are_ignored_with_a_warning(
 
 
 def test_github_source_reads_submodule_templates_with_one_request_each(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, fake_github
 ) -> None:
     local = load_template_catalog(LocalSource(write_templates(tmp_path)))
-    umbrella = {
-        "registry/repo-templates.yaml": REGISTRY.encode(),
-        ".gitmodules": b'[submodule "templates"]\n\tpath = templates\n'
-        b"\turl = https://github.com/owner/repo-templates.git\n",
-    }
-    repos = {
-        "repo": umbrella,
-        "repo-templates": {f"core/{path}": text.encode() for path, text in FILES.items()},
-    }
-    requested: list[str] = []
-
-    def fake_request(self: GitHubSource, url: str):
-        requested.append(url)
-        if "/commits/" in url:
-            return {"sha": "main-sha"}
-        name, _, rest = url.split("/repos/owner/", 1)[1].partition("/git/")
-        paths = sorted(repos[name])
-        if rest.startswith("trees/"):
-            tree = [{"type": "blob", "path": p, "sha": str(i)} for i, p in enumerate(paths)]
-            if name == "repo":
-                tree.append({"type": "commit", "path": "templates", "sha": "sub-sha"})
-            return {"truncated": False, "tree": tree}
-        content = repos[name][paths[int(rest.rsplit("/", 1)[1])]]
-        return {"encoding": "base64", "content": base64.b64encode(content).decode()}
-
-    monkeypatch.setattr(GitHubSource, "_request_json", fake_request)
+    gitmodules = (
+        b'[submodule "templates"]\n\tpath = templates\n'
+        b"\turl = https://github.com/owner/repo-templates.git\n"
+    )
+    fake_github.add(
+        "owner/repo",
+        {"registry/repo-templates.yaml": REGISTRY.encode(), ".gitmodules": gitmodules},
+        {"templates": "sub-sha"},
+    )
+    fake_github.add(
+        "owner/repo-templates", {f"core/{path}": text.encode() for path, text in FILES.items()}
+    )
     source = GitHubSource("owner", "repo")
-    requested.clear()
+    fake_github.clear()
 
     assert load_template_catalog(source) == local
-    assert len(requested) == 1 + len(local)  # repo-templates.yaml and each template.toml
+    assert len(fake_github.api) == 1 + len(local)  # repo-templates.yaml and each template.toml
 
 
 def test_rate_limit_error_names_the_token(monkeypatch: pytest.MonkeyPatch) -> None:

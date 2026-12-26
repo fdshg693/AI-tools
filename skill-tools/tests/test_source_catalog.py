@@ -62,28 +62,6 @@ def _write_policy_files(
         (policy_dir / ".skill-tools").write_text(body, encoding="utf-8")
 
 
-def _install_fake_github(monkeypatch: pytest.MonkeyPatch, blobs: dict[str, bytes]) -> None:
-    paths = tuple(sorted(PurePosixPath(name) for name in blobs))
-    sha_by_path = {path: f"blob-{index}" for index, path in enumerate(paths)}
-
-    def fake_request(self: GitHubSource, url: str):
-        if "/commits/" in url:
-            return {"sha": "commit-sha"}
-        if "/git/trees/" in url:
-            return {
-                "truncated": False,
-                "tree": [
-                    {"type": "blob", "path": path.as_posix(), "sha": sha_by_path[path]}
-                    for path in paths
-                ],
-            }
-        sha = url.rsplit("/", 1)[-1]
-        path = next(path for path in paths if sha_by_path[path] == sha)
-        return {"encoding": "base64", "content": base64.b64encode(blobs[path.as_posix()]).decode()}
-
-    monkeypatch.setattr(GitHubSource, "_request_json", fake_request)
-
-
 def test_local_catalog_uses_both_layouts_and_excludes_unregistered_and_env(tmp_path: Path) -> None:
     root = make_repository(tmp_path / "source")
     source = LocalSource(root)
@@ -140,33 +118,11 @@ def test_duplicate_short_name_requires_canonical_id(tmp_path: Path) -> None:
         select_records(records, ["alpha"])
 
 
-def test_github_catalog_matches_local_catalog(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_github_catalog_matches_local_catalog(fake_github, tmp_path: Path) -> None:
     root = make_repository(tmp_path / "source")
     local_source = LocalSource(root)
     paths = local_source.list_files((PurePosixPath("plugins"), PurePosixPath("ai-tools.yaml")))
-    blobs = {path: local_source.read_file(path) for path in paths}
-    blobs[PurePosixPath("ai-tools.yaml")] = CATALOG.encode()
-    paths = tuple(sorted(blobs))
-    sha_by_path = {path: f"blob-{index}" for index, path in enumerate(paths)}
-
-    def fake_request(self: GitHubSource, url: str):
-        if "/commits/" in url:
-            return {"sha": "commit-sha"}
-        if "/git/trees/" in url:
-            return {
-                "truncated": False,
-                "tree": [
-                    {"type": "blob", "path": path.as_posix(), "sha": sha_by_path[path]}
-                    for path in paths
-                ],
-            }
-        sha = url.rsplit("/", 1)[-1]
-        path = next(path for path, blob_sha in sha_by_path.items() if blob_sha == sha)
-        return {"encoding": "base64", "content": base64.b64encode(blobs[path]).decode()}
-
-    monkeypatch.setattr(GitHubSource, "_request_json", fake_request)
+    fake_github.add("owner/repo", {path.as_posix(): local_source.read_file(path) for path in paths})
     remote = GitHubSource("owner", "repo", "main")
     assert discover_catalog(remote) == discover_catalog(local_source)
     assert remote.fingerprint["commit"] == "commit-sha"
@@ -231,22 +187,20 @@ def test_include_rescue_skips_symlinks(tmp_path: Path) -> None:
     assert PurePosixPath(".env") not in records[0].files
 
 
-def test_github_catalog_applies_excludes_and_include_to_tree(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_github_catalog_applies_excludes_and_include_to_tree(fake_github) -> None:
     base = {
         "ai-tools.yaml": CATALOG.encode(),
         "plugins/one/skills/alpha/SKILL.md": _skill("alpha"),
         "plugins/one/skills/alpha/.env": b"SECRET=tree-only\n",
         "plugins/two/beta/SKILL.md": _skill("beta"),
     }
-    _install_fake_github(monkeypatch, base)
+    fake_github.add("owner/repo", base)
     remote = GitHubSource("owner", "repo", "main")
     assert discover_catalog(remote)[0].files == (PurePosixPath("SKILL.md"),)
 
     with_include = dict(base)
     with_include["tools/skill-tools/.skill-tools"] = b"include:\n  - .env\n"
-    _install_fake_github(monkeypatch, with_include)
+    fake_github.add("owner/repo", with_include)
     remote = GitHubSource("owner", "repo", "main")
     # GitHub can only include files that exist in the tree; the include restores
     # the committed ``.env`` (no untracked rescue exists for remote sources).
@@ -368,67 +322,29 @@ def test_display_skill_path_uses_source_kind() -> None:
     )
 
 
-def _install_fake_github_repos(
-    monkeypatch: pytest.MonkeyPatch,
-    repos: dict[str, tuple[dict[str, bytes], dict[str, str]]],
-) -> list[str]:
-    """repos: "owner/repo" -> (blobs, gitlinks path -> commit sha). Returns requested URLs."""
-    requested: list[str] = []
-    blob_sha: dict[tuple[str, str], str] = {}
-    blob_content: dict[str, bytes] = {}
-    for name, (blobs, _links) in repos.items():
-        for path, content in blobs.items():
-            sha = f"blob{len(blob_content)}"
-            blob_sha[(name, path)] = sha
-            blob_content[sha] = content
-
-    def fake_request(self: GitHubSource, url: str):
-        requested.append(url)
-        if "/commits/" in url:
-            return {"sha": "commit-sha"}
-        repo = url.split("/repos/", 1)[1].split("/git/", 1)[0]
-        blobs, links = repos[repo]
-        if "/git/trees/" in url:
-            tree = [{"type": "blob", "path": p, "sha": blob_sha[(repo, p)]} for p in sorted(blobs)]
-            tree += [{"type": "commit", "path": p, "sha": sha} for p, sha in links.items()]
-            return {"truncated": False, "tree": tree}
-        content = blob_content[url.rsplit("/", 1)[-1]]
-        return {"encoding": "base64", "content": base64.b64encode(content).decode()}
-
-    monkeypatch.setattr(GitHubSource, "_request_json", fake_request)
-    return requested
-
-
-def test_github_source_follows_submodules(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_github_source_follows_submodules(fake_github) -> None:
     gitmodules = (
         b'[submodule "plugins"]\n\tpath = plugins\n'
         b"\turl = https://github.com/owner/repo-plugins.git\n"
         b'[submodule "extra"]\n\tpath = extra\n\turl = ../repo-extra\n'
     )
-    requested = _install_fake_github_repos(
-        monkeypatch,
-        {
-            "owner/repo": (
-                {"ai-tools.yaml": CATALOG.encode(), ".gitmodules": gitmodules},
-                {"plugins": "plugins-sha", "extra": "extra-sha"},
-            ),
-            "owner/repo-plugins": (
-                {
-                    "one/skills/alpha/SKILL.md": _skill("alpha"),
-                    "two/beta/SKILL.md": _skill("beta"),
-                },
-                {},
-            ),
-            "owner/repo-extra": ({"note.md": b"x\n"}, {}),
-        },
+    fake_github.add(
+        "owner/repo",
+        {"ai-tools.yaml": CATALOG.encode(), ".gitmodules": gitmodules},
+        {"plugins": "plugins-sha", "extra": "extra-sha"},
     )
+    fake_github.add(
+        "owner/repo-plugins",
+        {"one/skills/alpha/SKILL.md": _skill("alpha"), "two/beta/SKILL.md": _skill("beta")},
+    )
+    fake_github.add("owner/repo-extra", {"note.md": b"x\n"})
     remote = GitHubSource("owner", "repo", "main")
     assert remote.list_files((PurePosixPath("extra"),)) == (PurePosixPath("extra/note.md"),)
     records = discover_catalog(remote)
     assert sorted(record.name for record in records) == ["alpha", "beta"]
     assert remote.read_file(PurePosixPath("plugins/one/skills/alpha/SKILL.md")) == _skill("alpha")
-    assert any("/repos/owner/repo-plugins/git/trees/plugins-sha" in url for url in requested)
-    assert any("/repos/owner/repo-extra/git/trees/extra-sha" in url for url in requested)
+    assert any("/repos/owner/repo-plugins/git/trees/plugins-sha" in url for url in fake_github.api)
+    assert any("/repos/owner/repo-extra/git/trees/extra-sha" in url for url in fake_github.api)
 
 
 @pytest.mark.parametrize(
@@ -443,12 +359,12 @@ def test_github_source_follows_submodules(monkeypatch: pytest.MonkeyPatch) -> No
     ],
 )
 def test_github_source_refuses_unresolvable_submodules(
-    monkeypatch: pytest.MonkeyPatch, gitmodules: bytes | None, message: str
+    fake_github, gitmodules: bytes | None, message: str
 ) -> None:
     blobs = {"ai-tools.yaml": CATALOG.encode()}
     if gitmodules is not None:
         blobs[".gitmodules"] = gitmodules
-    _install_fake_github_repos(monkeypatch, {"owner/repo": (blobs, {"plugins": "sha"})})
+    fake_github.add("owner/repo", blobs, {"plugins": "sha"})
     with pytest.raises(SourceError, match=message):
         GitHubSource("owner", "repo", "main")
 
