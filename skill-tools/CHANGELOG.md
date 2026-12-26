@@ -8,6 +8,12 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.31.11 - 2026-12-26
+
+### Changed
+
+- `index search` の語彙検索が、本文に加えて名前と説明も見る。今までスキルの名前と説明は意味検索だけが使っていた。日本語の質問では、ひらがなだけの区切り（「から」「する」など）を順位付けに使わず、「PDFから」の `PDF` や `translate_prompt` の `prompt` のような語も一致する。結果の順位は変わる。インデックスの作り直しは要らない。
+
 ## 0.31.9 - 2026-12-26
 
 ### Changed

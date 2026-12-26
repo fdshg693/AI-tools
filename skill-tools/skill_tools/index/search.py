@@ -19,7 +19,12 @@ from .entries import ENTRY_KINDS
 from ..models import EmbeddingError, SearchResult
 from ..source import display_skill_path
 
-_TOKEN = re.compile(r"\w+", re.UNICODE)
+_CJK = "\u3005\u3040-\u30ff\u3400-\u9fff"
+# A run of Japanese, or a run of other letters and digits: "PDFから" holds the word "pdf".
+_TOKEN = re.compile(rf"[{_CJK}]+|[^\W_{_CJK}]+")
+_CJK_START = re.compile(rf"[{_CJK}]")
+_HIRAGANA_ONLY = re.compile(r"[\u3040-\u309f]+")
+_LEXICAL_FIELDS = ("lexicalText", "name", "description")
 _SNIPPET_LIMIT = 240
 _RRF_K = 60
 
@@ -39,11 +44,22 @@ def cosine_similarity(left: Sequence[float], right: Sequence[float]) -> float:
 def _tokens(text: str) -> list[str]:
     result: list[str] = []
     for token in _TOKEN.findall(text.casefold()):
-        if any("\u3040" <= char <= "\u30ff" or "\u3400" <= char <= "\u9fff" for char in token):
+        if _CJK_START.match(token):
             result.extend(token[index : index + 2] for index in range(max(1, len(token) - 1)))
         else:
             result.append(token)
     return result
+
+
+def _query_tokens(query: str) -> list[str]:
+    """The query's distinct terms, without Japanese pairs that match almost any text.
+
+    A pair of hiragana is mostly particles and inflections ("から", "する"). A query made
+    only of such pairs keeps them all.
+    """
+
+    tokens = sorted(set(_tokens(query)))
+    return [token for token in tokens if not _HIRAGANA_ONLY.fullmatch(token)] or tokens
 
 
 def _tie_break(row: Mapping[str, Any]) -> tuple[int, str]:
@@ -53,35 +69,40 @@ def _tie_break(row: Mapping[str, Any]) -> tuple[int, str]:
 
 
 def _bm25_scores(query: str, rows: Sequence[Mapping[str, Any]]) -> list[tuple[int, float]]:
-    query_terms = sorted(set(_tokens(query)))
-    documents = [_tokens(row["lexicalText"]) for row in rows]
-    if not query_terms:
-        return []
-    average_length = sum(map(len, documents)) / max(1, len(documents))
-    scores: list[tuple[int, float]] = []
-    for term in query_terms:
-        frequencies = [document.count(term) for document in documents]
-        document_frequency = sum(frequency > 0 for frequency in frequencies)
-        if not document_frequency:
-            continue
-        inverse_frequency = math.log(
-            1 + (len(documents) - document_frequency + 0.5) / (document_frequency + 0.5)
-        )
-        for index, frequency in enumerate(frequencies):
-            if frequency == 0:
-                continue
-            length_norm = 1.5 * (1 - 0.75 + 0.75 * len(documents[index]) / max(1, average_length))
-            scores.append((index, inverse_frequency * frequency * 2.5 / (frequency + length_norm)))
+    """Rank rows by the sum of their body, name, and description scores.
+
+    Each field is scored on its own, so a match in a short name or description is not
+    diluted by a long body.
+    """
+
+    query_terms = _query_tokens(query)
     totals: dict[int, float] = {}
-    for index, score in scores:
-        totals[index] = totals.get(index, 0.0) + score
+    for field in _LEXICAL_FIELDS:
+        documents = [_tokens(row[field]) for row in rows]
+        average_length = sum(map(len, documents)) / max(1, len(documents))
+        for term in query_terms:
+            frequencies = [document.count(term) for document in documents]
+            document_frequency = sum(frequency > 0 for frequency in frequencies)
+            if not document_frequency:
+                continue
+            inverse_frequency = math.log(
+                1 + (len(documents) - document_frequency + 0.5) / (document_frequency + 0.5)
+            )
+            for index, frequency in enumerate(frequencies):
+                if frequency == 0:
+                    continue
+                length_norm = 1.5 * (
+                    1 - 0.75 + 0.75 * len(documents[index]) / max(1, average_length)
+                )
+                score = inverse_frequency * frequency * 2.5 / (frequency + length_norm)
+                totals[index] = totals.get(index, 0.0) + score
     return sorted(totals.items(), key=lambda item: (-item[1], _tie_break(rows[item[0]])))
 
 
 def _snippet(text: str, query: str) -> str | None:
     flat = re.sub(r"\s+", " ", text).strip()
     folded = flat.casefold()
-    positions = [folded.find(token) for token in _tokens(query) if folded.find(token) >= 0]
+    positions = [folded.find(token) for token in _query_tokens(query) if folded.find(token) >= 0]
     if not positions:
         return None
     start_at = min(positions)

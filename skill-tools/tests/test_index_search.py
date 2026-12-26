@@ -19,7 +19,7 @@ from skill_tools.index import (
     write_index,
 )
 from skill_tools.models import IndexEntry, IndexError
-from skill_tools.index.search import search_index, search_path
+from skill_tools.index.search import _bm25_scores, search_index, search_path
 from skill_tools.source import LocalSource, display_skill_path
 
 
@@ -441,3 +441,58 @@ def test_build_writes_no_index_when_a_submodule_cannot_be_fetched(
     fake_github.limited_trees.clear()
     assert main(build, cwd=tmp_path, embedder=embedder) == 0
     assert "(skills: 2, hooks: 1, tools: 3, templates: 0)" in capsys.readouterr().out
+
+
+def _lexical_order(query: str, *documents: tuple[str, str, str]) -> list[str]:
+    """Names in lexical order, for ``(name, description, body)`` documents."""
+
+    rows = [
+        {
+            "kind": "skill",
+            "canonicalId": name,
+            "name": name,
+            "description": description,
+            "lexicalText": body,
+        }
+        for name, description, body in documents
+    ]
+    return [rows[index]["name"] for index, _ in _bm25_scores(query, rows)]
+
+
+_LEXICAL_DOCUMENTS = (
+    ("plans", "機能を足す前に実装プランを書き、状態を更新しながら実行する。", "手順と書式の検査。"),
+    ("gh-pr", "Create, check, and merge a pull request with gh.", "変更を push する。"),
+    ("doc-transcription", "Extracts text from one local PDF file.", "PDFの文字を取り出す。"),
+    ("translate_prompt", "送信された文を英訳する", "translate_prompt\naim"),
+    (
+        "chat-apps",
+        "Answers questions about chat apps.",
+        "使い方のまとめ。設定の変え方、画面の見方、共有のやり方から選ぶ。" * 20,
+    ),
+    ("subagents", "Splits work.", "Open a task, commit to a plan, and wait for a reply. " * 20),
+)
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("プランの書き方", "plans"),
+        ("PDFから文字を取り出す", "doc-transcription"),
+        ("merge a pull request", "gh-pr"),
+        ("translate prompt", "translate_prompt"),
+    ],
+)
+def test_lexical_search_puts_the_matching_item_first(query: str, expected: str) -> None:
+    assert _lexical_order(query, *_LEXICAL_DOCUMENTS)[0] == expected
+
+
+def test_lexical_search_ignores_hiragana_pairs_unless_the_query_has_nothing_else() -> None:
+    documents = (("a", "d", "ここから始める"), ("b", "d", "鮮度の確認"))
+    assert _lexical_order("鮮度から", *documents) == ["b"]
+    assert _lexical_order("から", *documents) == ["a"]
+
+
+def test_lexical_search_reads_the_name_and_description() -> None:
+    documents = (("alpha", "converts audio", "body"), ("beta", "other", "body"))
+    assert _lexical_order("audio", *documents) == ["alpha"]
+    assert _lexical_order("beta", *documents) == ["beta"]

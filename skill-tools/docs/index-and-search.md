@@ -6,7 +6,7 @@
 
 インデックスには 4 種類の項目が入り、`index search` は全種類をまとめて順位付けします。`--kind skill|hook|tool|template` で絞れます（繰り返し指定可。例: `--kind hook --kind tool`）。絞り込みは順位付けの前に行うので、`--kind skill` の順位とスコアはほかの種類の影響を受けません。
 
-| `kind`     | 入るもの                                                        | `canonicalId`                        | 語彙検索に使う文                                     | 導入                                          |
+| `kind`     | 入るもの                                                        | `canonicalId`                        | 語彙検索に使う本文                                   | 導入                                          |
 | ---------- | --------------------------------------------------------------- | ------------------------------------ | ---------------------------------------------------- | --------------------------------------------- |
 | `skill`    | `ai-tools.yaml` に登録されたスキル                              | source repo 相対の `SKILL.md` のパス | `SKILL.md` の本文                                    | `skills install <canonicalId>`                |
 | `hook`     | フックカタログのうち配布するもの（`distributable: false` 以外） | フック ID                            | ID・説明・対応エージェント・必要なツール             | `hooks install --agent <agent> <canonicalId>` |
@@ -31,6 +31,6 @@
 
 **本文検索は埋め込みAPIへ送信しません。** `SKILL.md`本文と、ツール・テンプレートの`README.md`はローカルindex内のlexicalデータにだけ保存し、APIへ送るのは各項目のname/description（build時）と検索query（search時）です。indexは`index.path`で指定したローカルcacheなので、本文を破棄する場合はそのindexファイルを削除してください。本文が1 MiBを超える項目は語彙検索の対象外になり、IDと上限をstderrに警告します。旧schema indexは検索できず、`index build`で明示的に再構築してください。
 
-`index search`はpure-Python BM25によるcasefold済みUnicode語彙検索と既存意味検索をReciprocal Rank Fusion（RRF）で統合します。語彙一致のない意味検索結果ではsnippetを空にします。スコアはRRFの値で、最大でも約0.033（`2 / 61`）です。類似度ではないので、値の大きさで足切りせず、順位と内容で判断してください。全文本文はsearch outputやrun logへ出しません。
+`index search`はpure-Python BM25によるcasefold済みUnicode語彙検索と既存意味検索をReciprocal Rank Fusion（RRF）で統合します。語彙検索は本文・名前・説明をそれぞれ採点して足し合わせます。日本語は 2 文字ずつに区切り、質問のうちひらがなだけの区切り（「から」「する」など）は、ほかに語があれば使いません。語彙一致のない意味検索結果ではsnippetを空にします。スコアはRRFの値で、最大でも約0.033（`2 / 61`）です。類似度ではないので、値の大きさで足切りせず、順位と内容で判断してください。全文本文はsearch outputやrun logへ出しません。
 
 `--json` の検索結果は `kind` / `score` / `canonicalId` / `path` / `name` / `description` / `tool` / `plugin` / `status` / `snippet` / `inSourceCatalog` を含みます。`tool`（対応 AI ツール。CLI ツールの名前ではありません）・`plugin`・`status` はスキル以外では `null` です。フックには `agents`（対応エージェント）、ツールには `install`（導入コマンド）、テンプレートには `version`・`installTo`（既定の導入先）・`bundle`（一緒に入る部品。0.30.0 より前に作ったインデックスには無いので、`index build` をし直すと出ます）が付きます。`path` は local source なら絶対パス、GitHub source なら blob URL です。`canonicalId`の形は上の表のとおりで、snippetは最大240文字です。table mode の列順は `score`、`kind`、`canonical_id`、`path`、`name`、`snippet` です。
