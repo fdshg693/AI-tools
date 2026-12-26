@@ -203,7 +203,8 @@ def test_github_source_reads_submodule_templates_from_one_archive(
     fake_github.clear()
 
     assert load_template_catalog(source) == local
-    assert fake_github.api == []
+    assert fake_github.trees == ["owner/repo-templates"]
+    assert fake_github.blobs == []
     # The umbrella's archive was already read for .gitmodules.
     assert fake_github.archives == [
         "https://github.com/owner/repo-templates/archive/sub-sha.tar.gz"

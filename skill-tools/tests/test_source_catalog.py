@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from skill_tools.catalog import discover_catalog, read_skill_header, select_records
-from skill_tools.models import CatalogError, SourceError
+from skill_tools.models import CatalogError, SourceError, SourceUnavailableError
 from skill_tools.source import GitHubSource, LocalSource, display_skill_path
 
 CATALOG = """\
@@ -533,18 +533,22 @@ def test_github_source_visits_submodules_in_path_order(monkeypatch: pytest.Monke
         {"modules": gitmodules},
     )
     remote = GitHubSource("owner", "repo", "main")
-    assert requested == [
+    opened = [
         f"{_API}/repo/commits/main",
         f"{_API}/repo/git/trees/root?recursive=1",
         f"{_API}/repo/git/blobs/modules",
-        f"{_API}/ra/git/trees/sha-a?recursive=1",
-        f"{_API}/rb/git/trees/sha-b?recursive=1",
     ]
+    assert requested == opened
     assert remote.list_files((PurePosixPath(),)) == (
         PurePosixPath(".gitmodules"),
         PurePosixPath("a/x"),
         PurePosixPath("b/x"),
     )
+    assert requested == [
+        *opened,
+        f"{_API}/ra/git/trees/sha-a?recursive=1",
+        f"{_API}/rb/git/trees/sha-b?recursive=1",
+    ]
 
 
 def test_github_source_rejects_path_shared_with_submodule(
@@ -560,9 +564,12 @@ def test_github_source_rejects_path_shared_with_submodule(
         },
         {"modules": b'[submodule "sub"]\npath = sub\nurl = ../child\n'},
     )
-    with pytest.raises(SourceError) as caught:
-        GitHubSource("owner", "repo", "main")
-    assert str(caught.value) == "GitHub tree contains duplicate file path: sub/x"
+    remote = GitHubSource("owner", "repo", "main")
+    with pytest.raises(SourceUnavailableError) as caught:
+        remote.read_file(PurePosixPath("sub/x"))
+    assert str(caught.value) == (
+        "could not read submodule sub: GitHub tree contains duplicate file path: sub/x"
+    )
 
 
 def _nested_trees(levels: int) -> dict[str, object]:
@@ -590,9 +597,12 @@ def test_github_source_refuses_fourth_submodule_level(monkeypatch: pytest.Monkey
     # No .gitmodules at the deepest level: the depth check must still come first.
     trees["level3"] = {"tree": [_commit("sub", "level4")]}
     _install_fake_github_responses(monkeypatch, trees, _NESTED_MODULES)
-    with pytest.raises(SourceError) as caught:
-        GitHubSource("owner", "repo", "main")
-    assert str(caught.value) == "submodules nested deeper than 3 levels"
+    remote = GitHubSource("owner", "repo", "main")
+    with pytest.raises(SourceUnavailableError) as caught:
+        remote.list_files((PurePosixPath(),))
+    assert str(caught.value) == (
+        "could not read submodule sub/sub/sub: submodules nested deeper than 3 levels"
+    )
 
 
 def test_github_source_names_nested_submodule_missing_from_gitmodules(
@@ -601,9 +611,63 @@ def test_github_source_names_nested_submodule_missing_from_gitmodules(
     trees = _nested_trees(1)
     trees["level1"] = {"tree": [_blob(".gitmodules", "modules"), _commit("other", "x")]}
     _install_fake_github_responses(monkeypatch, trees, _NESTED_MODULES)
-    with pytest.raises(SourceError) as caught:
-        GitHubSource("owner", "repo", "main")
-    assert str(caught.value) == "submodule sub/other is missing from .gitmodules"
+    remote = GitHubSource("owner", "repo", "main")
+    with pytest.raises(SourceUnavailableError) as caught:
+        remote.list_files((PurePosixPath("sub"),))
+    assert str(caught.value) == (
+        "could not read submodule sub: submodule sub/other is missing from .gitmodules"
+    )
+
+
+def test_submodule_trees_are_fetched_when_a_path_touches_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requested = _install_fake_github_responses(monkeypatch, _nested_trees(3), _NESTED_MODULES)
+
+    def trees() -> list[str]:
+        found = [url.split("/git/trees/")[1] for url in requested if "/git/trees/" in url]
+        return [name.removesuffix("?recursive=1") for name in found]
+
+    remote = GitHubSource("owner", "repo", "main")
+    assert remote.list_files((PurePosixPath(".gitmodules"), PurePosixPath("submarine"))) == (
+        PurePosixPath(".gitmodules"),
+    )
+    assert trees() == ["root"]
+    # Each level is decided on its own: this file is in the first one.
+    remote.read_file(PurePosixPath("sub/.gitmodules"))
+    assert trees() == ["root", "level1"]
+    # A root above submodules needs all of them.
+    assert len(remote.list_files((PurePosixPath("sub"),))) == 3
+    assert trees() == ["root", "level1", "level2", "level3"]
+    remote.list_files((PurePosixPath(),))
+    assert len(trees()) == 4
+
+
+def test_a_failed_submodule_tree_is_never_read_as_missing_files(
+    fake_github, tmp_path, make_repo
+) -> None:
+    root = make_repo(tmp_path / "source")
+    fake_github.add_directory(root, ["plugins", "site", "tools"])
+    fake_github.limited_trees |= {"o/plugins", "o/site"}
+    remote = GitHubSource("o", "r", "main")
+    skill = PurePosixPath("plugins/one/skills/alpha/SKILL.md")
+    message = "could not read submodule plugins: .*set GITHUB_TOKEN"
+    for read in (
+        lambda: remote.list_files((skill,)),
+        lambda: remote.read_file(skill),
+        lambda: remote.list_files((PurePosixPath(),)),
+    ):
+        with pytest.raises(SourceUnavailableError, match=message) as caught:
+            read()
+        assert not isinstance(caught.value, SourceError)
+    assert fake_github.trees == ["o/r", "o/plugins"]  # not asked for again
+    assert remote.list_files((PurePosixPath("tools/alpha-tool"),))
+
+    # site-overrides.yaml is optional, but whether it exists is unknown here.
+    fake_github.limited_trees.remove("o/plugins")
+    remote = GitHubSource("o", "r", "main")
+    with pytest.raises(SourceUnavailableError, match="submodule site"):
+        discover_catalog(remote)
 
 
 @pytest.mark.parametrize(

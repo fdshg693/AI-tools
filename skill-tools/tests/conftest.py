@@ -6,9 +6,11 @@ import hashlib
 import io
 import json
 import tarfile
+import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from email.message import Message
 from pathlib import Path
 
 import pytest
@@ -213,12 +215,14 @@ class FakeGitHub:
 
     ``api`` and ``archives`` keep the requested URLs apart, because only the API counts
     against the rate limit. ``archive_bodies`` replaces the archive of a repository with
-    other bytes, or with an exception to raise.
+    other bytes, or with an exception to raise. The tree of a repository in
+    ``limited_trees`` is refused as if the rate limit were used up.
     """
 
     def __init__(self) -> None:
         self.repos: dict[str, tuple[dict[str, bytes], dict[str, str]]] = {}
         self.archive_bodies: dict[str, bytes | Exception] = {}
+        self.limited_trees: set[str] = set()
         self.api: list[str] = []
         self.archives: list[str] = []
 
@@ -229,9 +233,38 @@ class FakeGitHub:
 
         self.repos[name] = (dict(files), dict(links or {}))
 
+    def add_directory(self, root: Path, submodules: Sequence[str]) -> tuple[str, ...]:
+        """Hold ``root`` as ``o/r``, with each of its ``submodules`` as the repository ``o/<name>``.
+
+        Returns the arguments that make it the source of a command.
+        """
+
+        files = {
+            path.relative_to(root).as_posix(): path.read_bytes()
+            for path in root.rglob("*")
+            if path.is_file()
+        }
+        for name in submodules:
+            inside = [path for path in files if path.startswith(f"{name}/")]
+            self.add(
+                f"o/{name}", {path.removeprefix(f"{name}/"): files.pop(path) for path in inside}
+            )
+        files[".gitmodules"] = "".join(
+            f'[submodule "{name}"]\n\tpath = {name}\n\turl = ../{name}\n' for name in submodules
+        ).encode()
+        self.add("o/r", files, {name: f"{name}-sha" for name in submodules})
+        return ("--source", "github", "--github-owner", "o", "--github-repo", "r")
+
     @property
     def blobs(self) -> list[str]:
         return [url for url in self.api if "/git/blobs/" in url]
+
+    @property
+    def trees(self) -> list[str]:
+        """The ``owner/repo`` of every tree request, in order."""
+
+        found = [url for url in self.api if "/git/trees/" in url]
+        return ["/".join(url.split("/repos/")[1].split("/")[:2]) for url in found]
 
     def archive(self, name: str) -> bytes:
         """The tar.gz of ``owner/repo``, below one top directory as on GitHub."""
@@ -267,6 +300,10 @@ class FakeGitHub:
             return {"sha": "commit-sha"}
         files, links = self.repos[name]
         if rest.startswith("git/trees/"):
+            if name in self.limited_trees:
+                headers = Message()
+                headers["X-RateLimit-Remaining"] = "0"
+                raise urllib.error.HTTPError(rest, 403, "x", headers, io.BytesIO(b"{}"))
             tree = [
                 {"type": "blob", "path": path, "mode": "100644", "sha": git_blob_sha(content)}
                 for path, content in sorted(files.items())

@@ -5,6 +5,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
+from skill_tools.cli import main
 from skill_tools.hooks.catalog import filter_hooks, load_hook_catalog, parse_hook_catalog
 from skill_tools.models import CatalogError
 from skill_tools.source import LocalSource
@@ -174,3 +175,26 @@ def test_copilot_registration_accepts_matcher_and_timeout(hook_catalog: dict) ->
     agents["copilot"]["registrations"] = [{"event": "agentStop", "statusMessage": "x"}]
     with pytest.raises(CatalogError, match="unknown keys: statusMessage"):
         parse_hook_catalog(catalog, PurePosixPath("hooks/generated/catalog.json"))
+
+
+def test_a_catalog_in_an_unfetched_submodule_is_a_source_error(
+    tmp_path: Path, make_repo, make_hook_repo, write_config, isolated_home, fake_github, capsys
+) -> None:
+    source = make_hook_repo(make_repo(tmp_path / "source"))
+    config = write_config(tmp_path / "cfg.yaml", source, tmp_path / "index.json")
+    github = (
+        "--config",
+        str(config),
+        *fake_github.add_directory(source, ["plugins", "hooks", "tools"]),
+    )
+    project = tmp_path / "project"
+    project.mkdir()
+    assert main(["hooks", "list", *github], cwd=project) == 0
+    assert fake_github.trees == ["o/r", "o/hooks"]  # only what the command reads
+    capsys.readouterr()
+
+    fake_github.limited_trees.add("o/hooks")
+    for command in (["list"], ["install", "--agent", "claude", "nested_rules"]):
+        assert main(["hooks", *command, *github], cwd=project) == 3
+        assert "could not read submodule hooks" in capsys.readouterr().err
+    assert not (project / ".claude").exists()

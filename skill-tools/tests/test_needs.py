@@ -607,3 +607,23 @@ def test_tools_install_names_the_skills_that_use_the_tool(env, monkeypatch) -> N
     out = env.ok("tools", "install", "alpha-tool", "beta-tool")
     assert "note: skills that use alpha-tool: alpha, beta" in out
     assert "use beta-tool" not in out
+
+
+def test_unfetched_hook_catalog_stops_before_writing_but_not_after(env, fake_github) -> None:
+    env.skill(ALPHA, hooks="nested_rules")
+    github = fake_github.add_directory(env.source, ["plugins", "hooks", "tools"])
+    fake_github.limited_trees.add("o/hooks")
+
+    code, _, err = env.run("skills", "install", "--agent", "claude", "alpha", *github)
+    assert code == 3
+    assert "could not read submodule hooks" in err
+    assert not (env.project / ".claude").exists()
+    assert env.managed() == set()
+
+    # Here the hook catalog is only read for the closing warnings.
+    out = env.ok("skills", "install", "--no-deps", "--agent", "claude", "alpha", *github)
+    assert "could not check which agents the needed hooks support" in out
+    assert HOOK_FIX in out
+    assert env.managed() == {ALPHA}
+
+    assert env.run("status", *github)[0] == 3

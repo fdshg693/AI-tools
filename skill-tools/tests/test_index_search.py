@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from skill_tools.catalog import discover_catalog
+from skill_tools.cli import main
 from skill_tools.index import (
     index_age,
     is_fresh,
@@ -420,3 +421,23 @@ def test_a_kind_without_rows_gives_no_results_and_an_unknown_kind_is_rejected(
     assert search_index("notify", skills_only, kinds=["hook"], embedder=embedder) == []
     with pytest.raises(ValueError, match="kinds"):
         search_index("notify", skills_only, kinds=["workflow"], embedder=embedder)
+
+
+def test_build_writes_no_index_when_a_submodule_cannot_be_fetched(
+    tmp_path: Path, make_repo, make_hook_repo, write_config, embedder, fake_github, capsys
+) -> None:
+    source = make_hook_repo(make_repo(tmp_path / "source"))
+    index = tmp_path / "index.json"
+    config = write_config(tmp_path / "cfg.yaml", source, index)
+    github = fake_github.add_directory(source, ["plugins", "hooks", "tools"])
+    build = ["index", "build", "--config", str(config), *github]
+
+    # Unlike a kind whose files are not there, this one is not left out of the index.
+    fake_github.limited_trees.add("o/hooks")
+    assert main(build, cwd=tmp_path, embedder=embedder) == 3
+    assert "could not read submodule hooks" in capsys.readouterr().err
+    assert not index.exists()
+
+    fake_github.limited_trees.clear()
+    assert main(build, cwd=tmp_path, embedder=embedder) == 0
+    assert "(skills: 2, hooks: 1, tools: 3, templates: 0)" in capsys.readouterr().out

@@ -584,3 +584,21 @@ def test_patch_with_the_source_clone_gone_leaves_files_out(env, tmp_path, capsys
     err = capsys.readouterr().err
     assert "its source cannot be read" in err
     assert "references/guide.md: base unavailable" in err
+
+
+def test_patch_stops_when_the_submodule_of_the_skill_cannot_be_fetched(
+    env, fake_github, capsys
+) -> None:
+    source, project, config = env
+    fake_github.add_directory(source, ["plugins"])
+    _as_github(project, "commit-sha")
+    (_installed(project) / "references" / "guide.md").write_text("better\n", encoding="utf-8")
+    assert _upstream(config, project, "alpha", "--patch") == 0
+    assert "+better" in capsys.readouterr().out
+
+    # Not "base unavailable": that would leave the change out and still succeed.
+    fake_github.limited_trees.add("o/plugins")
+    assert _upstream(config, project, "alpha", "--patch") == 3
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "could not read submodule plugins" in captured.err

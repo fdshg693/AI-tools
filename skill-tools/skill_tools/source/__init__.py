@@ -16,7 +16,7 @@ from pathlib import Path, PurePosixPath
 from typing import Protocol
 
 from ..install.policy import DEFAULT_EXCLUDED_DIRECTORIES, BundlePolicy
-from ..models import SourceError
+from ..models import SourceError, SourceUnavailableError
 from ..fs_links import is_link_like
 from .github_archive import USER_AGENT, ArchiveError, RepoCommit, read_archive
 from .github_tree import parse_tree_response
@@ -87,6 +87,12 @@ def _parse_gitmodules(text: str) -> dict[str, str]:
         for section in sections
         if section.get("path") and section.get("url")
     }
+
+
+def _overlap(one: PurePosixPath, other: PurePosixPath) -> bool:
+    """Whether one path is the other or above it."""
+
+    return one.is_relative_to(other) or other.is_relative_to(one)
 
 
 class CatalogSource(Protocol):
@@ -347,9 +353,14 @@ class GitHubSource:
 
     Submodules (gitlinks) are followed: their files appear under the submodule
     path and are read from the submodule's GitHub repository at the recorded
-    commit. The first read in a repository downloads the archive of its commit, and
-    later reads come from memory; files the archive does not hold unchanged are read
-    from the blob API. Set ``GITHUB_TOKEN`` to raise the API rate limit.
+    commit. ``.gitmodules`` is checked for all submodules at once, but a submodule's
+    tree is only fetched when a path in or above it is first asked for. When that
+    fails, every such path raises ``SourceUnavailableError``: leaving the files out
+    would look like a source without them.
+
+    The first read in a repository downloads the archive of its commit, and later
+    reads come from memory; files the archive does not hold unchanged are read from
+    the blob API. Set ``GITHUB_TOKEN`` to raise the API rate limit.
     """
 
     def __init__(self, owner: str, repository: str, ref: str = "main") -> None:
@@ -366,6 +377,9 @@ class GitHubSource:
         # Repositories whose archive has not been requested yet -> path in it -> blob sha
         self._unread: dict[RepoCommit, dict[PurePosixPath, str]] = {}
         self._contents: dict[str, bytes] = {}  # blob sha -> content
+        # Submodules whose tree is not loaded: path -> (repository, depth)
+        self._pending: dict[PurePosixPath, tuple[RepoCommit, int]] = {}
+        self._failed: dict[PurePosixPath, SourceUnavailableError] = {}
         self._load_tree(RepoCommit(owner, repository, self.commit_sha), PurePosixPath(), 0)
 
     @property
@@ -426,6 +440,8 @@ class GitHubSource:
         return sha
 
     def _load_tree(self, repo: RepoCommit, prefix: PurePosixPath, depth: int) -> None:
+        """Load one repository's tree and note its submodules in ``_pending``."""
+
         data = self._request_json(f"{repo.api}/git/trees/{repo.commit}?recursive=1")
         blobs, gitlinks = parse_tree_response(data)
         for path, sha in blobs.items():
@@ -448,13 +464,32 @@ class GitHubSource:
             if url is None:
                 raise SourceError(f"submodule {prefix / path} is missing from .gitmodules")
             sub_repo = _github_repo_from_url(url, (repo.owner, repo.repository))
-            self._load_tree(RepoCommit(*sub_repo, sha), prefix / path, depth + 1)
+            self._pending[prefix / path] = (RepoCommit(*sub_repo, sha), depth + 1)
+
+    def _load_submodules(self, path: PurePosixPath) -> None:
+        """Load every submodule tree that ``path`` is in or above, nested ones included."""
+
+        while wanted := [item for item in self._pending if _overlap(item, path)]:
+            submodule = min(wanted)
+            # Tried once: asking again would keep sending requests past the rate limit.
+            if submodule in self._failed:
+                raise self._failed[submodule]
+            repo, depth = self._pending[submodule]
+            try:
+                self._load_tree(repo, submodule, depth)
+            except SourceError as exc:
+                error = SourceUnavailableError(f"could not read submodule {submodule}: {exc}")
+                self._failed[submodule] = error
+                raise error from exc
+            del self._pending[submodule]
 
     def list_files(self, roots: Iterable[PurePosixPath]) -> tuple[PurePosixPath, ...]:
         roots = tuple(roots)
         for root in roots:
             if root.is_absolute() or ".." in root.parts or "." in root.parts:
                 raise SourceError(f"source root is unsafe: {root}")
+        for root in roots:
+            self._load_submodules(root)
         return tuple(
             path for path in sorted(self._tree) if any(path.is_relative_to(root) for root in roots)
         )
@@ -462,6 +497,7 @@ class GitHubSource:
     def read_file(self, path: PurePosixPath) -> bytes:
         if path.is_absolute() or ".." in path.parts or "." in path.parts:
             raise SourceError(f"source path is unsafe: {path}")
+        self._load_submodules(path)
         entry = self._tree.get(path)
         if entry is None:
             raise SourceError(f"GitHub source file does not exist: {path}")
