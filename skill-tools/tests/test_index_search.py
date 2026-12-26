@@ -66,7 +66,7 @@ def test_index_is_source_bound_and_atomic(tmp_path: Path) -> None:
 
     index = make_index(records, source, embedder=embedder)
     assert len(calls) == 1
-    assert index["schemaVersion"] == 3
+    assert index["schemaVersion"] == 4
     assert "# alpha" in index["entries"][0]["lexicalText"]
     assert index["entries"][0]["lexicalHash"]
     index_path = tmp_path / "cache" / "skill-index.json"

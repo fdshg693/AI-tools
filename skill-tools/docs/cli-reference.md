@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.32.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.33.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -1457,9 +1457,10 @@ examples:
 ```text
 usage: skill-tools index [-h] <index command> ...
 
-The CLI's own index (index.path), separate from the skills site's index. Building needs
-OPENROUTER_API_KEY in the environment (or in tools/skill-tools/.env of a source checkout).
-Freshness gate, embedding reuse, and ranking: docs/index-and-search.md.
+The CLI's own index (index.path), separate from the skills site's index. OPENROUTER_API_KEY in the
+environment (or in tools/skill-tools/.env of a source checkout) adds semantic search; without it,
+both commands work with words only. Freshness gate, embedding reuse, and ranking:
+docs/index-and-search.md.
 
 positional arguments:
   <index command>
@@ -1480,8 +1481,9 @@ usage: skill-tools index build [-h] [--config CONFIG] [--source {local,github}] 
 
 Write the CLI index for the configured source: its skills, distributable hooks, registered tools,
 and templates. The rebuild is skipped while the index is younger than --max-age-days and the
-entries and the embedding settings are unchanged. When the hook, tool, or template catalog cannot
-be read, that kind is left out with a warning.
+entries and the embedding settings are unchanged. Without OPENROUTER_API_KEY, vectors that cannot
+be reused are left out with a warning; the next build with the key adds them. When the hook, tool,
+or template catalog cannot be read, that kind is left out with a warning.
 
 options:
   -h, --help            show this help message and exit

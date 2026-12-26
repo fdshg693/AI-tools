@@ -25,7 +25,7 @@ from .entries import ENTRY_KINDS, KIND_HOOK, KIND_SKILL, KIND_TEMPLATE, KIND_TOO
 from ..models import IndexEntry, IndexError
 from ..source import CatalogSource, fingerprint_key
 
-INDEX_SCHEMA_VERSION = 3
+INDEX_SCHEMA_VERSION = 4
 READABLE_SCHEMA_VERSIONS = (3, 4)
 """Only version 4 may hold rows whose ``embedding`` is ``None`` (built without an API key)."""
 DEFAULT_MAX_AGE_DAYS = 7
@@ -51,6 +51,12 @@ def index_entries_match(index: Mapping[str, Any], entries: Sequence[IndexEntry])
         == entry.metadata()
         for entry in entries
     )
+
+
+def missing_embeddings(index: Mapping[str, Any]) -> int:
+    """How many rows have no vector, because they were built without an API key."""
+
+    return sum(row["embedding"] is None for row in index["entries"])
 
 
 def _is_number_list(value: object, dimensions: int) -> bool:
@@ -263,6 +269,8 @@ def make_index(
     source fingerprint is deliberately not part of that check: a row's
     ``embeddingHash`` already decides whether its vector is still correct, while
     the fingerprint changes on any unrelated file in the repository.
+
+    Without an API key, a row whose vector cannot be reused gets ``None`` instead.
     """
 
     previous_index = None

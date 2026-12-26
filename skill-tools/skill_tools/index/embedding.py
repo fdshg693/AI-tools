@@ -172,11 +172,12 @@ def attach_embeddings(
     embedder: Callable[[Sequence[str]], Sequence[Sequence[float]]] | None = None,
     api_key: str | None = None,
     stats: dict[str, int] | None = None,
-) -> list[tuple[list[float], str]]:
+) -> list[tuple[list[float] | None, str]]:
     """Reuse vectors by metadata hash and embed only changed entries.
 
     Reuse is keyed first by ``(kind, canonicalId)`` and then by ``embeddingHash`` alone,
     so an entry whose ID changed (for example a moved skill) keeps its vector.
+    Without an API key, the entries that need computation get ``None``.
     """
 
     previous_by_id: dict[tuple[str, str], dict[str, Any]] = {}
@@ -214,14 +215,16 @@ def attach_embeddings(
         prepared.append((entry, text, embedding_hash, reusable))
 
     pending = [item for item in prepared if item[3] is None]
+    if pending and embedder is None:
+        api_key = api_key or resolve_api_key()
+    skipped = bool(pending) and embedder is None and not api_key
     if stats is not None:
-        stats["embedded"] = len(pending)
+        stats["embedded"] = 0 if skipped else len(pending)
         stats["reused"] = len(prepared) - len(pending)
+    if skipped:
+        return [(reusable, embedding_hash) for _, _, embedding_hash, reusable in prepared]
     if pending:
         if embedder is None:
-            api_key = api_key or resolve_api_key()
-            if not api_key:
-                raise EmbeddingError(missing_api_key_message())
             fetched = fetch_embeddings_batched(
                 [item[1] for item in pending],
                 api_key=api_key,
@@ -233,7 +236,7 @@ def attach_embeddings(
     else:
         fetched = []
 
-    result: list[tuple[list[float], str]] = []
+    result: list[tuple[list[float] | None, str]] = []
     pending_index = 0
     for _, _, embedding_hash, reusable in prepared:
         if reusable is not None:

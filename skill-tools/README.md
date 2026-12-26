@@ -38,7 +38,7 @@ uv tool install --force "git+https://github.com/fdshg693/AI-tools.git#subdirecto
 skill-tools config init
 ```
 
-`OPENROUTER_API_KEY` はプロセスの環境変数で渡すか、ソース checkout から実行する場合だけ `tools/skill-tools/.env` に設定します。設定ファイルへ API key を書かないでください。プロセス環境変数が常に優先され、`site/skills-site/.env` や CWD の `.env` は読みません。
+`OPENROUTER_API_KEY` は任意で、設定すると `index search` が意味検索も使います（無ければ語彙検索だけで動きます。[docs/index-and-search.md](docs/index-and-search.md)）。プロセスの環境変数で渡すか、ソース checkout から実行する場合だけ `tools/skill-tools/.env` に設定します。設定ファイルへ API key を書かないでください。プロセス環境変数が常に優先され、`site/skills-site/.env` や CWD の `.env` は読みません。
 
 ## 利用記録の送信
 
