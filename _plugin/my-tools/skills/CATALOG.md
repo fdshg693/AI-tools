@@ -371,20 +371,20 @@ meta:
 ---
 name: skill-tools-cli
 description: ai-tools.yamlに登録済みのAgent Skillを一覧・他プロジェクトへ配置し、スキル・フック・CLIツール・テンプレートを横断検索し、repo-hooks.yamlのエージェントフックを配置・登録し、テンプレートを導入・更新する`skill-tools` CLIの使い方を説明する。手元のプロジェクトへスキル・フック・テンプレートを導入したい、テンプレートの更新で出た衝突を片付けたい、配布対象を確認したい、自然文や本文語彙でスキル・フック・ツールを検索したい、source（local clone / GitHub）やindexの解決結果を確認したい、入れたスキルやフックが黙って動かない・端末に足りない設定を`skill-tools doctor`で調べたい、他リポジトリで使っているスキル・フック・ツールの不具合を直してsource（AIリポジトリのclone）へ反映したい（`skills upstream`・`hooks upstream`・`tools reinstall`）、直せないときに使い方フィードバックを`skill-tools feedback add`で残したい場合に使う。スキルの新規作成は対象外（配置先で直したスキルをsourceへ書き戻す手順は含む）。
-# 前提条件: `skill-tools`コマンドがPATH上にインストール済み（`uv tool install --editable tools/skill-tools`）であり、
-# index search / index build を使う場合は OPENROUTER_API_KEY が設定済みであること。このスキルはインストール・セットアップは一切行わない
+# 前提条件: `skill-tools`コマンドがPATH上にインストール済み（`uv tool install --editable tools/skill-tools`）であること。
+# OPENROUTER_API_KEY は任意（index search の意味検索に使う。無ければ語彙検索だけで動く）。このスキルはインストール・セットアップは一切行わない
 # このスキルの設計意図・前提条件の背景は同階層のREADME.md参照（人間のメンテナ向け）
 meta:
   tag: []
   requires_repo_tools: skill-tools
-  requires_env: OPENROUTER_API_KEY
+  requires_env: none
   dependencies: none
   requires_install: uv tool install --editable tools/skill-tools
   requires_hooks: none
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・sourceへの書き戻し・使い方FBの判断基準
-  version: 1.10.0
+  version: 1.11.0
 ---
 
 - task-tracker

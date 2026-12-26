@@ -1,20 +1,20 @@
 ---
 name: skill-tools-cli
 description: ai-tools.yamlに登録済みのAgent Skillを一覧・他プロジェクトへ配置し、スキル・フック・CLIツール・テンプレートを横断検索し、repo-hooks.yamlのエージェントフックを配置・登録し、テンプレートを導入・更新する`skill-tools` CLIの使い方を説明する。手元のプロジェクトへスキル・フック・テンプレートを導入したい、テンプレートの更新で出た衝突を片付けたい、配布対象を確認したい、自然文や本文語彙でスキル・フック・ツールを検索したい、source（local clone / GitHub）やindexの解決結果を確認したい、入れたスキルやフックが黙って動かない・端末に足りない設定を`skill-tools doctor`で調べたい、他リポジトリで使っているスキル・フック・ツールの不具合を直してsource（AIリポジトリのclone）へ反映したい（`skills upstream`・`hooks upstream`・`tools reinstall`）、直せないときに使い方フィードバックを`skill-tools feedback add`で残したい場合に使う。スキルの新規作成は対象外（配置先で直したスキルをsourceへ書き戻す手順は含む）。
-# 前提条件: `skill-tools`コマンドがPATH上にインストール済み（`uv tool install --editable tools/skill-tools`）であり、
-# index search / index build を使う場合は OPENROUTER_API_KEY が設定済みであること。このスキルはインストール・セットアップは一切行わない
+# 前提条件: `skill-tools`コマンドがPATH上にインストール済み（`uv tool install --editable tools/skill-tools`）であること。
+# OPENROUTER_API_KEY は任意（index search の意味検索に使う。無ければ語彙検索だけで動く）。このスキルはインストール・セットアップは一切行わない
 # このスキルの設計意図・前提条件の背景は同階層のREADME.md参照（人間のメンテナ向け）
 meta:
   tag: []
   requires_repo_tools: skill-tools
-  requires_env: OPENROUTER_API_KEY
+  requires_env: none
   dependencies: none
   requires_install: uv tool install --editable tools/skill-tools
   requires_hooks: none
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・sourceへの書き戻し・使い方FBの判断基準
-  version: 1.10.0
+  version: 1.11.0
 ---
 
 # skill-tools の使い方
@@ -26,8 +26,8 @@ meta:
 ## 前提条件
 
 - `skill-tools`コマンドがインストール済みでPATH上にあること
-- `index search` / `index build`を使うときだけ`OPENROUTER_API_KEY`が必要（`skills list` / `skills install` / `config`は不要）
-- 未インストール・未設定なら、このスキルでは対処せず`tools/skill-tools/README.md`のセットアップ手順をユーザーに案内する
+- `OPENROUTER_API_KEY`は任意。設定すると`index search`が意味検索も使う。無くても`index build` / `index search`は語彙検索だけで動く（0.33.0から。それより古い版は終了コード`1`で止まる）
+- 未インストールなら、このスキルでは対処せず`tools/skill-tools/README.md`のセットアップ手順をユーザーに案内する
 
 ## 最初に理解しておくこと: 対象範囲とsourceの解決
 
@@ -323,8 +323,10 @@ skill-tools index search --query "応答が終わったら通知したい" --kin
 - **indexは既定で7日間キャッシュされる。** ただし各`index build`実行時に登録項目の本文hash・埋め込みmetadata hash・表示用の情報を確認するため、変更は期間内でも反映される。変更が無く7日以内なら`Index is up to date: ...`を出し終了コード`0`で終わる。項目の追加・本文変更・metadata変更を反映するために`--force`は不要（日数を変えるなら`--max-age-days N`、`0`は常に再生成）
 - 再生成が走っても全件を埋め込み直すわけではない。埋め込み対象は各項目の`name`と`description`だけで、本文（`SKILL.md`・ツールとテンプレートの`README.md`）は埋め込みAPIへ送られず、name/descriptionが変わっていない行は前回のベクトルを再利用する。本文は指定index pathのローカルcacheにだけ保持される。本文サイズが1 MiBを超える項目は語彙検索対象外になりstderrに警告する。本文をcacheから破棄するにはindexファイルを削除する
 - `index search`はpure-Python BM25のUnicode語彙検索と既存の意味検索をRRFで統合する。`score`はRRFの値で最大でも約0.033なので、値の大きさで足切りせず順位と内容で選ぶ。JSONは`canonicalId`と一致語周辺の最大240文字の`snippet`を含み、tableにも`canonical_id`と`snippet`を表示する。本文全文やsnippetをrun logに記録しない。旧index schemaは`index build`で再構築する
-- **index未作成・APIキー未設定・別sourceのindexは非ゼロ終了**であり、空結果として扱わない。一方、fingerprint不一致とindexの古さはstderrの警告にとどまり検索は成功するので、警告だけを理由に`index build`をやり直さない。ただし`warning: N of M result(s) are not in the source's current catalog`（local sourceだけ）が出たら、警告の末尾に列挙されたID（`--json`なら`inSourceCatalog: false`の結果）は各`install`で見つからないので、`index build`してから検索し直す
-- `--json`は`kind` / `score` / `canonicalId` / `path` / `name` / `description` / `tool` / `plugin` / `status` / `snippet` / `inSourceCatalog`を返す（`tool`・`plugin`・`status`はスキル以外では`null`。`tool`は対応AIツールで、CLIツール名ではない）。フックには`agents`、ツールには`install`、テンプレートには`version`と`installTo`も付く。`path`はlocalなら絶対パス、GitHubならblob URL、`canonicalId`はスキルがsource repo相対の`SKILL.md` path、フックがフックID、ツールが登録名、テンプレートが名前。table表示は`score` / `kind` / `canonical_id` / `path` / `name` / `snippet`の順。snippetは語彙一致がある場合だけ出る
+- **`warning: searched by words only`が出たら語彙検索だけの結果**（`--json`では各結果の`method`が`lexical`。ふだんは`hybrid`）。成功なのでそのまま使ってよいが、言い換えと、質問と違う言語で書かれた項目に弱い。目当てが無ければ、日本語と英語の両方のキーワードで検索し直してから「無い」と判断する。キーの設定は利用者に任せ、案内だけする
+- `index build`の`warning: N of M entries have no embedding`も失敗ではない。キーを設定してから`index build`をもう一度実行すると埋まる（`--force`は不要）
+- **index未作成・別sourceのindexは非ゼロ終了**であり、空結果として扱わない。一方、fingerprint不一致とindexの古さはstderrの警告にとどまり検索は成功するので、警告だけを理由に`index build`をやり直さない。ただし`warning: N of M result(s) are not in the source's current catalog`（local sourceだけ）が出たら、警告の末尾に列挙されたID（`--json`なら`inSourceCatalog: false`の結果）は各`install`で見つからないので、`index build`してから検索し直す
+- `--json`は`kind` / `score` / `canonicalId` / `path` / `name` / `description` / `tool` / `plugin` / `status` / `snippet` / `method` / `inSourceCatalog`を返す（`tool`・`plugin`・`status`はスキル以外では`null`。`tool`は対応AIツールで、CLIツール名ではない）。フックには`agents`、ツールには`install`、テンプレートには`version`と`installTo`も付く。`path`はlocalなら絶対パス、GitHubならblob URL、`canonicalId`はスキルがsource repo相対の`SKILL.md` path、フックがフックID、ツールが登録名、テンプレートが名前。table表示は`score` / `kind` / `canonical_id` / `path` / `name` / `snippet`の順。snippetは語彙一致がある場合だけ出る
 - local sourceのファイル列挙は`git ls-files`（チェックアウト済みのサブモジュールの中も列挙する）。git管理下でないディレクトリではディレクトリ走査へフォールバックし、gitignoreを解釈しないぶん`config show`のfingerprint計算が遅くなる。install時のコピー対象はこの列挙に加えてバンドルコピーの除外/包含ポリシー（`tools/skill-tools/.gitignore`と`.skill-tools`）で絞られる
 
 このリポジトリ内での作業開始時に「関連スキルを探してTODOへ組み込む」流れ自体は`discovering-skills`（`maintenance/plugin/skills/discovering-skills/`）が持つ。検索を手順の一部として回すならそちらに従い、このスキルはCLI単体の使い方として参照する。
@@ -339,7 +341,7 @@ skill-tools index search --query "応答が終わったら通知したい" --kin
 | `4`    | install（skill・フックの配置失敗、`tools install`のコマンド失敗・GitHub source、`upstream`の衝突・書き戻せない変更） | 配置先の権限・既存ディレクトリ（rollback済み）、または`install`コマンドの出力・source種別を確認。`upstream`は出力の衝突・理由を見せ、`--force`か`--patch`を選ぶ |
 | `4`    | `templates install` / `update`の衝突                                                                                 | 残りは取り込み済み。上の「`templates`」の手順で片付ける                                                                                                         |
 | `5`    | `status --exit-code`・`doctor --exit-code`が要対応を見つけた                                                         | 失敗ではなく判定結果。一覧の項目を直す                                                                                                                          |
-| `1`    | その他（APIキー未設定など）                                                                                          | メッセージに従う。`index search`系ならAPIキーを確認                                                                                                             |
+| `1`    | その他（埋め込みAPIの失敗など）                                                                                      | メッセージに従う。`index build`ならAPIキーと通信を確認                                                                                                          |
 
 エラーメッセージは標準エラー出力へ`skill-tools: <理由>`の形で出る。非ゼロ終了を無視して後続処理へ進まないこと。
 
