@@ -20,6 +20,14 @@ class SourceError(SkillToolsError):
     """A configured source could not be read safely."""
 
 
+class SourceUnavailableError(SkillToolsError):
+    """A part of an opened source could not be fetched, so what it holds is unknown.
+
+    Not a ``SourceError``: many callers take that one as "no such file" and go on, which
+    would hide the failure.
+    """
+
+
 class ConfigError(SkillToolsError):
     """The skill-tools configuration is invalid."""
 

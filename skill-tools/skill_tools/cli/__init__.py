@@ -11,15 +11,7 @@ from pathlib import Path
 
 from ..feedback.versions import cli_version
 from ..install.scope import resolve_scope
-from ..models import (
-    CatalogError,
-    ConfigError,
-    EmbeddingError,
-    IndexError,
-    InstallError,
-    SkillToolsError,
-    SourceError,
-)
+from ..models import SkillToolsError
 from ..projects.fleet import exit_code_for
 from ..runlog import SessionLog, timestamp
 from ..telemetry import finish as finish_telemetry
@@ -248,19 +240,9 @@ def _dispatch(
     args = parser.parse_args(argv)
     try:
         return run(args, cwd=cwd, embedder=embedder)
-    except (
-        CatalogError,
-        ConfigError,
-        IndexError,
-        SourceError,
-        InstallError,
-        EmbeddingError,
-    ) as exc:
-        print(f"{prog}: {exc}", file=sys.stderr)
-        return exit_code_for(exc)
     except SkillToolsError as exc:
         print(f"{prog}: {exc}", file=sys.stderr)
-        return 1
+        return exit_code_for(exc)
 
 
 class _Tee:
