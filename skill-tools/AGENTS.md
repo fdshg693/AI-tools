@@ -24,4 +24,11 @@ README は入口だけで、詳細は `docs/` にある。transaction・journal�
 - 端末の設定のチェック（`doctor`）と導入時の警告 → [docs/doctor.md](docs/doctor.md)。`device-setup.yaml` の形式の正本はアンブレラの `maintenance/docs/device-setup.md`
 - 利用記録の送信（送るもの・止め方・outbox） → [docs/telemetry.md](docs/telemetry.md)。レコードの形と上限の正本は受け側の `infra/skill-tools-telemetry/lambda/handler.py`（AI-infra）
 
+`skill_tools/source/` を変えたら、コミットしてから、実際の GitHub に対する確認を手元で動かす（約 1 分。ホームと設定は一時フォルダに向くので、手元の環境は変わらない）。テストの GitHub は模擬なので、書庫の取得先やレート制限の実際の応答は確かめられない。レート制限に当たったときにやり直せるよう、`GITHUB_TOKEN` を渡す。毎週の定期実行はアンブレラの `skill-tools-live.yml`。
+
+```sh
+GITHUB_TOKEN="$(gh auth token)" uv run --no-project scripts/live_check.py \
+  --cli-repository "file://$(git rev-parse --show-toplevel)" --cli-ref "$(git branch --show-current)"
+```
+
 挙動を変えるコミットでは、`pyproject.toml` の `version` を手で上げ（新機能はマイナー、修正はパッチ。`HEAD` の次の版）、同じ版の見出しを [CHANGELOG.md](CHANGELOG.md) に足す。手で上げた版は pre-commit の自動パッチバンプが尊重する。docs・テスト・内部のリファクタリングだけのコミットは CHANGELOG に書かず、版はフック任せでよい。形式は CHANGELOG の冒頭と `tests/test_changelog.py`。
