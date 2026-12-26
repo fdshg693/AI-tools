@@ -14,7 +14,7 @@
 | `template` | `repo-templates.yaml` が指すフォルダの全テンプレート            | テンプレート名                       | 名前・説明・テンプレート直下の `README.md`（あれば） | `templates install <canonicalId>`             |
 
 - 検索は local source と GitHub source の両方で動きます。ただし `tools install` は local source だけなので、GitHub source で見つけたツールを入れるには clone が要ります。
-- GitHub source の `index build` は、リポジトリごとの書庫から本文を読みます（10 リポジトリ・190 件で API 11 回、埋め込みの生成を含めて約 16 秒）。未認証の上限（60 回/時）でも 1 時間に 5 回まで実行できます。続けて使うときは、環境変数 `GITHUB_TOKEN` を設定してください。`index search` は GitHub に接続しません。
+- GitHub source の `index build` は、必要なリポジトリの書庫から本文を読みます（7 リポジトリ・190 件で API 8 回、埋め込みの生成を含めて約 15 秒）。未認証の上限（60 回/時）でも 1 時間に 7 回まで実行できます。続けて使うときは、環境変数 `GITHUB_TOKEN` を設定してください。`index search` は GitHub に接続しません。
 - フック・ツール・テンプレートのカタログが読めないとき（local source のサブモジュールが未初期化など）、`index build` は stderr に警告してその種類だけを飛ばし、残りでインデックスを作ります。スキルの不備は終了コード `2` で止まります。GitHub source でサブモジュールのツリーを取れないときは、飛ばさずに終了コード `3` で止まり、インデックスを書きません。
 - 配布しないフックは対象外です。`hooks list --all` で見ます。
 
