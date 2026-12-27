@@ -4,7 +4,7 @@ status: implementing-in-progress
 steps: # 上から実行順
   pyinspect-staging: done # pyinspect の後始末
   azspeech-decoding: done # azspeech の 3 か所の読み込み
-  wrap-up: todo
+  wrap-up: paused # ユーザーの確認待ち（プランを削除してよいか）
 ---
 
 # pyinspect と azspeech の不具合の修正 実装プラン
@@ -64,6 +64,11 @@ steps: # 上から実行順
 
 ## 報告事項
 
-- [ ] 入れなかった任意の改善（2026-12-26 ユーザー決定。不具合ではない）: `pyinspect` の `_decide` が `_Plan` を返す形（プラン作成時）
+- [x] 入れなかった任意の改善（2026-12-26 ユーザー決定。不具合ではない）: `pyinspect` の `_decide` が `_Plan` を返す形（プラン作成時） → 報告のみ
+- [x] `npminspect` も、取得中の Ctrl-C で作りかけのディレクトリを残すはず（`src/inspect.ts` の片付けは `catch` だけで、Node は SIGINT の既定動作では `catch` を通らない。コードを読んだだけで未再現）（wrap-up） → 報告のみ。別セッションの作業としてユーザーに提案
 
 ## 完了記録
+
+- **完了範囲**: pyinspect は Ctrl-C でも作りかけのディレクトリを消す（`4ebdb75`）。azspeech は UTF-8 でない `--ssml`・台本・設定ファイルを、ファイル名の入ったエラーと終了コード 1 にする（`3253f05`）。
+- **検証結果**: 足したテスト 5 件が直す前のコードで落ち、直した後は両ツールの全テストが通った（pyinspect 299 件成功・2 件スキップ、azspeech 97 件成功）。
+- **計画との差分**: 差分なし。
