@@ -6,7 +6,12 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 from skill_tools.cli import main
-from skill_tools.hooks.catalog import filter_hooks, load_hook_catalog, parse_hook_catalog
+from skill_tools.hooks.catalog import (
+    filter_hooks,
+    hook_payload,
+    load_hook_catalog,
+    parse_hook_catalog,
+)
 from skill_tools.models import CatalogError
 from skill_tools.source import LocalSource
 
@@ -98,7 +103,9 @@ def _claude(catalog: dict) -> dict:
 @pytest.mark.parametrize(
     ("mutate", "message"),
     [
-        (lambda c: c.update(schemaVersion=2), "unsupported schemaVersion"),
+        (lambda c: c.update(schemaVersion=3), "unsupported schemaVersion"),
+        (lambda c: c.update(schemaVersion=2), "missing keys: onError"),
+        (lambda c: _claude(c).update(onError="pass"), "unknown keys: onError"),
         (lambda c: c["hooks"][0].update(extra=True), "unknown keys: extra"),
         (lambda c: c["hooks"][0].pop("description"), "missing keys: description"),
         (lambda c: c["hooks"][0].update(id="Bad-Id"), "snake_case"),
@@ -198,3 +205,24 @@ def test_a_catalog_in_an_unfetched_submodule_is_a_source_error(
         assert main(["hooks", *command, *github], cwd=project) == 3
         assert "could not read submodule hooks" in capsys.readouterr().err
     assert not (project / ".claude").exists()
+
+
+def test_version_2_says_what_a_failed_hook_does(hook_catalog: dict) -> None:
+    path = PurePosixPath("hooks/generated/catalog.json")
+    old = parse_hook_catalog(hook_catalog, path)
+    assert {agent.on_error for hook in old for agent in hook.agents} == {None}
+
+    catalog = copy.deepcopy(hook_catalog)
+    catalog["schemaVersion"] = 2
+    for hook in catalog["hooks"]:
+        for agent in hook["agents"].values():
+            agent["onError"] = "pass"
+    _claude(catalog)["onError"] = "deny"
+    hooks = parse_hook_catalog(catalog, path)
+    assert hooks[0].agent("claude").on_error == "deny"
+    assert hooks[0].agent("kilo").on_error == "pass"
+    assert hook_payload(hooks[0])["agents"]["claude"]["onError"] == "deny"
+
+    _claude(catalog)["onError"] = "ask"
+    with pytest.raises(CatalogError, match="onError must be one of pass, deny"):
+        parse_hook_catalog(catalog, path)

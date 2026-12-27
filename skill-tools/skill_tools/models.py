@@ -124,6 +124,8 @@ class HookAgent:
     seed_files: tuple[HookFile, ...]
     dependencies: tuple[str, ...]
     registrations: tuple[dict[str, Any], ...]
+    on_error: str | None = None
+    """``pass`` or ``deny``: what a failed hook does. ``None``: the catalog does not say."""
 
 
 @dataclass(frozen=True)

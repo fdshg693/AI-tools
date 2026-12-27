@@ -8,6 +8,19 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.36.0 - 2026-12-27
+
+### Added
+
+- フックのカタログの版 2 を読む。版 1 も今までどおり読め、登録するコマンドも変わらない。**版 2 のカタログを配る source では、0.35.x 以前の skill-tools の `hooks` のコマンドは終了コード 2 になる。** 先に skill-tools を更新する。
+- `hooks list --json` の各エージェントに `onError`（`pass` / `deny`、版 1 のカタログでは `null`）を足した。
+
+### Fixed
+
+- 版 2 のカタログで `onError: pass` のフックは、登録したファイルが無くなってもツールの呼び出しを止めない（今までは Claude Code・Codex・Cursor・Copilot で、対象のツールがすべて止まった）。`deny` のフックは今までどおり止まる。
+- 版 2 のカタログから Claude Code に入れたフックが、同じ `.claude/settings.json` を読む GitHub Copilot CLI で、一部のツールを拒否しない。
+- どちらも `hooks update` で入れ直すと効く。登録が変わるので、Codex では `/hooks` で信頼し直す。
+
 ## 0.35.0 - 2026-12-27
 
 ### Added

@@ -163,6 +163,56 @@ def _runner_words(runner: str, project: str) -> list[str]:
     return [_python_command()]
 
 
+# What the command does when it cannot start, for hooks that must not block then
+# (``onError: pass``). Python and uv exit with 2 when the file is missing, which Claude Code,
+# Codex and Cursor read as a denial; Copilot denies on any non-zero code. Exit with 1 where the
+# agent shows it as a failure without denying, and with 0 on Copilot. Antigravity needs nothing.
+# agent-hook-kit's ``snippet`` builds the same commands; the two cannot import each other, so
+# their tests hold the same expected values.
+_START_FAILURE_EXIT = {"claude": 1, "codex": 1, "cursor": 1, "copilot": 0}
+
+
+def _start_guard_code(runner: str, exit_code: int) -> str:
+    """Python code for ``-c`` that checks the hook file before starting it.
+
+    Contains no double quote, ``$`` or ``%``, so it can stand in double quotes in any shell.
+    ``sys.path[0]`` is the working folder with ``-c``; a ``json.py`` there must not be imported.
+    """
+
+    missing = "'hook file not found: '+p"
+    stop = f"sys.exit({missing})" if exit_code else f"sys.exit(print({missing},file=sys.stderr))"
+    if runner == "python":
+        return (
+            "import os,sys;p=sys.argv[1];del sys.argv[0];sys.path[0]=os.path.dirname(p);"
+            f"os.path.isfile(p) or {stop};"
+            "import runpy;runpy.run_path(p,run_name='__main__')"
+        )
+    return (
+        f"import os,sys;del sys.path[0];import subprocess;p=sys.argv[-1];os.path.isfile(p) or {stop};"
+        f"sys.exit(subprocess.call(sys.argv[1:]) and {exit_code})"
+    )
+
+
+def _pass_when_not_started(agent: str, runner: str, words: list[str]) -> list[str]:
+    """``words`` changed so that a hook that cannot start never blocks ``agent``."""
+
+    exit_code = _START_FAILURE_EXIT.get(agent)
+    if exit_code is None:
+        return words
+    if agent == "codex" or (agent != "claude" and sys.platform != "win32"):
+        # Codex's Windows command needs nothing: powershell -Command turns 2 into 1.
+        return [*words, f"|| exit {exit_code}"]
+    code = _start_guard_code(runner, exit_code)
+    # Claude Code starts the words without a shell; the others get one string, and Windows
+    # PowerShell 5.1 has no ``||``.
+    return [
+        _python_command(),
+        "-c",
+        code if agent == "claude" else f'"{code}"',
+        *(words[1:] if runner == "python" else words),
+    ]
+
+
 def _entry_shape(
     agent: str, words: list[str], windows_words: list[str] | None = None
 ) -> dict[str, Any]:
@@ -190,48 +240,51 @@ def _entry_shape(
     return {"type": "command", "command": command}
 
 
-def _command_fields(agent: str, runner: str, main_path: str) -> dict[str, Any]:
-    """Build the command part of an entry; ``main_path`` is project-relative POSIX."""
+def _command_words(
+    agent: str, runner: str, main_path: str, home: Path | None
+) -> tuple[list[str], list[str] | None]:
+    """The command as quoted words, and Codex's Windows form of it."""
+
+    if home is not None:
+        return _global_command_words(agent, runner, main_path, home)
+    return _project_command_words(agent, runner, main_path)
+
+
+def _project_command_words(
+    agent: str, runner: str, main_path: str
+) -> tuple[list[str], list[str] | None]:
+    """``main_path`` is project-relative POSIX."""
 
     if agent == "claude":
-        return _entry_shape(
-            agent,
-            [
-                *_runner_words(runner, "${CLAUDE_PROJECT_DIR}"),
-                f"${{CLAUDE_PROJECT_DIR}}/{main_path}",
-            ],
-        )
+        root = "${CLAUDE_PROJECT_DIR}"
+        return [*_runner_words(runner, root), f"{root}/{main_path}"], None
     if agent == "codex":
         # Codex runs hooks from the session CWD, so anchor on the git top level.
         posix = {"python": ["python3"]}.get(runner) or _runner_words(runner, f'"{_GIT_ROOT}"')
         windows = {"python": ["python"]}.get(runner) or _runner_words(runner, _GIT_ROOT_PS)
-        return _entry_shape(
-            agent,
+        return (
             [*posix, f'"{_GIT_ROOT}/{main_path}"'],
             [*windows, f"(Join-Path {_GIT_ROOT_PS} '{main_path}')"],
         )
-    entry = _entry_shape(agent, [*_runner_words(runner, "."), _quote(main_path)])
-    if agent == "copilot":
-        # Copilot already runs repository hooks from the repository root; ``cwd``
-        # (root-relative) states it so the relative path never depends on that.
-        entry["cwd"] = "."
-    return entry
+    return [*_runner_words(runner, "."), _quote(main_path)], None
 
 
-def _global_command_fields(agent: str, runner: str, main_path: str, home: Path) -> dict[str, Any]:
-    """Command part of a ``--global`` entry: the placed file by absolute path."""
+def _global_command_words(
+    agent: str, runner: str, main_path: str, home: Path
+) -> tuple[list[str], list[str] | None]:
+    """For ``--global``: the placed file by absolute path."""
 
     path = command_path(agent, main_path, home)
     home_posix = home.resolve().as_posix()
     if agent == "claude":
-        return _entry_shape(agent, [*_runner_words(runner, home_posix), path])
+        return [*_runner_words(runner, home_posix), path], None
     if agent == "codex":
         posix = ["python3"] if runner == "python" else _runner_words(runner, _sh_quote(home_posix))
         windows = ["python"] if runner == "python" else _runner_words(runner, _ps_quote(home_posix))
-        return _entry_shape(agent, [*posix, _sh_quote(path)], [*windows, _ps_quote(path)])
+        return [*posix, _sh_quote(path)], [*windows, _ps_quote(path)]
     if agent in {"cursor", "antigravity", "copilot"}:
         # Same single command string as the project entry; the path is absolute.
-        return _entry_shape(agent, [*_runner_words(runner, _quote(home_posix)), _quote(path)])
+        return [*_runner_words(runner, _quote(home_posix)), _quote(path)], None
     raise InstallError(f"{agent} hooks cannot be registered with --global")
 
 
@@ -242,18 +295,29 @@ def build_entry(
     registration: dict,
     *,
     home: Path | None = None,
+    on_error: str | None = None,
 ) -> dict[str, Any]:
     """The hook entry skill-tools inserts (and later identifies by hash).
 
     ``main_path`` is root-relative POSIX. ``home`` selects the ``--global``
     form, where the command names the placed file under ``home`` by absolute path.
+    ``on_error`` is the catalog's ``onError``. ``None`` (a version 1 catalog) keeps the plain
+    command: whether the hook is meant to block is not known.
     """
 
-    entry = (
-        _command_fields(agent, runner, main_path)
-        if home is None
-        else _global_command_fields(agent, runner, main_path, home)
-    )
+    words, windows_words = _command_words(agent, runner, main_path, home)
+    if on_error == "pass":
+        words = _pass_when_not_started(agent, runner, words)
+    entry = _entry_shape(agent, words, windows_words)
+    if agent == "copilot" and home is None:
+        # Copilot already runs repository hooks from the repository root; ``cwd``
+        # (root-relative) states it so the relative path never depends on that.
+        entry["cwd"] = "."
+    if agent == "claude" and on_error is not None:
+        # Copilot runs this file's hooks too, but drops ``args``: a bare ``python3`` would read
+        # the payload as code, fail, and deny the tool. It prefers these keys; Claude Code
+        # ignores them.
+        entry.update(bash="exit 0", powershell="exit 0")
     for key, value in registration.items():
         if key == "event" or (key == "matcher" and agent not in _VERSIONED):
             continue
@@ -268,7 +332,9 @@ def registration_entries(
 
     result = []
     for registration in spec.registrations:
-        entry = build_entry(spec.agent, spec.runner, main_path, registration, home=home)
+        entry = build_entry(
+            spec.agent, spec.runner, main_path, registration, home=home, on_error=spec.on_error
+        )
         record = {
             "file": relative,
             "event": registration["event"],

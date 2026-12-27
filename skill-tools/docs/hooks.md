@@ -47,6 +47,21 @@ hooks:
 
 カタログの `runner` が `python` なら `python <file>`（Windows）または `python3 <file>`（それ以外）、`uv-script`（PEP 723）なら `uv run --script <file>`、`uv-project` なら `uv run --project <project root> <file>` で起動します。Python の起動名は `hooks install`／`hooks update` を実行した OS で決まり、登録ファイルに OS 別の欄を持つ Codex だけは常に POSIX 側 `python3`・`commandWindows` 側 `python` の両方を書きます。別の OS へ移ったら、その端末で `hooks update` すると古い登録（manifest の hash で特定）が消えて新しい起動名で登録し直されます。
 
+### ファイルが無いとき
+
+Python と uv は、起動するファイルが無いと終了コード `2` で終わります。Claude Code・Codex・Cursor はこれを拒否とみなし、Copilot の `preToolUse` は `0` 以外をすべて拒否するので、フックのファイルが消えると対象のツールがすべて止まります。カタログの `onError` が `pass` のフックでは、これを避ける形で登録します。
+
+| agent       | macOS・Linux                                                                           | Windows                                                |
+| ----------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| claude      | ファイルを確かめてから起動する Python のコードを `args` の `-c` で渡す（無ければ `1`） | 同じ                                                   |
+| codex       | 末尾に `\|\| exit 1`                                                                   | 変えない（`powershell -Command` が `2` を `1` にする） |
+| cursor      | 末尾に `\|\| exit 1`                                                                   | `python -c "<確かめるコード>" <file>`（無ければ `1`）  |
+| copilot     | 末尾に `\|\| exit 0`（失敗は debug のログにだけ残る）                                  | `python -c "<確かめるコード>" <file>`（無ければ `0`）  |
+| antigravity | 変えない（`0` 以外でも止まらない）                                                     | 変えない                                               |
+
+- `onError: deny` のフックは、止めるのが目的なのでこの形にしません。`onError` の無い版 1 のカタログでは、どちらか分からないので今までのコマンドのままです。
+- 版 2 のカタログから claude に登録するエントリには、`onError` に関係なく `"bash": "exit 0"` と `"powershell": "exit 0"` が付きます。GitHub Copilot CLI も `.claude/settings.json` のフックを動かしますが、`args` を捨てて `python3` だけを起動し、失敗してツールを拒否するためです。Claude Code はこの 2 つのキーを無視します。
+
 ## `hooks` サブコマンド
 
 - `hooks list` は source の `repo-hooks.yaml` → `catalog.json` を読み、`hook id<TAB>agents<TAB>summary` の3列を標準出力へ、解決済み source を stderr へ出します。副作用はありません。GitHub source では、この 2 ファイルのあるリポジトリの書庫だけをダウンロードします。`repo-hooks.yaml` が無い source は「フック0件」（`(no hooks)`）で、エラーにしません。`distributable: false`（このリポジトリ構造が前提のフック）は既定で表示せず、`--all` で summary 末尾に `(not distributable)` を付けて表示します。`--agent claude|codex|cursor|antigravity|copilot|kilo` でそのエージェント向けのフックだけに絞り、`--json` では `{id, description, distributable, requiresTools, agents}` の配列（`agents` は `--agent` 指定時その1つだけ、ファイルパスは source 相対）を出します。カタログの検証は厳格で、未知キー・不正なパス・カタログが参照するのに source に無いファイルは終了コード `2` で止まります。フックカタログはスキルのカタログと独立しており、壊れていても `skills list` / `skills install` などスキル系コマンドには影響しません。
