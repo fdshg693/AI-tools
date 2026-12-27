@@ -3,8 +3,8 @@ type: Plan
 status: implementing-in-progress
 steps: # 上から実行順
   01-cloud-fetch: done
-  02-list-and-resolve: in-progress
-  99-wrap-up: todo
+  02-list-and-resolve: done
+  99-wrap-up: paused
 ---
 
 # クラウドの FB も `feedback list` で見られるようにする 実装プラン - 概要
