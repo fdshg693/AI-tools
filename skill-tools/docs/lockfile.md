@@ -90,6 +90,10 @@ manifest（とリンク先のストアの manifest）から作った内容と lo
 
 `--check-lock` と `--locked` の両方で、スキルの `mode` と `source`（GitHub の ref・commit）**だけ**が違うときは、`note<TAB>...<TAB>mode: copy -> link` のような行を出すだけで失敗にしません（`--check-lock` は標準出力、`--locked` は標準エラー）。`install_mode` は端末ごとのグローバル設定で、GitHub source の commit も中身と関係なく進むためです。hash など他の項目も違うときは、`mode`・`source` も含めて `differs` の行に出します。lockfile に記録する項目は変わりません。
 
+## リポジトリごとのメモ（`repo_notes`）
+
+hash には、入れた[メモ](configuration.md#repo_notes)も入ります（link 方式には入りません）。どのメモが入るかは `repo_id` で決まり、書かなければ `origin` から作ります。fork や別の `origin` の clone では値が変わって `--locked` が合わなくなるので、lockfile を使うプロジェクトでは、`skill-tools.yaml` に [`repo_id`](configuration.md#repo_id) を書きます。`repo_notes.include` も、グローバル設定ではなくプロジェクトの設定に書きます。
+
 ## 限界
 
 lockfile はバンドルの中身をバイト列のまま固定します。次は仕様で、直しません。

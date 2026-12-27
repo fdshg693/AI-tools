@@ -83,6 +83,39 @@ def note_selection(config: SkillToolsConfig, root: Path) -> NoteSelection:
     return NoteSelection(own, reason, config.repo_notes_include)
 
 
+SHARED_COPY = (
+    "one copy shared by several repositories (link mode, --global); write the note in the "
+    "source instead"
+)
+
+
+@dataclass(frozen=True)
+class NoteWriter:
+    """Whose notes `skills upstream` hands back from one installed copy."""
+
+    own: str | None
+    reason: str = ""
+    """Why there is nobody (``own`` None)."""
+
+    def refusal(self, relative: str) -> str | None:
+        """Why the note ``relative`` is not handed back; None when it is this repository's."""
+
+        owner = note_owner(relative)
+        if owner is None:
+            return (
+                "not a repo note (only Markdown right below repo-notes/<repo_id>/, "
+                "with the repo_id in lower case)"
+            )
+        if self.own is None:
+            return f"a repo note is not handed back from here: {self.reason}"
+        if owner != self.own:
+            return (
+                f"a repo note of {owner}, not of this repository; if this is its old repo_id, "
+                f"rename the folder to {NOTES_DIRECTORY}/{self.own}/"
+            )
+        return None
+
+
 def _unread_repo_id(config: SkillToolsConfig, root: Path) -> Path | None:
     from .config.load import _load_yaml
 

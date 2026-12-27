@@ -9,6 +9,7 @@ type: Plan Step
 - `notes list [<skill>] [--from <repo_id>] [--json]` — 元にあるメモの一覧（スキル・リポジトリ・ファイル数・サイズ）。棚卸しにも使う
 - `notes show <skill> [--from <repo_id>]` — メモの本文と、元での場所を出す。省くと自分のリポジトリの分
 - メモを使ってよい場面、書き方、棚卸しの基準を `docs/repo-notes.md` と使い方スキルに書く。
+- link 方式と `--global` でメモを省いたときの `note:`（`skill_tools/cli/skills_common.py` の `note_omitted_repo_notes`）に、`notes show` の案内を足す。
 - `skills/` とアンブレラで行う作業を、それぞれの `plans/` に書く。
 
 ## 読むべきファイル・実行推奨Grep

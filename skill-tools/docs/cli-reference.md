@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.44.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.45.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -293,7 +293,7 @@ none means every managed skill.
 - Files edited by hand (drift) stop the update and are listed; --force replaces them. Files the
   manifest does not record (.venv/, __pycache__/) are not drift.
 - A file in the skill's repo-notes/ that is only here stops the update (exit 4), as it would be
-  lost; --force discards it.
+  lost: hand it back with `skills upstream`, or discard it with --force.
 - A link entry updates the shared store entry, which changes every project linked to it; the
   output says how many links share it.
 - An entry whose directory is gone exits 4: --force reinstalls a copy-mode entry; reinstall a link
@@ -580,6 +580,10 @@ only re-recorded; a file changed here and in the source (or gone from the source
   are skipped unless --include-new; files the bundle policy or the source's .gitignore would leave
   out are never added, and files bundled only through an include: in .skill-tools (.env etc.) are
   never written back.
+- Notes in repo-notes/<repo_id>/ of this repository go back without --include-new. Those of other
+  repositories, files that are not Markdown right in that folder, and notes in a shared copy (link
+  mode, --global) are skipped with the reason, with --force too. The source may be public: no
+  secrets or private names in notes.
 - Only entries installed from the configured local source are written (another source, or a GitHub
   source: exit 3). A skill gone from the catalog exits 2; a missing installed directory or a
   broken link exits 4 (with --all: skipped).
@@ -588,7 +592,7 @@ only re-recorded; a file changed here and in the source (or gone from the source
   update`.
 - A write that fails restores the source files it changed. Copy entries and each skill store are
   written in separate steps, each planned again first. The output lists the git repositories
-  written to: bump meta.version and commit there.
+  written to: bump meta.version (not for repo notes alone) and commit there.
 
 --patch [FILE] writes nothing to the source or the manifest: it prints (or saves to FILE) a
 git-style diff from the skill as installed to the installed files, with paths relative to the

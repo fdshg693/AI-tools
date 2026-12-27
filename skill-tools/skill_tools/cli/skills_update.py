@@ -219,7 +219,13 @@ def _plan_update(
                 plan.project_versions[entry["installPath"]] = record.version
             continue
         if not gone and not force:
-            refuse_unsaved_notes(target, entry["files"], hashes, discard=PASS_FORCE)
+            refuse_unsaved_notes(
+                target,
+                entry["files"],
+                hashes,
+                discard=PASS_FORCE,
+                skill=None if scope.is_global else entry["canonicalId"],
+            )
         plan.plans.append(
             InstallPlan(
                 bundle=bundle,

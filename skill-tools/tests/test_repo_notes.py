@@ -516,3 +516,183 @@ def test_origin_is_not_used_when_an_unread_config_names_the_repository(env: Env)
 
     project.configure(None)
     assert note_selection(load_config(cwd=folder), folder).own == "owner/secret"
+
+
+# -- handing notes back (`skills upstream`) ----------------------------------------
+
+
+@pytest.fixture
+def installed(two) -> tuple[Env, Project, Project]:
+    env, a, b = two
+    for project in (a, b):
+        assert project.skills("install", "alpha") == 0
+    return env, a, b
+
+
+def test_a_new_note_goes_back_without_include_new(installed, capsys) -> None:
+    env, a, b = installed
+    subprocess.run(["git", "init", "-q"], cwd=env.source, check=True)
+    a.note("owner/a")
+    write(a.alpha / "other.md", "x\n")
+
+    assert a.skills("upstream", "--dry-run", "alpha") == 0
+    assert "would add" in capsys.readouterr().out
+    assert a.skills("upstream", "alpha") == 0
+
+    captured = capsys.readouterr()
+    assert f"add\t{ALPHA_ID}\trepo-notes/owner/a/new.md" in captured.out
+    assert "do not include secrets or private names" in captured.err
+    assert "next: commit in the repository above" in captured.err
+    assert (env.alpha / "repo-notes/owner/a/new.md").read_text("utf-8") == "mine\n"
+    assert not (env.alpha / "other.md").exists()
+    assert "repo-notes/owner/a/new.md" in a.recorded()
+    # It is an update for nobody.
+    capsys.readouterr()
+    for project in (a, b):
+        assert project.run("status", "--exit-code") == 0
+        assert project.skills("update") == 0
+    assert "update\t" not in capsys.readouterr().out
+
+
+def test_an_edited_note_goes_back_and_a_skill_change_still_asks_for_a_version(
+    installed, capsys
+) -> None:
+    env, a, _ = installed
+    subprocess.run(["git", "init", "-q"], cwd=env.source, check=True)
+    a.note("owner/a", "README.md", "better\n")
+    write(a.alpha / "references/guide.md", "better\n")
+
+    assert a.skills("upstream", "alpha") == 0
+
+    err = capsys.readouterr().err
+    assert "bump meta.version of the changed skills" in err
+    assert "Repo notes alone are no reason to bump" in err
+    assert (env.alpha / "repo-notes/owner/a/README.md").read_text("utf-8") == "better\n"
+
+
+@pytest.mark.parametrize("flags", [(), ("--force", "--include-new", "--include-deleted")])
+def test_notes_of_other_repositories_are_never_changed(installed, capsys, flags) -> None:
+    env, a, _ = installed
+    env.note("owner/b", "gone.md")
+    a.configure("owner/a", "repo_notes:\n  include: [owner/b]\n")
+    assert a.skills("update") == 0
+    a.note("owner/b", "README.md", "edited\n")
+    a.note("owner/b", "extra.md")
+    (a.alpha / "repo-notes/owner/b/gone.md").unlink()
+    capsys.readouterr()
+
+    assert a.skills("upstream", *flags, "alpha") == 0
+
+    err = capsys.readouterr().err
+    assert "repo-notes/owner/b/README.md: a repo note of owner/b" in err
+    assert "repo-notes/owner/b/extra.md: a repo note of owner/b" in err
+    assert "rename the folder to repo-notes/owner/a/" in err
+    folder = env.alpha / "repo-notes/owner/b"
+    assert sorted(path.name for path in folder.iterdir()) == ["README.md", "gone.md"]
+    assert (folder / "README.md").read_text("utf-8") == "b\n"
+
+
+def test_a_deleted_note_of_this_repository_can_be_deleted_in_the_source(installed) -> None:
+    env, a, _ = installed
+    (a.alpha / "repo-notes/owner/a/README.md").unlink()
+
+    assert a.skills("upstream", "alpha") == 0
+    assert (env.alpha / "repo-notes/owner/a/README.md").exists()
+    assert a.skills("upstream", "--include-deleted", "alpha") == 0
+    assert not (env.alpha / "repo-notes/owner/a/README.md").exists()
+
+
+@pytest.mark.parametrize("patch", [False, True])
+def test_secrets_and_other_files_stay_here(installed, capsys, patch: bool) -> None:
+    env, a, _ = installed
+    write(env.source / "tools/skill-tools/.skill-tools", "include:\n  - .env\n")
+    for name in (".env", ".venv/x.md", "data.json", ".DS_Store"):
+        a.note("owner/a", name, "SECRET=1\n")
+    a.note("owner/a")
+
+    flags = ("--patch",) if patch else ()
+    assert a.skills("upstream", "--include-new", "alpha", *flags) == 0
+
+    captured = capsys.readouterr()
+    assert "data.json: not a repo note" in captured.err
+    assert ".env" not in captured.out and "SECRET" not in captured.out
+    assert ".DS_Store" not in captured.out + captured.err
+    names = sorted(path.name for path in (env.alpha / "repo-notes/owner/a").iterdir())
+    assert names == (["README.md"] if patch else ["README.md", "new.md"])
+
+
+def test_a_different_note_of_that_name_in_the_source_is_a_conflict(installed) -> None:
+    env, a, _ = installed
+    env.note("owner/a", "new.md", "theirs\n")
+    a.note("owner/a")
+
+    assert a.skills("upstream", "alpha") == 4
+    assert (env.alpha / "repo-notes/owner/a/new.md").read_text("utf-8") == "theirs\n"
+
+
+def test_patch_holds_the_new_note_and_applying_it_ends_the_stop(installed, capsys) -> None:
+    env, a, _ = installed
+    a.note("owner/a")
+    a.note("owner/b")
+    env.change()
+    assert a.skills("update") == 4
+    assert f"skills upstream {ALPHA_ID}" in capsys.readouterr().err
+
+    assert a.skills("upstream", "alpha", "--patch") == 0
+    captured = capsys.readouterr()
+    assert "do not include secrets or private names" in captured.err
+    assert "repo-notes/owner/b/new.md: a repo note of owner/b" in captured.err
+    assert "b/plugins/one/skills/alpha/repo-notes/owner/a/new.md" in captured.out
+    assert "repo-notes/owner/b" not in captured.out
+    patch = env.tmp_path / "note.patch"
+    patch.write_bytes(captured.out.encode("utf-8"))
+    subprocess.run(["git", "apply", str(patch)], cwd=env.source, check=True)
+
+    shutil.rmtree(a.alpha / "repo-notes/owner/b")
+    assert a.skills("update") == 0
+    assert a.notes() == ["owner/a/README.md", "owner/a/new.md"]
+    assert "repo-notes/owner/a/new.md" in a.recorded()
+
+
+@pytest.mark.parametrize("patch", [(), ("--patch",)])
+def test_shared_copies_hand_no_notes_back(two, isolated_home, capsys, patch) -> None:
+    env, a, b = two
+    assert a.skills("install", "--mode", "link", "alpha") == 0
+    a.note("owner/a")
+    config = str(b.root / "skill-tools.yaml")
+    assert b.skills("install", "--global", "--config", config, "alpha") == 0
+    write(Path.home() / INSTALLED / "repo-notes/owner/b/new.md", "mine\n")
+    capsys.readouterr()
+
+    assert a.skills("upstream", "alpha", *patch) == 0
+    assert "write the note in the source instead" in capsys.readouterr().err
+    assert b.skills("upstream", "--global", "--config", config, "alpha", *patch) == 0
+    assert "write the note in the source instead" in capsys.readouterr().err
+    assert not list((env.alpha / "repo-notes").rglob("new.md"))
+
+
+def test_no_note_goes_back_while_the_repository_name_is_uncertain(env: Env, capsys) -> None:
+    project = env.project("a")  # neither repo_id nor origin
+    assert project.skills("install", "alpha") == 0
+    project.note("owner/a")
+
+    assert project.skills("upstream", "alpha") == 0
+
+    assert "no git remote named origin" in capsys.readouterr().err
+    assert not (env.alpha / "repo-notes").exists()
+
+
+def test_after_a_new_repo_id_the_old_folder_is_not_lost(installed, capsys) -> None:
+    env, a, _ = installed
+    a.note("owner/a")
+    a.configure("owner/renamed")
+
+    assert a.skills("update") == 4
+    assert a.skills("upstream", "alpha") == 0
+    assert "rename the folder to repo-notes/owner/renamed/" in capsys.readouterr().err
+
+    (a.alpha / "repo-notes/owner/a").rename(a.alpha / "repo-notes/owner/renamed")
+    assert a.skills("upstream", "alpha") == 0
+    assert (env.alpha / "repo-notes/owner/renamed/new.md").is_file()
+    assert a.skills("update", "--force") == 0
+    assert a.notes() == ["owner/renamed/README.md", "owner/renamed/new.md"]

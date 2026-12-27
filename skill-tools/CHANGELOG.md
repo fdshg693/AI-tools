@@ -8,6 +8,16 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.45.0 - 2026-12-28
+
+### Added
+
+- `skills upstream`（`--patch` も）が、自分の `repo_id` の `repo-notes/<repo_id>/` に書いた Markdown を、`--include-new` なしでも source へ書き戻す。ほかのリポジトリのメモ・Markdown でないファイル・link 方式と `--global` のスキルにあるメモは、理由を出して飛ばす（`--force` でも同じ）。メモだけのときは、版を上げる案内をしない。[docs/upstream.md](docs/upstream.md)
+
+### Changed
+
+- 残していないメモで止まったときに、`skills upstream` で残せることを案内する。
+
 ## 0.44.0 - 2026-12-28
 
 ### Added

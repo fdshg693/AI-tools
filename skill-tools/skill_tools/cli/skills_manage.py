@@ -187,7 +187,13 @@ def _plan_remove(
             continue
         path = verify_managed_entry(scope.root, entry, force=force)
         if entry["mode"] != "link" and not force:
-            refuse_unsaved_notes(path, entry["files"], {}, discard=PASS_FORCE)
+            refuse_unsaved_notes(
+                path,
+                entry["files"],
+                {},
+                discard=PASS_FORCE,
+                skill=None if scope.is_global else entry["canonicalId"],
+            )
         action = "would remove" if dry_run else "remove"
         if entry["mode"] == "link":
             suffix = " (link only; the shared store entry is kept)"

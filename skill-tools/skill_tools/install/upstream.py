@@ -26,6 +26,7 @@ from pathlib import Path, PurePosixPath
 
 from ..fs_links import is_link_like
 from ..models import InstallError, SkillToolsError, SourceError
+from ..repo_notes import NoteWriter, is_note_path
 from .manifest_verify import _recorded_file_path
 from .policy import DEFAULT_EXCLUDED_DIRECTORIES, SKILL_CHANGELOG, BundlePolicy
 
@@ -38,6 +39,7 @@ SAME = "same"
 SKIP_DELETED = "skip-deleted"
 SKIP_IGNORED = "skip-ignored"
 SKIP_NEW = "skip-new"
+SKIP_NOTE = "skip-note"
 CONFLICT = "conflict"
 
 SOURCE_CHANGES = (WRITE, ADD, DELETE)
@@ -49,6 +51,8 @@ class UpstreamOptions:
     force: bool = False
     include_new: bool = False
     include_deleted: bool = False
+    notes: NoteWriter = NoteWriter(None, "the repository is not known")
+    """Whose repo notes go back. Theirs need no ``include_new``; ``force`` adds no others."""
 
 
 @dataclass(frozen=True)
@@ -220,12 +224,19 @@ def plan_entry(
         source_path = source_file_path(source_root, source_dir, relative)
         current = _read_source(source_path)
         source_hash = None if current is None else _sha256(current)
+        refusal = options.notes.refusal(relative) if is_note_path(relative) else None
         if not local_path.is_file():
-            plan.files.append(_plan_deleted(relative, base, source_hash, options))
+            action = _plan_deleted(relative, base, source_hash, options)
+            if refusal is not None and action.action in (DELETE, CONFLICT):
+                action = FileAction(relative, SKIP_NOTE, refusal)
+            plan.files.append(action)
             continue
         content = local_path.read_bytes()
         local_hash = _sha256(content)
         if local_hash == base:
+            continue
+        if refusal is not None and local_hash != source_hash:
+            plan.files.append(FileAction(relative, SKIP_NOTE, refusal))
             continue
         if restored_by_include(relative):
             plan.files.append(
@@ -281,9 +292,7 @@ def _plan_deleted(
 def _plan_new_candidates(
     plan: EntryUpstream, base_hashes: Mapping[str, str], policy: BundlePolicy
 ) -> list[FileAction]:
-    candidates = [
-        relative for relative in _new_files(plan.install_dir, base_hashes) if policy.keep(relative)
-    ]
+    candidates = _new_candidates(plan.install_dir, base_hashes, policy)
     if not candidates:
         return []
     included = [relative for relative in candidates if policy.included(relative)]
@@ -301,8 +310,23 @@ def _plan_new_candidates(
     return sorted(actions, key=lambda item: item.relative)
 
 
+def _new_candidates(
+    install_dir: Path, base_hashes: Mapping[str, str], policy: BundlePolicy
+) -> list[str]:
+    return [
+        relative
+        for relative in _new_files(install_dir, base_hashes)
+        if policy.keep(relative)
+        and not (is_note_path(relative) and relative.endswith("/.DS_Store"))
+    ]
+
+
 def _plan_added(plan: EntryUpstream, relative: str) -> FileAction:
-    if not plan.options.include_new:
+    if is_note_path(relative):
+        refusal = plan.options.notes.refusal(relative)
+        if refusal is not None:
+            return FileAction(relative, SKIP_NOTE, refusal)
+    elif not plan.options.include_new:
         return FileAction(relative, SKIP_NEW, "new file (pass --include-new to add it)")
     local_path = _recorded_file_path(plan.install_dir, relative)
     content = local_path.read_bytes()
@@ -525,9 +549,12 @@ def patch_entry(
 
     for relative, recorded in sorted(base_hashes.items()):
         local_path = _recorded_file_path(install_dir, relative)
+        refusal = options.notes.refusal(relative) if is_note_path(relative) else None
         if not local_path.is_file():
             if not options.include_deleted:
                 found.append(PatchFile(relative, skip="deleted here (pass --include-deleted)"))
+            elif refusal is not None:
+                found.append(PatchFile(relative, skip=refusal))
             elif relative == "SKILL.md":
                 found.append(PatchFile(relative, skip="SKILL.md is never deleted"))
             elif (base := _base(read_base, relative, recorded)) is None:
@@ -537,16 +564,16 @@ def patch_entry(
             continue
         if _sha256(local_path.read_bytes()) == recorded:
             continue
-        if restored_by_include(relative):
+        if refusal is not None:
+            found.append(PatchFile(relative, skip=refusal))
+        elif restored_by_include(relative):
             found.append(PatchFile(relative, skip="restored by include: in .skill-tools"))
         elif (base := _base(read_base, relative, recorded)) is None:
             found.append(PatchFile(relative, skip=SKIP_BASE))
         else:
             diff(relative, local_path, base)
 
-    candidates = [
-        relative for relative in _new_files(install_dir, base_hashes) if policy.keep(relative)
-    ]
+    candidates = _new_candidates(install_dir, base_hashes, policy)
     rest = [relative for relative in candidates if not policy.included(relative)]
     skipped_by_git = ignored(rest)
     for relative in candidates:
@@ -554,7 +581,9 @@ def patch_entry(
             found.append(PatchFile(relative, skip="restored by include: in .skill-tools"))
         elif relative in skipped_by_git:
             found.append(PatchFile(relative, skip="ignored by git in the source"))
-        elif not options.include_new:
+        elif is_note_path(relative) and (refusal := options.notes.refusal(relative)) is not None:
+            found.append(PatchFile(relative, skip=refusal))
+        elif not is_note_path(relative) and not options.include_new:
             found.append(PatchFile(relative, skip="new file (pass --include-new)"))
         else:
             diff(relative, _recorded_file_path(install_dir, relative), None)

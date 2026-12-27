@@ -8,7 +8,7 @@ steps: # 上から実行順
   01-feedback-sender: done
   02-update-changes: done
   03-skill-proposals: done
-  04-repo-notes-delivery: in-progress
+  04-repo-notes-delivery: done
   05-repo-notes-usage: todo
   99-wrap-up: todo
 ---
@@ -65,7 +65,7 @@ steps: # 上から実行順
 
 - `tools/skill-tools/skill_tools/repo_identity.py`
 - `tools/skill-tools/skill_tools/proposals/`・`skill_tools/cli/proposals_cmd.py`
-- `tools/skill-tools/skill_tools/repo_notes.py`・`skill_tools/cli/notes_cmd.py`
+- `tools/skill-tools/skill_tools/repo_notes.py`・`skill_tools/install/note_guard.py`・`skill_tools/cli/notes_cmd.py`
 - `tools/skill-tools/skill_tools/install/changes.py`・`skill_tools/cli/skills_diff.py`
 - `tools/skill-tools/docs/proposals.md`・`docs/repo-notes.md`、対応するテスト
 - `tools/_plugin/my-tools/skills/skill-tools-cli/CHANGELOG.md`

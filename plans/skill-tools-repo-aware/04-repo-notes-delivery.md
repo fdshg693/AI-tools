@@ -76,6 +76,14 @@ type: Plan Step
 - メモだけの変更では `meta.version` が上がらない。更新の要否はハッシュで決まるので、そのリポジトリにだけ更新として届く。Step 2 の表示では、メモの変更をほかのファイルと分けて出す。
 - 設定に新しいキーを書くと、古い skill-tools の全コマンドが終了コード `2` になる。CHANGELOG に書く。
 
+## 計画との差分
+
+- 止める検査は `skill_tools/install/note_guard.py`（新規）に置いた。
+- `skills install --overwrite` と `store gc` には `--force` が無いので、捨てる方法として「ファイルを消す」を案内する。
+- 読まれない `skill-tools.yaml`（サブフォルダでの実行、`--config`）に `repo_id` があるときは、`origin` を使わず「自分の `repo_id` は無し」とする。書き戻しは理由を出して飛ばす。
+- `.gitignore` の行は `repo-notes/` のままにする。`/repo-notes/` と書くと、古い版が「安全でないパターン」としてエラーにする。
+- link 方式と `--global` の `note:` は、まだ無い `notes show` ではなく、source での場所を示す。Step 5 で差し替える。
+
 ## ルール更新ポイント
 
 - アンブレラの `maintenance/docs/skill-tools-contract.md` — `repo-notes/` の置き方と、`.gitignore` の `repo-notes/` の行を消してはいけない理由。`tools/` のポインタを更新するコミットに入れる。使い方の基準は Step 5 で書く。
@@ -84,8 +92,8 @@ type: Plan Step
 
 - [x] 記録の無いメモがあるときに止める検査（ストアを含む）と、`.gitignore` の除外
 - [x] メモの選び方と設定、`skills install`・`update`・`sync`・`status`・`adopt`・`diff` への反映
-- [ ] `skills upstream` での書き戻し
-- [ ] link 方式・`--global`・lockfile の扱いと docs
+- [x] `skills upstream` での書き戻し
+- [x] link 方式・`--global`・lockfile の扱いと docs
 
 ## 進め方
 

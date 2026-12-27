@@ -54,13 +54,23 @@ def refuse_unsaved_notes(
     incoming: Mapping[str, str],
     *,
     discard: str = DELETE_THEM,
+    skill: str | None = None,
 ) -> None:
-    """Raise ``InstallError`` naming the notes that replacing ``target`` would lose."""
+    """Raise ``InstallError`` naming the notes that replacing ``target`` would lose.
+
+    ``skill`` names a copy that `skills upstream` can save them from.
+    """
 
     notes = unsaved_notes(target, recorded, incoming)
-    if notes:
-        raise InstallError(
-            f"repo notes in {target} are not in the source and would be lost: "
-            f"{', '.join(notes)}; to keep them, copy them into the skill's folder in the "
-            f"source, or {discard}"
+    if not notes:
+        return
+    keep = "copy them into the skill's folder in the source"
+    if skill is not None:
+        keep = (
+            f"run `skill-tools skills upstream {skill}` (with --patch for a GitHub source; "
+            "it says so when a note is under another repo_id)"
         )
+    raise InstallError(
+        f"repo notes in {target} are not in the source and would be lost: "
+        f"{', '.join(notes)}; to keep them, {keep}, or {discard}"
+    )

@@ -262,7 +262,10 @@ def _refuse_replacing_notes(
         files = recorded.get(item.target.relative_to(scope.root).as_posix().casefold(), {})
         if unsaved_notes(item.target, files, {}):
             incoming = {} if mode == "link" else bundle_file_hashes(source, item.bundle)
-            refuse_unsaved_notes(item.target, files, incoming)
+            # `skills upstream` works on managed skills only.
+            managed = files and not scope.is_global
+            skill = item.bundle.canonical_id if managed else None
+            refuse_unsaved_notes(item.target, files, incoming, skill=skill)
 
 
 def _apply_install(

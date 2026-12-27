@@ -32,6 +32,12 @@ manifest に記録したファイルごとに、配置先のファイル・sourc
 | base のまま   | base から変更 | 触らない。次の `skills update` で配置先に取り込む                          |
 
 - 配置先で消したファイルは既定では飛ばし、`--include-deleted` を付けたときだけ source からも消します（`SKILL.md` は消しません）。配置先で作ったファイルは `--include-new` を付けたときだけ足します。[バンドルポリシー](bundle-policy.md)や source の `.gitignore` で外れるファイルは足さず、`.skill-tools` の `include:` で入ったファイル（`.env` など）は書き戻しません。配置先のスキル直下に作った `CHANGELOG.md` も対象外で、`skip:` と表示します（配布しないファイルなので、source のほうに書きます）。
+- **`repo-notes/<repo_id>/`（リポジトリごとのメモ）**は、自分の [`repo_id`](configuration.md#repo_id) の分だけを書き戻します。新しいメモも `--include-new` なしで足します。次のものは、理由を出して飛ばします（`--force` でも同じ）。
+  - ほかのリポジトリのメモ。直すのは、その事情を知る側です。`repo_id` を変えたときは、フォルダ名を新しい `repo_id` に変えてから書き戻します。
+  - フォルダの直下の Markdown 以外のファイル。`.env` などは名前も出しません。
+  - link 方式と `--global` のスキルにあるメモ。1 つのコピーを複数のリポジトリで使うので、source のスキルのフォルダに直接書きます。
+  - 自分の `repo_id` が決まらないとき（[repo_notes](configuration.md#repo_notes)）のすべてのメモ。
+- **書き戻したメモは source の一部になり、push すれば source を読める全員に見えます。** フォルダ名になるリポジトリ名も同じです。秘密や、公開できない名前を書きません。名前を出せないリポジトリでは、`repo_id` に別名を付けます。
 - 書き戻せるのは、設定中の local source から入れた entry だけです。別の source から入れた entry、GitHub source の entry は終了コード `3` で、`--patch` を案内します。
 - 書き戻した後は manifest のハッシュを付け直すので、その配置先は「source と同じ」状態として管理下に残り、次の `skills update` は drift で止まりません。
 - **リンク方式（`--mode link`）のスキル**は、編集が入っているのはストアのコピーです。ストアのコピーを source へ書き戻し、ストアの記録を付け直します（プロジェクトの entry は変わりません）。同じストアを指すすべてのプロジェクトが drift から外れます（[link-mode-and-store.md](link-mode-and-store.md)）。
@@ -60,7 +66,7 @@ skill-tools skills upstream alpha --patch > alpha.patch
 skill-tools hooks upstream nested_agents_md --patch > hook.patch
 ```
 
-`--patch` は source にも manifest にも何も書かず、source のルートからの相対パスで git 形式の差分を出します。GitHub source から入れたスキル（インストール時の commit と比べます）、衝突したもの、フックの対応できない変更に使います。source のリポジトリで `git apply` するか、本文にして `feedback add` に渡します。インストール後に source 側が変わっていて元の中身が無いファイルは `base unavailable`、UTF-8 でないファイルは `binary` として外します。フックで元のソースへ対応できなかった変更は、配布ファイルのパスのまま `# skill-tools:` の行を付けて残します。
+`--patch` は source にも manifest にも何も書かず、source のルートからの相対パスで git 形式の差分を出します。GitHub source から入れたスキル（インストール時の commit と比べます）、衝突したもの、フックの対応できない変更に使います。source のリポジトリで `git apply` するか、本文にして `feedback add` に渡します。メモの扱いは書き戻しと同じです。インストール後に source 側が変わっていて元の中身が無いファイルは `base unavailable`、UTF-8 でないファイルは `binary` として外します。フックで元のソースへ対応できなかった変更は、配布ファイルのパスのまま `# skill-tools:` の行を付けて残します。
 
 ## ツール（直接編集と `tools reinstall`）
 
@@ -77,7 +83,7 @@ skill-tools tools reinstall aim2
 
 ## 書き戻した後にやること
 
-1. 出力に出た git リポジトリで、変更を確かめてコミットします。スキルは版（`SKILL.md` の `meta.version`）の規約がある source なら、版を上げてからコミットします。フックはソースと `generated/` を一緒にコミットします。source がサブモジュールを持つリポジトリなら、サブモジュールの中でコミットしてから親のポインタを更新します。
+1. 出力に出た git リポジトリで、変更を確かめてコミットします。スキルは版（`SKILL.md` の `meta.version`）の規約がある source なら、版を上げてからコミットします。メモだけを書き戻したときは、版を上げません（上げると、そのスキルを入れた全リポジトリに更新が届きます）。フックはソースと `generated/` を一緒にコミットします。source がサブモジュールを持つリポジトリなら、サブモジュールの中でコミットしてから親のポインタを更新します。
 2. 同じ不具合の FB が残っていれば、コミットの後に `skill-tools feedback resolve <path> --as fixed --fixed-in <直した版>` で対応済みにします。
 3. 他のプロジェクトは `skills update`／`hooks update`（全プロジェクトなら `--all-projects`）で取り込みます。
 
