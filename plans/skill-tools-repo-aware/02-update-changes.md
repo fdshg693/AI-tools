@@ -67,7 +67,7 @@ type: Plan Step
 
 - [x] 変わったファイルと CHANGELOG の抜き出し、`skills update`・`sync --update`・`store update` での表示
 - [x] `skills diff`
-- [ ] 使い方スキルの手順と、その `CHANGELOG.md`
+- [x] 使い方スキルの手順と、その `CHANGELOG.md`
 
 ## 進め方
 

@@ -14,7 +14,7 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・sourceへの書き戻し・使い方FBの判断基準
-  version: 1.12.0
+  version: 1.13.0
 ---
 
 # skill-tools の使い方
@@ -132,6 +132,7 @@ skill-tools skills install --global alpha --dry-run
 skill-tools skills installed
 skill-tools skills installed --json
 skill-tools skills update alpha --dry-run
+skill-tools skills diff alpha
 skill-tools skills update alpha
 skill-tools skills remove alpha --dry-run
 skill-tools skills remove alpha
@@ -141,6 +142,11 @@ skill-tools skills installed --global
 - `skills installed`はmanifestだけを読み、sourceやnetworkを参照しない
 - `skills update`はmanifestを起点に同じsource identityのentryだけを扱う。GitHubは記録されたrefを再解決し、別repo/refへの暗黙切替は拒否する。catalogから消えたskillは削除せず警告する。sourceの中身が記録と同じentryは`unchanged`と出して書き換えない（`--dry-run`も同じ）ので、`update` / `would update`の行だけが実際に変わるもの
 - SKILL.mdに`meta.version`があるスキルは、install/update の行末に版の列が付く（`1.0.0 -> 1.1.0`、版を上げずに中身が変わったら`(content changed, version not bumped)`）。`skills installed`のTSVは末尾が`version`列（無ければ`(none)`）。版は表示と記録だけで、更新の要否はhashで決まる
+- **更新する前に、使う側で対応が要るかを確かめる**（変更点の表示は0.39.0、`skills diff`は0.40.0から）:
+  1. `skills update --dry-run`で変更点を読む。`would update`の行の下に、sourceで変わったファイル（`changed` / `added` / `removed`）と、スキルに`CHANGELOG.md`があれば間の版の内容が字下げして出る。`### 導入先の作業`があれば、その手順に従う。`CHANGELOG not shown: ...`は出せない理由で、エラーではない
+  2. CHANGELOGが無い・足りないときは、`skills diff <skill>`で本文の差分を見る（`-`が入っているもの、`+`が元のもの。手元の変更も混ざる）。公式文書の写しを持つスキルでは数千行になるので、先に1の一覧で見るファイルを絞る
+  3. そのリポジトリの`CLAUDE.md`・`AGENTS.md`・スクリプト・設定に、変わった内容（コマンド名・フラグ・ファイルのパス・手順）に頼る箇所があるかを検索する
+  4. 対応が要れば、更新と一緒に直す。無ければそのまま更新し、何が変わったかをユーザーに短く伝える
 - `skills remove`はmanifest entryだけを対象にし、source・catalog・networkを必要としない。未管理directoryは検索・削除しない
 - `skills update` / `skills remove`はmanifestに記録したファイルのhash drift・欠落・symlinkがあれば既定で中止する（`.venv/`などmanifest外のファイルはdriftにせず、ディレクトリごと消える旨を`note:`で出す）。エラーの`(modified: ...; missing: ...)`に該当ファイルがすべて出るので、ユーザーの編集を残すべきか確かめてから`--force`を選ぶ。`--force`は対象managed directory内の変更を置換・削除し得るため、先に`--dry-run`で対象を確認する。symlinkやproject外pathの拒否はforceでも無効化しない
 - **入れたスキルを改造・改名するときは、先に`skills remove --keep-files <skill>`で管理から外す**（ファイルは残る。copy方式のみ。名前の指定が必須）。`install_skills`に残っていれば一覧からも外すよう伝える（残すと次の`skills sync`が配置先の衝突で止まる）。link方式なら先に`skills install --mode copy --overwrite <skill>`でcopyに入れ直す

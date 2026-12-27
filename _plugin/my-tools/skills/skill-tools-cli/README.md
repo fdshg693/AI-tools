@@ -55,6 +55,8 @@ Claudeが会話の中からすぐ使えるようにするためのコンパニ�
 - SKILL.mdはClaudeが実行時に外部ファイルへジャンプしなくて済むよう、要点を意図的に複製している。
   CLIのオプション名・出力形式・終了コードを変えたらSKILL.mdも合わせて更新し、
   `meta.version`をバンプする（[skill-md-commits](../../../../../maintenance/docs/skill-md-commits.md)）
+- 使う側の対応や判断が変わる変更では、同じコミットで[CHANGELOG.md](CHANGELOG.md)にその版の見出しを足す
+  （書き方は[VERSIONING.md](../../../../../templates/core/VERSIONING.md#changelog-の書き方)と同じ）。導入先には配られず、`skills update`が表示する
 - 影響範囲の列挙はリポジトリルートから
   `just --justfile maintenance/scripts/justfile skill-tool-impact skill-tools`
 

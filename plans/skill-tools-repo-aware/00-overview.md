@@ -6,7 +6,7 @@ blocks:
   - ../skill-tools-1-0/00-overview.md # Step 6（1.0.0 にする）は、本プランの完了後に着手する
 steps: # 上から実行順
   01-feedback-sender: done
-  02-update-changes: in-progress
+  02-update-changes: done
   03-skill-proposals: todo
   04-repo-notes-delivery: todo
   05-repo-notes-usage: todo
