@@ -35,6 +35,7 @@ from ..models import (
 from ..projects.fleet import (
     SourceCache,
 )
+from ..repo_notes import is_note_path, project_records, without_notes
 from .arguments import (
     _entry_matches_source,
     _load_runtime_config,
@@ -48,6 +49,8 @@ from .skills_common import (
     _select_managed_entries,
     _version_change,
     _version_column,
+    note_omitted_repo_notes,
+    warn_unknown_note_repositories,
 )
 from .templates_cmd import _tolerate_any_text
 
@@ -114,6 +117,8 @@ def _command_update(
         if sources is None
         else sources.catalog(config, "skills", discover_catalog)
     )
+    warn_unknown_note_repositories(catalog, config, scope)
+    catalog = project_records(catalog, config, scope)
     shown = None if sources is None else sources.shown_releases
     plan = _plan_update(scope, config, source, catalog, matching, args.force, args.dry_run, shown)
     if not args.dry_run:
@@ -136,6 +141,7 @@ def _plan_update(
 ) -> _UpdatePlan:
     """Check drift and print the updates of ``matching``; nothing is written.
 
+    ``catalog`` holds the notes of this project (``project_records``); a link entry gets none.
     ``shown_releases`` is shared by the scopes of ``--all-projects`` so that the
     same CHANGELOG range is printed once.
     """
@@ -161,7 +167,8 @@ def _plan_update(
                 file=sys.stderr,
             )
             continue
-        hashes = bundle_file_hashes(source, record.bundle)
+        bundle = without_notes(record.bundle) if entry["mode"] == "link" else record.bundle
+        hashes = bundle_file_hashes(source, bundle)
         gone = installation_missing(root, entry)
         if gone and (entry["mode"] == "link" or not force):
             what = "link" if entry["mode"] == "link" else "directory"
@@ -171,7 +178,7 @@ def _plan_update(
             )
         if entry["mode"] == "link":
             link = verify_link_entry(root, entry, store_root=store.root, force=force)
-            expected = entry_relative_path(source.descriptor, record.bundle)
+            expected = entry_relative_path(source.descriptor, bundle)
             if expected.casefold() != entry["store"].casefold():
                 raise InstallError(
                     f"managed link {entry['installPath']} points at store entry {entry['store']}, "
@@ -195,7 +202,7 @@ def _plan_update(
                     store_entry.path, store_entry.entry["files"], hashes, discard=PASS_FORCE
                 )
             # One refresh per store entry, however many links select it.
-            plan.link_bundles.setdefault(entry["store"].casefold(), record.bundle)
+            plan.link_bundles.setdefault(entry["store"].casefold(), bundle)
             plan.link_referrers.append(
                 Referrer(root, entry["installPath"], entry["canonicalId"], entry["store"])
             )
@@ -215,7 +222,7 @@ def _plan_update(
             refuse_unsaved_notes(target, entry["files"], hashes, discard=PASS_FORCE)
         plan.plans.append(
             InstallPlan(
-                bundle=record.bundle,
+                bundle=bundle,
                 target=target,
                 target_name=entry["target"],
                 overwrite=True,
@@ -231,7 +238,7 @@ def _plan_update(
             f"{_changed_version(entry, record.version, entry['files'], hashes)}{suffix}"
         )
         print_skill_changes(
-            source, record.bundle, entry["files"], hashes, entry.get("version"), shown_releases
+            source, bundle, entry["files"], hashes, entry.get("version"), shown_releases
         )
         if not gone:
             _print_unmanaged_notice(target, entry, "deleted with the old directory", force=force)
@@ -248,6 +255,11 @@ def _plan_update(
         )
         bundle = plan.link_bundles[entry["store"].casefold()]
         print_skill_changes(source, bundle, recorded, hashes, entry.get("version"), shown_releases)
+    for bundles, link in (
+        ([item.bundle for item in plan.plans], False),
+        (list(plan.link_bundles.values()), True),
+    ):
+        note_omitted_repo_notes(bundles, config, scope, link=link)
     return plan
 
 
@@ -257,11 +269,19 @@ def _changed_version(
     recorded: Mapping[str, str] | None,
     hashes: Mapping[str, str],
 ) -> str:
-    """The version column; replacing only local edits (--force) is no missed version bump."""
+    """The version column. Local edits (--force) and repo notes are no missed version bump."""
 
-    if entry.get("version") == version and recorded == hashes:
+    if entry.get("version") == version and (
+        recorded is not None and not file_changes(_skill_files(recorded), _skill_files(hashes))
+    ):
         return _version_column(version)
     return _version_change(entry.get("version"), version)
+
+
+def _skill_files(hashes: Mapping[str, str]) -> dict[str, str]:
+    """Without the repo notes, which change without a new version of the skill."""
+
+    return {path: digest for path, digest in hashes.items() if not is_note_path(path)}
 
 
 def print_skill_changes(
@@ -282,17 +302,19 @@ def print_skill_changes(
         print("  (no record of the installed files to compare with)")
     else:
         changes = file_changes(recorded, hashes)
-        for label, paths in (
-            ("changed", changes.modified),
-            ("added", changes.added),
-            ("removed", changes.removed),
-        ):
-            for path in paths:
-                print(f"  {label}: {path}")
+        for notes in (False, True):
+            for label, paths in (
+                ("changed", changes.modified),
+                ("added", changes.added),
+                ("removed", changes.removed),
+            ):
+                for path in paths:
+                    if is_note_path(path) == notes:
+                        print(f"  {'repo note ' if notes else ''}{label}: {path}")
         if not changes:
             print("  (no files changed in the source)")
-            if old_version == bundle.version:
-                return
+        if old_version == bundle.version and _skill_files(recorded) == _skill_files(hashes):
+            return
     notes = release_notes(source, bundle, old_version)
     if notes is None:
         return

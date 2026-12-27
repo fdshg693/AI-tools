@@ -17,6 +17,7 @@ from ..install.manifest_verify import (
 from ..install.scope import InstallScope
 from ..install.upstream import unified_patch
 from ..models import CatalogError, InstallError, SkillBundle
+from ..repo_notes import project_records, without_notes
 from .arguments import _load_runtime_config, _source_description
 from .skills_common import (
     _managed_entries,
@@ -35,7 +36,8 @@ _MODE = "100644"
 
 def _command_diff(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> int:
     entries = _select_managed_entries(_managed_entries(scope), [args.skill])
-    source = create_source(_load_runtime_config(args, cwd, scope=scope))
+    config = _load_runtime_config(args, cwd, scope=scope)
+    source = create_source(config)
     _entries_matching_source(entries, source, scope.root, explicit=True)
     canonical_id = entries[0]["canonicalId"]
     record = next(
@@ -43,6 +45,7 @@ def _command_diff(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> i
     )
     if record is None:
         raise CatalogError(f"{canonical_id} is no longer in the catalog")
+    [record] = project_records([record], config, scope)
     _tolerate_any_text()
     for entry in entries:
         shown_path = scope.display(install_path_of(scope.root, entry))
@@ -52,7 +55,8 @@ def _command_diff(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> i
         old, new = entry.get("version"), record.version
         version = _version_column(new) if old == new else _version_change(old, new)
         print(f"{canonical_id}\t{shown_path}{version}", file=sys.stderr)
-        differences = _differences(source, record.bundle, directory, recorded, shown_path)
+        bundle = without_notes(record.bundle) if entry["mode"] == "link" else record.bundle
+        differences = _differences(source, bundle, directory, recorded, shown_path)
         print("\n".join(differences) if differences else "(no differences)")
     print(f"source: {_source_description(source)}", file=sys.stderr)
     return 0

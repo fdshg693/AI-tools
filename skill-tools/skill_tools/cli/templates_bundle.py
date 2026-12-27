@@ -20,6 +20,7 @@ from ..install.plan import check_plan
 from ..install.scope import InstallScope
 from ..install.state import load_project_manifest
 from ..needs.bundle import BundleRoot, missing_parts
+from ..repo_notes import project_records
 from .bundle_notice import note_missing_parts
 from .doctor_cmd import warn_missing_setup
 from .lock_cmd import auto_write_lockfile
@@ -124,6 +125,8 @@ def plan_bundle(
         return result
     # A GitHub source may download more repositories, so only when a skill has to be found.
     records = discover_catalog(source) if any(skill.needs.skills for skill in skills) else ()
+    if config.install_mode != "link":
+        records = project_records(records, config, scope)
     manifest = load_project_manifest(scope.root, state_dir=scope.state_dir)
     result.additions = plan_additions(scope, config, source, records, skills, manifest, agents)
     if result.additions.skills:

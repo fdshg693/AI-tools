@@ -53,7 +53,7 @@ class InstallError(SkillToolsError):
 
 @dataclass(frozen=True)
 class SkillBundle:
-    """One deployable skill and every source-relative file it contains."""
+    """One deployable skill and the files (relative to ``directory``) an install places."""
 
     canonical_id: str
     name: str
@@ -61,6 +61,9 @@ class SkillBundle:
     files: tuple[PurePosixPath, ...]
     # SKILL.md ``meta.version`` (display and records only; never compared by order).
     version: str | None = None
+    notes: tuple[PurePosixPath, ...] = ()
+    """The repo notes of every repository in the source. Only those that ``repo_notes``
+    selected for a project are in ``files`` too."""
 
 
 @dataclass(frozen=True)

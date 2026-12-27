@@ -36,6 +36,7 @@ from ..models import (
 from ..needs.check import InstalledSkill, installed_skills
 from ..needs.closure import new_placement
 from ..projects.report import count_current
+from ..repo_notes import project_records
 from ..source import display_skill_path
 from .arguments import (
     _load_runtime_config,
@@ -52,7 +53,14 @@ from .needs_install import (
     warn_left_out,
 )
 from .recording import SkillChange, record_skill_changes
-from .skills_common import SELF_SELECTOR, _forget_referrers, _managed_entries, _version_column
+from .skills_common import (
+    SELF_SELECTOR,
+    _forget_referrers,
+    _managed_entries,
+    _version_column,
+    note_omitted_repo_notes,
+    warn_unknown_note_repositories,
+)
 
 
 def _command_list(args: argparse.Namespace, cwd: Path) -> int:
@@ -89,6 +97,9 @@ def _command_install(args: argparse.Namespace, cwd: Path, scope: InstallScope) -
     agents = None if args.agent is None else parse_agents(args.agent, config.hooks)
     source = create_source(config)
     records = discover_catalog(source)
+    warn_unknown_note_repositories(records, config, scope)
+    if mode == "copy":
+        records = project_records(records, config, scope)
     selected = _select_bundles(source, config, args.skills, records)
     targets = tuple(args.target.split(",")) if args.target is not None else None
     check_targets(config, targets)
@@ -231,6 +242,7 @@ def _show_plan(
                 f"{action}\t{path}\t{item.bundle.canonical_id}"
                 f"\t{item.target_name}\t{relative_target}{version}{suffix}"
             )
+    note_omitted_repo_notes([item.bundle for item in plan], config, scope, link=mode == "link")
     if not scope.is_global:
         _warn_about_global_duplicates(config, plan)
     if mode == "link":

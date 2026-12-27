@@ -412,6 +412,30 @@ def _parse_needs(data: object) -> dict[str, str]:
     return _parse_reasons(skip, "needs.skip", "skill names or hook ids")
 
 
+def _parse_repo_notes(data: object) -> tuple[str, ...]:
+    """``repo_notes: {include: [<repo_id>, ...]}``; ``"*"`` stands for every repository."""
+
+    if data is None:
+        return ()
+    if not isinstance(data, dict):
+        raise ConfigError("repo_notes must be a mapping")
+    unknown = set(data) - {"include"}
+    if unknown:
+        raise ConfigError(
+            f"repo_notes contains unknown keys: {', '.join(sorted(map(str, unknown)))}"
+        )
+    include = data.get("include")
+    if include is None:
+        return ()
+    if not isinstance(include, list):
+        raise ConfigError('repo_notes.include must be a list of repo_id values or "*"')
+    try:
+        ids = [item if item == "*" else normalize_repo_id(item) for item in include]
+    except ConfigError as exc:
+        raise ConfigError(f"repo_notes.include: {exc}") from exc
+    return tuple(dict.fromkeys(ids))
+
+
 def _parse_config(data: dict[str, Any], path: Path | None) -> SkillToolsConfig:
     allowed = {
         "source",
@@ -432,6 +456,7 @@ def _parse_config(data: dict[str, Any], path: Path | None) -> SkillToolsConfig:
         "telemetry",
         "doctor",
         "repo_id",
+        "repo_notes",
     }
     unknown = set(data) - allowed
     if unknown:
@@ -500,5 +525,6 @@ def _parse_config(data: dict[str, Any], path: Path | None) -> SkillToolsConfig:
         sync_update=_parse_sync(data.get("sync")),
         needs_skip=_parse_needs(data.get("needs")),
         repo_id=None if data.get("repo_id") is None else normalize_repo_id(data["repo_id"]),
+        repo_notes_include=_parse_repo_notes(data.get("repo_notes")),
         config_path=path,
     )

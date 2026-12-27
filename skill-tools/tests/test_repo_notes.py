@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import json
+import shutil
+import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from skill_tools.catalog import discover_bundles, discover_catalog
 from skill_tools.cli import main
 from skill_tools.config import load_config
 from skill_tools.install.installer import execute_install, execute_remove
@@ -13,7 +18,10 @@ from skill_tools.install.link_install import execute_link_install
 from skill_tools.install.plan import build_plan
 from skill_tools.install.state import load_project_manifest
 from skill_tools.install.store import Store
-from skill_tools.models import InstallError
+from skill_tools.install.policy import load_bundle_policy
+from skill_tools.models import ConfigError, InstallError
+from skill_tools.repo_notes import note_owner, note_selection
+from skill_tools.source import LocalSource
 
 ALPHA_ID = "plugins/one/skills/alpha/SKILL.md"
 ALPHA_DIR = Path("plugins/one/skills/alpha")
@@ -199,9 +207,6 @@ def test_a_directory_that_is_not_managed_is_protected_too(env: Env) -> None:
 def test_the_installer_checks_again_under_the_lock(written) -> None:
     """A note written after the plan was shown is not lost either."""
 
-    from skill_tools.catalog import discover_bundles
-    from skill_tools.source import LocalSource
-
     env, project, note = written
     source = LocalSource(env.source)
     bundles = tuple(bundle for bundle in discover_bundles(source) if bundle.name == "alpha")
@@ -215,8 +220,6 @@ def test_the_installer_checks_again_under_the_lock(written) -> None:
         execute_remove(project.root, (entry,))
     store = Store(env.tmp_path / "other-store")
     [stored] = store.ensure(source, bundles)
-    from dataclasses import replace
-
     link = replace(plan[0], mode="link", store_path=stored.store_path, link_target=stored.path)
     with pytest.raises(InstallError, match="repo-notes/owner/a/new.md"):
         execute_link_install(source.descriptor, (link,), project.root)
@@ -259,3 +262,257 @@ def test_store_update_with_force_discards_the_note(env: Env) -> None:
     assert project.run("store", "update", "--force") == 0
 
     assert not note.exists()
+
+
+# -- which notes are installed ---------------------------------------------------
+
+
+@pytest.fixture
+def two(env: Env) -> tuple[Env, Project, Project]:
+    env.note("owner/a", text="a\n")
+    env.note("owner/b", text="b\n")
+    return env, env.project("a", "owner/a"), env.project("b", "owner/b")
+
+
+def test_a_project_gets_only_its_own_notes(two) -> None:
+    _, a, b = two
+    for project in (a, b):
+        assert project.skills("install", "alpha") == 0
+
+    assert a.notes() == ["owner/a/README.md"]
+    assert a.recorded() == ["repo-notes/owner/a/README.md"]
+    assert b.notes() == ["owner/b/README.md"]
+
+
+def test_include_adds_and_drops_the_notes_of_another_repository(two, capsys) -> None:
+    _, a, _ = two
+    assert a.skills("install", "alpha") == 0
+
+    a.configure("owner/a", "repo_notes:\n  include: [Owner/B]\n")
+    assert a.run("status") == 0
+    assert "repo notes changed" in capsys.readouterr().out
+    assert a.skills("update") == 0
+    out = capsys.readouterr().out
+    assert "  repo note added: repo-notes/owner/b/README.md\n" in out
+    assert "not bumped" not in out and "CHANGELOG" not in out
+    assert a.notes() == ["owner/a/README.md", "owner/b/README.md"]
+
+    a.configure("owner/a")
+    assert a.skills("update") == 0
+    assert "  repo note removed: repo-notes/owner/b/README.md\n" in capsys.readouterr().out
+    assert a.notes() == ["owner/a/README.md"]
+
+
+def test_a_star_includes_every_repository(two) -> None:
+    _, a, _ = two
+    a.configure(None, 'repo_notes:\n  include: ["*"]\n')
+
+    assert a.skills("install", "alpha") == 0
+
+    assert a.notes() == ["owner/a/README.md", "owner/b/README.md"]
+
+
+def test_a_misspelt_include_is_reported(two, capsys) -> None:
+    _, a, _ = two
+    a.configure("owner/a", 'repo_notes:\n  include: [owner/b, owner/typo, "*"]\n')
+
+    assert a.skills("install", "alpha") == 0
+
+    err = capsys.readouterr().err
+    assert "no skill in the source has notes of owner/typo" in err
+    assert err.count("repo_notes.include") == 1
+
+
+def test_no_note_for_this_repository_is_normal(two, env: Env, capsys) -> None:
+    project = env.project("c", "owner/c")
+
+    assert project.skills("install", "alpha") == 0
+
+    assert project.notes() == []
+    assert "repo_notes" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["[owner/a]", "{other: 1}", "{include: owner/a}", "{include: [../up]}", "{include: [1]}"],
+)
+def test_a_malformed_setting_is_refused(env: Env, text: str) -> None:
+    project = env.project("a", "owner/a", f"repo_notes: {text}\n")
+
+    with pytest.raises(ConfigError, match="repo_notes"):
+        load_config(cwd=project.root)
+
+
+def test_a_project_list_replaces_the_global_one(env: Env, tmp_path: Path, monkeypatch) -> None:
+    from skill_tools.config import user_config_path
+
+    write(user_config_path(), "repo_notes:\n  include: [owner/x]\n")
+    project = env.project("a", "owner/a")
+    assert load_config(cwd=project.root).repo_notes_include == ("owner/x",)
+
+    project.configure("owner/a", "repo_notes:\n  include: [owner/y]\n")
+    assert load_config(cwd=project.root).repo_notes_include == ("owner/y",)
+
+
+def test_config_show_prints_the_included_repositories(env: Env, capsys) -> None:
+    project = env.project("a", "owner/a", "repo_notes:\n  include: [owner/b]\n")
+
+    assert project.run("config", "show") == 0
+
+    assert "repo_notes.include: owner/b\n" in capsys.readouterr().out
+
+
+def test_only_markdown_right_below_a_repository_counts(env: Env) -> None:
+    for relative in ("owner/a/.env", "owner/a/data.json", "loose.md", "owner/loose.md"):
+        write(env.alpha / "repo-notes" / relative, "x\n")
+    write(env.alpha / "repo-notes/Owner/B/README.md", "x\n")
+    write(env.alpha / "repo-notes/owner/a/node_modules/x.md", "x\n")
+    env.note("owner/a")
+
+    [record] = [r for r in discover_catalog(LocalSource(env.source)) if r.name == "alpha"]
+
+    assert [path.as_posix() for path in record.bundle.notes] == ["repo-notes/owner/a/README.md"]
+    assert not [path for path in record.files if path.parts[0] == "repo-notes"]
+
+
+@pytest.mark.parametrize(
+    ("path", "owner"),
+    [
+        ("repo-notes/owner/a/x.md", "owner/a"),
+        ("repo-notes/host.example/owner/a/x.md", "host.example/owner/a"),
+        ("repo-notes/Owner/a/x.md", None),
+        ("repo-notes/owner/x.md", None),
+        ("references/repo-notes/owner/a/x.md", None),
+        ("repo-notes/owner/a/x.txt", None),
+    ],
+)
+def test_note_owner(path: str, owner: str | None) -> None:
+    assert note_owner(path) == owner
+
+
+def test_an_include_in_the_source_does_not_restore_notes(env: Env) -> None:
+    write(env.source / "tools/skill-tools/.skill-tools", "include:\n  - .env\n  - uv.lock\n")
+    write(env.alpha / "repo-notes/owner/a/.env", "SECRET=1\n")
+    write(env.alpha / "repo-notes/owner/a/uv.lock", "x\n")
+    project = env.project("a", "owner/a")
+
+    assert project.skills("install", "alpha") == 0
+
+    assert project.notes() == []
+    policy = load_bundle_policy(LocalSource(env.source))
+    assert policy.keep("repo-notes/owner/a/x.md")
+    assert not policy.keep("repo-notes/owner/a/.ENV")
+    assert not policy.keep("repo-notes/owner/a/uv.lock")
+    # Only the repo-notes/ right below the skill is special.
+    assert not policy.keep("references/repo-notes/x.md")
+
+
+def test_a_skill_md_among_the_notes_is_not_a_skill(env: Env) -> None:
+    before = {record.canonical_id for record in discover_catalog(LocalSource(env.source))}
+    env.note("owner/a", "SKILL.md", "no frontmatter\n")
+
+    assert {r.canonical_id for r in discover_catalog(LocalSource(env.source))} == before
+
+
+def test_a_skill_may_be_called_repo_notes(env: Env) -> None:
+    skill = env.alpha.parent / "repo-notes"
+    shutil.copytree(env.alpha, skill)
+    write(skill / "SKILL.md", (skill / "SKILL.md").read_text("utf-8").replace("alpha", "other"))
+
+    ids = {record.canonical_id for record in discover_catalog(LocalSource(env.source))}
+
+    assert "plugins/one/skills/repo-notes/SKILL.md" in ids
+
+
+# -- the commands agree on the selection -----------------------------------------
+
+
+def test_every_command_sees_the_same_notes(two, capsys) -> None:
+    env, a, b = two
+    a.configure("owner/a", "install_skills: [alpha]\nlockfile: true\n")
+    assert a.skills("sync") == 0
+    assert b.skills("install", "alpha") == 0
+    assert a.notes() == ["owner/a/README.md"]
+    capsys.readouterr()
+
+    assert a.run("status", "--exit-code") == 0
+    assert a.run("status", "--exit-code", "--all-projects") == 0
+    assert a.skills("sync", "--update", "--dry-run") == 0
+    assert "(no changes)" in capsys.readouterr().out
+    assert a.skills("diff", "alpha") == 0
+    assert "(no differences)" in capsys.readouterr().out
+    assert a.skills("installed", "--check-lock") == 0
+    shutil.rmtree(a.root / ".claude")
+    shutil.rmtree(a.root / ".skill-tools")
+    assert a.skills("sync", "--locked") == 0
+    assert a.notes() == ["owner/a/README.md"]
+
+    # A note of B is no update for A.
+    env.note("owner/b", text="b2\n")
+    capsys.readouterr()
+    assert a.skills("update", "--all-projects") == 0
+    out = capsys.readouterr().out
+    assert out.count("unchanged\t") == 1 and out.count("update\t") == 1
+    assert "  repo note changed: repo-notes/owner/b/README.md\n" in out
+
+
+def test_unmanaged_copies_are_matched_with_each_projects_notes(two, capsys) -> None:
+    _, a, b = two
+    for project in (a, b):
+        assert project.skills("install", "alpha") == 0
+        assert project.skills("remove", "--keep-files", "alpha") == 0
+        assert project.skills("install", "beta") == 0  # keeps the project in the ledger
+    capsys.readouterr()
+
+    assert a.skills("installed", "--unmanaged", "--all-projects", "--json") == 0
+    scopes = json.loads(capsys.readouterr().out)["scopes"]
+    assert [skill["status"] for scope in scopes for skill in scope["skills"]] == ["identical"] * 2
+
+    assert a.skills("adopt", "alpha") == 0
+    assert a.run("status", "--exit-code") == 0
+
+
+def test_link_mode_and_global_leave_the_notes_out(two, isolated_home, capsys) -> None:
+    env, a, b = two
+    assert a.skills("install", "--mode", "link", "alpha") == 0
+    assert "the repo notes of alpha are not installed in link mode" in capsys.readouterr().err
+    assert a.notes() == []
+    assert a.run("status", "--exit-code") == 0
+    assert a.skills("diff", "alpha") == 0
+    env.change()
+    assert a.skills("update") == 0
+    assert a.notes() == []
+
+    c = env.project("c", "owner/c")
+    capsys.readouterr()
+    assert c.skills("install", "--mode", "link", "alpha") == 0
+    assert "repo notes" not in capsys.readouterr().err
+
+    config = str(a.root / "skill-tools.yaml")
+    assert b.skills("install", "--global", "--config", config, "alpha") == 0
+    assert "not installed with --global" in capsys.readouterr().err
+    home = Path.home() / INSTALLED
+    assert (home / "SKILL.md").is_file() and not (home / "repo-notes").exists()
+
+
+# -- a repo_id that hides the real name --------------------------------------------
+
+
+def test_origin_is_not_used_when_an_unread_config_names_the_repository(env: Env) -> None:
+    project = env.project("a", "owner/alias")
+    for command in (
+        ("init", "-q"),
+        ("remote", "add", "origin", "https://github.com/owner/secret.git"),
+    ):
+        subprocess.run(["git", *command], cwd=project.root, check=True)
+    folder = project.root / "sub"
+    folder.mkdir()
+
+    assert note_selection(load_config(cwd=project.root), project.root).own == "owner/alias"
+    selection = note_selection(load_config(cwd=folder), folder)
+    assert selection.own is None and "skill-tools.yaml" in selection.reason
+    explicit = write(env.tmp_path / "explicit.yaml", "lockfile: false\n")
+    assert note_selection(load_config(explicit, project.root), project.root).own is None
+
+    project.configure(None)
+    assert note_selection(load_config(cwd=folder), folder).own == "owner/secret"

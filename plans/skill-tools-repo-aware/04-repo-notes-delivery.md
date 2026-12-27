@@ -83,7 +83,7 @@ type: Plan Step
 ## 作業単位
 
 - [x] 記録の無いメモがあるときに止める検査（ストアを含む）と、`.gitignore` の除外
-- [ ] メモの選び方と設定、`skills install`・`update`・`sync`・`status`・`adopt`・`diff` への反映
+- [x] メモの選び方と設定、`skills install`・`update`・`sync`・`status`・`adopt`・`diff` への反映
 - [ ] `skills upstream` での書き戻し
 - [ ] link 方式・`--global`・lockfile の扱いと docs
 

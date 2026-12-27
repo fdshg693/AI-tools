@@ -19,11 +19,18 @@ from ..install.store import Store
 from ..install.transaction import recover_transaction
 from ..models import (
     InstallError,
+    SkillBundle,
 )
 from ..projects.fleet import (
     SourceCache,
 )
-from ..repo_notes import NOTES_DIRECTORY, is_note_path
+from ..repo_notes import (
+    NOTES_DIRECTORY,
+    is_note_path,
+    note_owner,
+    note_selection,
+    unknown_includes,
+)
 
 SELF_SELECTOR = "self"
 NO_VERSION = "(none)"
@@ -52,6 +59,40 @@ def _source_and_catalog(config, sources: SourceCache | None):
         source = create_source(config)
         return source, discover_catalog(source)
     return sources.source(config), sources.catalog(config, "skills", discover_catalog)
+
+
+def warn_unknown_note_repositories(records, config, scope: InstallScope) -> None:
+    if scope.is_global:
+        return
+    for repo_id in unknown_includes(records, config):
+        print(
+            f"warning: repo_notes.include: no skill in the source has notes of {repo_id}",
+            file=sys.stderr,
+        )
+
+
+def note_omitted_repo_notes(
+    bundles: Sequence[SkillBundle], config, scope: InstallScope, *, link: bool
+) -> None:
+    """Say which skills have repo notes that a shared copy (link, ``--global``) leaves out."""
+
+    bundles = [bundle for bundle in bundles if bundle.notes]
+    if not bundles or not (link or scope.is_global):
+        return
+    if not scope.is_global:
+        selection = note_selection(config, scope.root)
+        bundles = [
+            bundle
+            for bundle in bundles
+            if any(selection.covers(note_owner(path)) for path in bundle.notes)
+        ]
+    how = "with --global" if scope.is_global else "in link mode"
+    for bundle in dict.fromkeys(bundles):
+        print(
+            f"note: the repo notes of {bundle.name} are not installed {how}; they are in the "
+            f"source at {bundle.directory}/{NOTES_DIRECTORY}/",
+            file=sys.stderr,
+        )
 
 
 def _forget_referrers(store: Store, root: Path, install_paths: Sequence[str]) -> None:

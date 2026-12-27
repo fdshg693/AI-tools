@@ -216,6 +216,8 @@ class SkillToolsConfig:
     """Needed skill name or hook id -> why it is done without here (``needs.skip``)."""
     repo_id: str | None = None
     """What this project's repository is called (``repo_id``); None: ask its ``origin``."""
+    repo_notes_include: tuple[str, ...] = ()
+    """Other repositories whose repo notes are installed too (``repo_notes.include``)."""
     config_path: Path | None = None
     global_config_path: Path | None = None
     cwd_config_path: Path | None = None

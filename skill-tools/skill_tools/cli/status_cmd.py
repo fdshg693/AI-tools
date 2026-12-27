@@ -42,6 +42,7 @@ import hashlib
 import json
 import os
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -67,6 +68,7 @@ from ..install.store import Store
 from ..install.store_keys import entry_relative_path
 from ..install.store_links import find_store_record, load_store_manifest
 from ..models import (
+    SkillRecord,
     InstallError,
     SkillToolsError,
 )
@@ -80,6 +82,7 @@ from ..projects.fleet import (
     ledger_scopes,
     refuse_global_overrides,
 )
+from ..repo_notes import is_note_path, project_records
 from ..templates.catalog import load_template_catalog, parse_version
 from ..templates.install import local_changes, upstream_hashes
 from ..templates.lock import (
@@ -285,6 +288,10 @@ class _StoreCheck:
     missing: list[str] = field(default_factory=list)
 
 
+def _only_notes_differ(recorded: Mapping[str, str], current: Mapping[str, str]) -> bool:
+    return all(is_note_path(path) for path, _ in recorded.items() ^ current.items())
+
+
 class _Checker:
     """Judges entries; caches store checks and bundle hashes across scopes."""
 
@@ -294,7 +301,9 @@ class _Checker:
         self.sources = SourceCache()
         self.stores: dict[tuple[str, str], _StoreCheck] = {}
         self.store_manifests: dict[str, dict | Exception] = {}
-        self.hashes: dict[tuple[str, str], dict[str, str]] = {}
+        # The files are part of the key: projects differ in the repo notes they get.
+        self.hashes: dict[tuple, dict[str, str]] = {}
+        self.project_catalogs: dict[Path, dict[str, SkillRecord]] = {}
         self.templates: dict[tuple[str, str], dict[str, dict[str, str]]] = {}
 
     # -- scopes ---------------------------------------------------------------
@@ -433,18 +442,34 @@ class _Checker:
             recorded = store.entry["files"]
         else:
             recorded = entry["files"]
-        key = (SourceCache.key(config), record.canonical_id)
+        bundle = record.bundle
+        if mode != "link":
+            bundle = self.project_catalog(scope, config, records)[record.canonical_id].bundle
+        key = (SourceCache.key(config), record.canonical_id, bundle.files)
         if key not in self.hashes:
-            self.hashes[key] = bundle_file_hashes(source, record.bundle)
+            self.hashes[key] = bundle_file_hashes(source, bundle)
         if self.hashes[key] == recorded:
             status.state = UP_TO_DATE
             return status
         status.state = OUTDATED
         old, new = status.installed_version, record.version
-        status.detail = (
-            "content changed" if old == new else f"{old or '(none)'} -> {new or '(none)'}"
-        )
+        if old != new:
+            status.detail = f"{old or '(none)'} -> {new or '(none)'}"
+        elif _only_notes_differ(recorded, self.hashes[key]):
+            status.detail = "repo notes changed"
+        else:
+            status.detail = "content changed"
         return status
+
+    def project_catalog(
+        self, scope: InstallScope, config, records: Mapping[str, SkillRecord]
+    ) -> dict[str, SkillRecord]:
+        """The catalog with the repo notes this scope gets."""
+
+        if scope.root not in self.project_catalogs:
+            placed = project_records(records.values(), config, scope)
+            self.project_catalogs[scope.root] = {item.canonical_id: item for item in placed}
+        return self.project_catalogs[scope.root]
 
     def _copy_disk(self, scope: InstallScope, entry: dict, status: EntryStatus) -> None:
         try:

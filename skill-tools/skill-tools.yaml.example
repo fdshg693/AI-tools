@@ -52,6 +52,13 @@ self_skill: tools/_plugin/my-tools/skills/skill-tools-cli/SKILL.md
 # never in the global config. skill-tools 0.36.x and older stop on this key.
 # repo_id: example/my-app
 
+# Install the repo notes (<skill>/repo-notes/<repo_id>/) of these repositories along with
+# this repository's own; "*" is every repository. Copies in a project only, not link mode or
+# --global. skill-tools 0.43.x and older stop on this key.
+# repo_notes:
+#   include:
+#     - example/other-app
+
 # How skills install places a skill when --mode is omitted: copy (default) or link.
 # link copies the skill once into the store below and puts a junction (Windows)
 # or directory symlink in the project; updating the store updates every linked

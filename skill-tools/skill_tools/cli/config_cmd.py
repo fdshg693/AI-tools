@@ -206,6 +206,7 @@ def _command_config_show(args: argparse.Namespace, cwd: Path, scope: InstallScop
     else:
         repository = resolve_repo_identity(config, scope.root)
         print(f"repo_id: {repository.repo_id or '(none)'} ({repository.reason})")
+    print(f"repo_notes.include: {', '.join(config.repo_notes_include) or '(none)'}")
     print(f"install_mode: {config.install_mode}")
     print(f"lockfile: {str(config.lockfile).lower()}")
     print(f"sync.update: {str(config.sync_update).lower()}")
