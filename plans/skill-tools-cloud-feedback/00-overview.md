@@ -1,9 +1,9 @@
 ---
 type: Plan
-status: implementing-started
+status: implementing-in-progress
 steps: # 上から実行順
-  01-cloud-fetch: in-progress
-  02-list-and-resolve: todo
+  01-cloud-fetch: done
+  02-list-and-resolve: in-progress
   99-wrap-up: todo
 ---
 

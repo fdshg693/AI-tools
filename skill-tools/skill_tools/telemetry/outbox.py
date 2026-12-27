@@ -69,6 +69,12 @@ def _read_install_id(path: Path) -> str | None:
     return text if _UUID.fullmatch(text) else None
 
 
+def known_install_id() -> str | None:
+    """This machine's id when it has one; never creates it."""
+
+    return _read_install_id(telemetry_dir() / "install_id")
+
+
 def install_id() -> str:
     """The random id, created on first use. Concurrent first uses agree on one."""
 

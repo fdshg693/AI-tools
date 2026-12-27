@@ -25,6 +25,7 @@ from .model import (
     TelemetrySettings,
 )
 from .paths import (
+    cloud_feedback_dir,
     default_index_path,
     events_path,
     global_state_dir,
@@ -49,6 +50,7 @@ __all__ = [
     "SourceConfig",
     "TelemetrySettings",
     "apply_cli_overrides",
+    "cloud_feedback_dir",
     "create_source",
     "default_config_text",
     "default_index_path",

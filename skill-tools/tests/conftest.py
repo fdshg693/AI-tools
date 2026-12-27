@@ -381,6 +381,16 @@ def telemetry_off(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(f"SKILL_TOOLS_TELEMETRY_{name}", raising=False)
 
 
+@pytest.fixture(autouse=True)
+def no_aws(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test may run the real AWS CLI (``no_network`` does not see child processes)."""
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("unexpected AWS CLI call")
+
+    monkeypatch.setattr("skill_tools.feedback.cloud.run", refuse)
+
+
 @pytest.fixture
 def isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     """Point home, config, cache, and state locations at tmp directories.

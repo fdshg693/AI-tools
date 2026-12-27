@@ -90,7 +90,14 @@ def save_feedback(
         "created": utc_text(when),
         "title": title.strip() if title and title.strip() else default_title(text),
     }
-    directory = root / _KIND_DIRS[target.kind] / target.folder_name
+    return write_feedback_file(
+        root / _KIND_DIRS[target.kind] / target.folder_name, stamp, render(frontmatter, text)
+    )
+
+
+def write_feedback_file(directory: Path, stamp: str, text: str) -> Path:
+    """Write ``<directory>/<stamp>[-n]-fb.md`` under the first free name; return its absolute path."""
+
     try:
         directory.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -98,7 +105,7 @@ def save_feedback(
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
     if hasattr(os, "O_BINARY"):
         flags |= os.O_BINARY
-    payload = render(frontmatter, text).encode("utf-8")
+    payload = text.encode("utf-8")
     index = 1
     while True:
         path = directory / (f"{stamp}-fb.md" if index == 1 else f"{stamp}-{index}-fb.md")
@@ -148,8 +155,12 @@ def _matches(source: CatalogSource, name: str, kind: str) -> list[FbTarget]:
     raise CatalogError(f"unknown feedback kind: {kind}")
 
 
+def is_safe_name(name: str) -> bool:
+    return _SAFE_NAME.fullmatch(name) is not None and ".." not in name and name != "."
+
+
 def _ensure_safe_name(name: str) -> None:
-    if not _SAFE_NAME.fullmatch(name) or ".." in name:
+    if not is_safe_name(name):
         raise CatalogError(f"feedback target name is not a safe path component: {name!r}")
 
 
