@@ -8,6 +8,13 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.43.0 - 2026-12-28
+
+### Changed
+
+- スキルのフォルダの `repo-notes/` に、source に無く記録も無いファイルがあると、フォルダを置き換える・消すコマンド（`skills update` / `remove` / `sync`、`skills install --overwrite`、`store update`、`store gc`）が、名前を出して終了コード `4` で止まる。今までは `note:` を出して、フォルダごと消していた。捨てるときは `--force`（`skills install` と `store gc` ではファイルを消す）。[docs/safety.md](docs/safety.md)
+- スキルの `repo-notes/` を配らない（リポジトリごとのメモの置き場所。必要な分だけを配る機能は、次の版で足す）。
+
 ## 0.42.0 - 2026-12-28
 
 ### Added

@@ -19,6 +19,7 @@ from ..install.manifest_verify import (
     verify_entry,
     verify_link_entry,
 )
+from ..install.note_guard import PASS_FORCE, refuse_unsaved_notes
 from ..install.plan import InstallPlan
 from ..install.scope import (
     InstallScope,
@@ -189,6 +190,10 @@ def _plan_update(
                 if entry.get("version") != version:
                     plan.project_versions[entry["installPath"]] = version
                 continue
+            if store_entry is not None and not force:
+                refuse_unsaved_notes(
+                    store_entry.path, store_entry.entry["files"], hashes, discard=PASS_FORCE
+                )
             # One refresh per store entry, however many links select it.
             plan.link_bundles.setdefault(entry["store"].casefold(), record.bundle)
             plan.link_referrers.append(
@@ -206,6 +211,8 @@ def _plan_update(
             if entry.get("version") != record.version:
                 plan.project_versions[entry["installPath"]] = record.version
             continue
+        if not gone and not force:
+            refuse_unsaved_notes(target, entry["files"], hashes, discard=PASS_FORCE)
         plan.plans.append(
             InstallPlan(
                 bundle=record.bundle,
@@ -227,7 +234,7 @@ def _plan_update(
             source, record.bundle, entry["files"], hashes, entry.get("version"), shown_releases
         )
         if not gone:
-            _print_unmanaged_notice(target, entry, "deleted with the old directory")
+            _print_unmanaged_notice(target, entry, "deleted with the old directory", force=force)
     for entry, link, version in plan.shown_links:
         store_entry = store_entries.get(entry["store"].casefold())
         shared = len(store_entry.referrers) if store_entry is not None else 0

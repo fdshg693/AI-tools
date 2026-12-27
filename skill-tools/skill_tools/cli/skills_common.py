@@ -23,6 +23,7 @@ from ..models import (
 from ..projects.fleet import (
     SourceCache,
 )
+from ..repo_notes import NOTES_DIRECTORY, is_note_path
 
 SELF_SELECTOR = "self"
 NO_VERSION = "(none)"
@@ -103,10 +104,15 @@ def _managed_entries(scope: InstallScope) -> list[dict]:
 _UNMANAGED_PREVIEW = 5
 
 
-def _print_unmanaged_notice(target: Path, entry: dict, verb: str) -> None:
+def _print_unmanaged_notice(target: Path, entry: dict, verb: str, *, force: bool) -> None:
     """Announce files outside the manifest (e.g. .venv/) that go away with the directory."""
 
-    extra = unmanaged_paths(target, entry)
+    extra = [
+        path
+        for path in unmanaged_paths(target, entry)
+        # Without --force the command stops rather than lose a repo note.
+        if force or not (path == NOTES_DIRECTORY or is_note_path(path))
+    ]
     if not extra:
         return
     shown = ", ".join(extra[:_UNMANAGED_PREVIEW])

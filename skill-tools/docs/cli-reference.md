@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.42.1。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.43.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -134,7 +134,8 @@ destination, then record them in the manifest. Only files allowed by the bundle 
 (no .venv, no .env; docs/bundle-policy.md).
 
 - An existing directory is left alone unless --overwrite; with --overwrite a copy and a link can
-  replace each other.
+  replace each other. A file in the directory's repo-notes/ that is only there stops the command
+  (exit 4).
 - --target installs to every named target of `targets` in skill-tools.yaml; --dry-run shows the
   source, canonical ID, target, destination, and the config key that decided it (`config explain`
   shows the layers).
@@ -287,6 +288,8 @@ none means every managed skill.
   not bumped, not X.Y.Z), a line says why. --dry-run prints the same.
 - Files edited by hand (drift) stop the update and are listed; --force replaces them. Files the
   manifest does not record (.venv/, __pycache__/) are not drift.
+- A file in the skill's repo-notes/ that is only here stops the update (exit 4), as it would be
+  lost; --force discards it.
 - A link entry updates the shared store entry, which changes every project linked to it; the
   output says how many links share it.
 - An entry whose directory is gone exits 4: --force reinstalls a copy-mode entry; reinstall a link
@@ -457,8 +460,9 @@ skill). Needs no source, catalog, or network.
 
 - A skill that another managed skill needs is removed with a warning (docs/needs.md).
 - Files edited by hand (drift) stop the removal and are listed; --force deletes them. Files the
-  manifest does not record are deleted with the directory (a note says so). Directories outside
-  the manifest are never searched.
+  manifest does not record are deleted with the directory (a note says so), but a file in
+  repo-notes/ that is only here stops the removal; --force deletes it too. Directories outside the
+  manifest are never searched.
 - A link entry removes only the link; the store entry stays until `store gc`.
 - An entry whose directory is already gone is dropped from the manifest (`forget ... (directory
   missing)`).
@@ -1037,8 +1041,9 @@ usage: skill-tools store update [-h] [--config CONFIG] [--source {local,github}]
 Update store entries from the configured source without going through a project; every project
 linked to an entry sees the change. Select by canonical ID, skill name, or store path; none means
 every entry. An entry from another source exits 4 when selected and is skipped with a warning
-otherwise. An entry edited by hand stops as drift; --force replaces it. Below each entry come the
-files that changed and the CHANGELOG in between, as in `skills update`.
+otherwise. An entry edited by hand stops as drift, and so does a file in its repo-notes/ that is
+only there; --force replaces it. Below each entry come the files that changed and the CHANGELOG in
+between, as in `skills update`.
 
 positional arguments:
   skills                canonical skill IDs, bundle names, or store paths
@@ -1071,7 +1076,8 @@ usage: skill-tools store gc [-h] [--config CONFIG] [--source {local,github}] [--
 
 Drop referrer records whose project path no longer links to the entry, then delete entries with no
 referrer left. Records younger than one hour whose path does not exist yet are kept (the link may
-be about to be created). A drifted entry stops the run instead of being deleted.
+be about to be created). A drifted entry, or one whose repo-notes/ holds a file that is only
+there, stops the run instead of being deleted.
 
 options:
   -h, --help            show this help message and exit

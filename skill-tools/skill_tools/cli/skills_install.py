@@ -12,6 +12,8 @@ from ..catalog import discover_catalog, select_records
 from ..config import create_source
 from ..install.installer import execute_install
 from ..hooks.install import parse_agents
+from ..install.manifest_entries import bundle_file_hashes
+from ..install.note_guard import refuse_unsaved_notes, unsaved_notes
 from ..install.plan import InstallPlan, build_plan, check_plan, check_targets, plan_items
 from ..install.scope import (
     InstallScope,
@@ -201,9 +203,10 @@ def _plan_install(
 def _show_plan(
     scope: InstallScope, config, source, plan: Sequence[InstallPlan], mode: str, dry_run: bool
 ) -> None:
-    """Print a validated plan, and refuse a destination inside the link store."""
+    """Print a validated plan; refuse a destination inside the link store or one with unsaved notes."""
 
     store = Store.from_config(config)
+    _refuse_replacing_notes(scope, source, plan, mode)
     for item in plan:
         action = "would install" if dry_run else "install"
         path = display_skill_path(item.bundle.canonical_id, source.descriptor)
@@ -233,6 +236,21 @@ def _show_plan(
     if mode == "link":
         for item in plan:
             store.ensure_outside(item.target.parent, "skill destination")
+
+
+def _refuse_replacing_notes(
+    scope: InstallScope, source, plan: Sequence[InstallPlan], mode: str
+) -> None:
+    replaced = [item for item in plan if os.path.lexists(item.target)]
+    if not replaced:
+        return
+    entries = load_project_manifest(scope.root, state_dir=scope.state_dir)["entries"]
+    recorded = {entry["installPath"].casefold(): entry["files"] for entry in entries}
+    for item in replaced:
+        files = recorded.get(item.target.relative_to(scope.root).as_posix().casefold(), {})
+        if unsaved_notes(item.target, files, {}):
+            incoming = {} if mode == "link" else bundle_file_hashes(source, item.bundle)
+            refuse_unsaved_notes(item.target, files, incoming)
 
 
 def _apply_install(

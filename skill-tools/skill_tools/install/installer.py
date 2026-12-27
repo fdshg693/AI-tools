@@ -10,6 +10,7 @@ from pathlib import Path, PurePosixPath
 from .manifest import validate_manifest, with_version, write_manifest
 from .manifest_entries import make_entry
 from .manifest_verify import installation_missing, verify_entry, verify_managed_entry
+from .note_guard import refuse_unsaved_notes
 from .plan import InstallPlan, _validate_plan_target
 from .state import (
     _project_install_lock,
@@ -150,7 +151,9 @@ def execute_install_locked(
                 verify_entry(cwd, entry, force=force_managed)
         for item in plan:
             _validate_plan_target(item, cwd, overwrite)
-        _execute_install_locked(source, plan, cwd, overwrite, state_dir=state_dir)
+        _execute_install_locked(
+            source, plan, cwd, overwrite, state_dir=state_dir, discard_notes=force_managed
+        )
     except InstallError:
         raise
     except OSError as exc:
@@ -233,7 +236,7 @@ def execute_remove_locked(
                 backup = _safe_project_entry_path(root, operation["backup"])
                 # Re-check after the lock and immediately before moving the directory
                 # (a link moves as itself; its target is never touched).
-                verify_managed_entry(root, entry, force=force)
+                _verify_removal(root, entry, force=force)
                 target.rename(backup)
                 operation["replaced"] = True
                 record()
@@ -282,8 +285,17 @@ def _select_removals(
                     f"refusing changes: {entry['installPath']}"
                 )
             continue
-        selected.append((entry, verify_managed_entry(root, entry, force=force)))
+        selected.append((entry, _verify_removal(root, entry, force=force)))
     return selected
+
+
+def _verify_removal(root: Path, entry: dict, *, force: bool) -> Path:
+    """``verify_managed_entry``, and no unsaved repo notes in a directory that will go."""
+
+    path = verify_managed_entry(root, entry, force=force)
+    if entry["mode"] == "copy" and not force:
+        refuse_unsaved_notes(path, entry["files"], {})
+    return path
 
 
 def _removal_operation(root: Path, entry: dict, target: Path) -> dict:
@@ -319,10 +331,12 @@ def _execute_install_locked(
     overwrite: bool | None,
     *,
     state_dir: Path | None = None,
+    discard_notes: bool = False,
 ) -> None:
     root = cwd.resolve()
     manifest_file = manifest_path(root, state_dir=state_dir)
     manifest = load_project_manifest(root, state_dir=state_dir)
+    recorded = {entry["installPath"].casefold(): entry["files"] for entry in manifest["entries"]}
     operations: list[dict] = []
     for item in plan:
         item.target.parent.mkdir(parents=True, exist_ok=True)
@@ -365,6 +379,12 @@ def _execute_install_locked(
             incoming = _safe_project_entry_path(root, operation["incoming"])
             backup = _safe_project_entry_path(root, operation["backup"])
             if os.path.lexists(target):
+                if not discard_notes:
+                    refuse_unsaved_notes(
+                        target,
+                        recorded.get(operation["target"].casefold(), {}),
+                        operation["newFiles"],
+                    )
                 target.rename(backup)
             target.parent.mkdir(parents=True, exist_ok=True)
             incoming.rename(target)

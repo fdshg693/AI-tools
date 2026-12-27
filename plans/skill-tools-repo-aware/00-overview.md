@@ -8,7 +8,7 @@ steps: # 上から実行順
   01-feedback-sender: done
   02-update-changes: done
   03-skill-proposals: done
-  04-repo-notes-delivery: todo
+  04-repo-notes-delivery: in-progress
   05-repo-notes-usage: todo
   99-wrap-up: todo
 ---

@@ -16,6 +16,7 @@ from ..install.manifest_verify import (
     link_store_root,
     verify_managed_entry,
 )
+from ..install.note_guard import PASS_FORCE, refuse_unsaved_notes
 from ..install.scope import (
     InstallScope,
     ensure_not_store_state,
@@ -185,6 +186,8 @@ def _plan_remove(
             )
             continue
         path = verify_managed_entry(scope.root, entry, force=force)
+        if entry["mode"] != "link" and not force:
+            refuse_unsaved_notes(path, entry["files"], {}, discard=PASS_FORCE)
         action = "would remove" if dry_run else "remove"
         if entry["mode"] == "link":
             suffix = " (link only; the shared store entry is kept)"
@@ -195,7 +198,7 @@ def _plan_remove(
             suffix = " (force: modified managed files will be deleted)" if force else ""
         print(f"{action}\t{entry['canonicalId']}\t{scope.display(path)}{suffix}")
         if entry["mode"] != "link":
-            _print_unmanaged_notice(path, entry, "deleted")
+            _print_unmanaged_notice(path, entry, "deleted", force=force)
     return plan
 
 
