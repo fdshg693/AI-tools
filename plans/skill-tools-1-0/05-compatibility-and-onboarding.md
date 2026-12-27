@@ -44,7 +44,7 @@ type: Plan Step
 | 機能ごとに「安定」「試験的」を付け、約束は「安定」だけにする                                                | 新しい機能を直す余地を残す                                                                                                    |
 | 壊す変更は、少なくとも 1 つ前のマイナーで警告してから、メジャーで行う                                       | 利用者が直す時間を取れる                                                                                                      |
 
-- 「試験的」の候補は、導入から日が浅い `upstream`・`templates` の `bundle`・`needs`・`projects report`・`feedback list --cloud`（0.35.0。設定 `telemetry.fetch_feedback` と `--json` の `origin` を含む）。分類の案を作り、ユーザーに確認してから文書にする。
+- 「試験的」の候補は、導入から日が浅い `upstream`・`templates` の `bundle`・`needs`・`projects report`・`feedback list --cloud`（0.35.0。設定 `telemetry.fetch_feedback` と `--json` の `origin` を含む）と、[skill-tools-repo-aware](../skill-tools-repo-aware/00-overview.md) で足す機能（設定 `repo_id`・`repo_notes` を含む）。分類の案を作り、ユーザーに確認してから文書にする。
 - 未決定: 知らない設定キーの扱い。（利用者の `skill-tools.yaml`）今は、新しいキーを足した設定を古い版で読むと全コマンドが止まる。警告にすると、`enabled` などの打ち間違いに気づきにくくなる。`telemetry` のように止める意図を含むキーはエラーのままにし、ほかを警告にする案を軸に決める。
 - 見本のファイルは、今の版のコードで作ったものを固定する。テストの中で毎回作ると、形式を変えても気づけない。過去の版の見本は git の履歴の版で作る。
 - `getting-started.md` は GitHub source で始める（clone もキーも要らない）。`tools install` と `upstream` には local source が要ることを最後に書く。
