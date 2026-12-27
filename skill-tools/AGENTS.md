@@ -16,6 +16,7 @@ README は入口だけで、詳細は `docs/` にある。transaction・journal�
 - フックの配置先・登録ファイル・runner・`hooks` サブコマンド → [docs/hooks.md](docs/hooks.md)
 - `--mode link` とストア → [docs/link-mode-and-store.md](docs/link-mode-and-store.md)
 - 配置先から source への書き戻し（`skills upstream`・`hooks upstream`）と `tools reinstall` → [docs/upstream.md](docs/upstream.md)
+- 新しいスキルの登録の申請（`proposals`）と、登録する側の手順 → [docs/proposals.md](docs/proposals.md)
 - バンドルコピーの除外/包含ポリシー → [docs/bundle-policy.md](docs/bundle-policy.md)
 - インデックスと検索 → [docs/index-and-search.md](docs/index-and-search.md)
 - lockfile（`skill-tools.lock`・`--locked`・`--check-lock`） → [docs/lockfile.md](docs/lockfile.md)

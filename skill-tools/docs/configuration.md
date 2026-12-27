@@ -129,7 +129,7 @@ install_skills:
 
 使い方のフィードバック（`feedback add`）の保存先は `fb.path` です。checkout または editable install（隣に `pyproject.toml` がある）では `<skill-tools プロジェクト>/fb`、wheel などで `pyproject.toml` が同梱されないときは OS キャッシュ領域の `skill-tools/fb`（`SKILL_TOOLS_HOME` を含む）が既定です。優先順は環境変数 `SKILL_TOOLS_FB_DIR`、設定の `fb.path`、既定値です。設定ファイル内の相対パスは、その設定ファイルのあるディレクトリ基準で解決します（`index.path` と同じ）。実行ログの `logs/` とは別のディレクトリです。
 
-既定の保存先は全プロジェクトで共通です。FB ファイルの `from` に、書いたリポジトリの [`repo_id`](#repo_id) が残るので、`feedback list --from .` で今いるリポジトリの分だけを見られます。
+既定の保存先は全プロジェクトで共通です。FB ファイルの `from` に、書いたリポジトリの [`repo_id`](#repo_id) が残るので、`feedback list --from .` で今いるリポジトリの分だけを見られます。新しいスキルの申請（[proposals.md](proposals.md)）も、このフォルダの `proposals/` に入ります。
 
 `source.type: local` のファイル一覧は `git ls-files --cached --others --exclude-standard` で取得します。チェックアウト済みのサブモジュールは、その中でも同じ `git ls-files` を実行し、サブモジュールのパスの下のファイルとして数えます（未初期化のサブモジュールの中身は見えません。アンブレラでは `just sub-init` を先に実行します）。対象が git 管理下でない（`.git` が無い、git が使えない等）場合はディレクトリ走査へフォールバックし、その際は `.git` / `.venv` / `venv` / `node_modules` / `__pycache__` / `.mypy_cache` / `.pytest_cache` / `.ruff_cache` / `.tox` / `.codegraph` / `.pnpm-store` / `.turbo` / `.next` / `.astro` を除外します。フォールバックは gitignore を解釈しないため、fingerprint 計算（`index build` など）が git 管理下より遅くなります。`config show` は fingerprint を再計算しません。
 
