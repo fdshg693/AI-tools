@@ -1,8 +1,8 @@
 ---
 type: Plan
-status: ready
+status: implementing-started
 steps: # 上から実行順
-  01-cloud-fetch: todo
+  01-cloud-fetch: in-progress
   02-list-and-resolve: todo
   99-wrap-up: todo
 ---

@@ -89,7 +89,7 @@ type: Plan Step
 
 ## 作業単位
 
-- [ ] 送る FB の `id` を FB ファイルの `id` にそろえる（版と CHANGELOG を含む）
+- [x] 送る FB の `id` を FB ファイルの `id` にそろえる（版と CHANGELOG を含む）
 - [ ] 取得・検査・保存・重複の判定の部品とテスト
 
 ## 進め方

@@ -230,6 +230,19 @@ def test_a_long_feedback_body_is_cut_to_fit(char: str) -> None:
     assert record["title"]
 
 
+@pytest.mark.parametrize("file_id", [None, "not-a-uuid", INSTALL_ID.upper() + "x"])
+def test_feedback_without_a_usable_id_gets_a_new_one(file_id: str | None) -> None:
+    feedback = FbRecord(Path("x"), "skill", "alpha", {"id": file_id}, "body", legacy=False)
+    record = feedback_record(feedback, "local", INSTALL_ID, None)
+    assert re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", record["id"])
+
+
+def test_feedback_is_sent_with_the_id_of_its_file() -> None:
+    file_id = "0b9f3c52-6c1d-4f0e-9a57-3d2b8f1e4c60"
+    feedback = FbRecord(Path("x"), "skill", "alpha", {"id": file_id}, "body", legacy=False)
+    assert feedback_record(feedback, "local", INSTALL_ID, None)["id"] == file_id
+
+
 # --- what commands queue ----------------------------------------------------
 
 

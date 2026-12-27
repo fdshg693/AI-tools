@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import platform
+import re
 import time
 import unicodedata
 import uuid
@@ -24,6 +25,7 @@ from ..projects.ledger import normalize_root
 SCHEMA_VERSION = 1
 USER_MAX_CHARS = 64
 BODY_MAX_BYTES = 32 * 1024
+_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 RECORD_MAX_BYTES = 60 * 1024
 """Largest encoded record: one always fits a request (64 KB), whatever JSON escapes add."""
 
@@ -94,10 +96,16 @@ def event_record(event: Event, install_id: str, user: str | None) -> dict[str, A
 def feedback_record(
     feedback: FbRecord, source: str | None, install_id: str, user: str | None
 ) -> dict[str, Any]:
+    """The record keeps the file's id, so the sent copy can be matched to the file."""
+
     text = feedback.frontmatter
     limit = BODY_MAX_BYTES
+    common = _common("fb", time.time(), source, install_id, user)
+    file_id = text.get("id")
+    if isinstance(file_id, str) and _UUID.fullmatch(file_id):
+        common["id"] = file_id
     record = {
-        **_common("fb", time.time(), source, install_id, user),
+        **common,
         "kind": feedback.kind,
         "target": clip(feedback.target, 512),
         "folder": clip(feedback.folder, 256),
