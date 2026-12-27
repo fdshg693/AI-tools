@@ -117,7 +117,7 @@ def test_requirements_are_read_from_meta(newline: str, tail: str) -> None:
     )
 
 
-@pytest.mark.parametrize("body", ["name: a", "meta: {}"])
+@pytest.mark.parametrize("body", ["name: a", "meta: {}", "meta:"])
 def test_requirements_without_meta_values_are_empty(body: str) -> None:
     content = f"---\n{body}\n---\n".encode()
     assert skill_requirements(_source(content), "x/SKILL.md", _TOOLS) == ((), ())
@@ -132,7 +132,6 @@ def test_requirements_without_meta_values_are_empty(body: str) -> None:
         (b"---\nmeta: {}\n----\n", "YAML frontmatter is missing or incomplete"),
         (b"---\n\n---\n", "frontmatter metadata must be a mapping"),
         (b"---\n- a\n---\n", "frontmatter metadata must be a mapping"),
-        (b"---\nmeta:\n---\n", "frontmatter metadata must be a mapping"),
         (b"---\nmeta: []\n---\n", "frontmatter metadata must be a mapping"),
         (b"---\nmeta: text\n---\n", "frontmatter metadata must be a mapping"),
     ],

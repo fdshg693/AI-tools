@@ -8,6 +8,12 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.46.3 - 2026-12-28
+
+### Fixed
+
+- `SKILL.md` に値の無い `meta:` を書いたスキルを `skills install` / `skills sync` で入れると、端末に足りない設定の確認が行われず、`could not check the settings this needs` と出ていた。カタログと同じく「meta なし」と読む。
+
 ## 0.46.2 - 2026-12-28
 
 ### Fixed

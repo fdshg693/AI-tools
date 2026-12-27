@@ -26,9 +26,13 @@ def _metadata(source: CatalogSource, canonical_id: str) -> Mapping[str, Any]:
         data = yaml.safe_load(match.group("body"))
     except yaml.YAMLError as exc:
         raise CatalogError(f"{canonical_id}: invalid YAML frontmatter: {exc}") from exc
-    if not isinstance(data, dict) or not isinstance(data.get("meta", {}), dict):
-        raise CatalogError(f"{canonical_id}: frontmatter metadata must be a mapping")
-    return data.get("meta") or {}
+    if isinstance(data, dict):
+        meta = data.get("meta")
+        if meta is None:
+            return {}  # no ``meta``, or ``meta:`` without a value, as in the catalog
+        if isinstance(meta, dict):
+            return meta
+    raise CatalogError(f"{canonical_id}: frontmatter metadata must be a mapping")
 
 
 def _csv_metadata(meta: Mapping[str, Any], key: str, canonical_id: str) -> tuple[str, ...]:
