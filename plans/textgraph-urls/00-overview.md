@@ -3,7 +3,7 @@ type: Plan
 status: implementing-in-progress
 steps: # 上から実行順
   01-extract-and-list: done
-  02-fetch-and-judge: in-progress
+  02-fetch-and-judge: done
   99-wrap-up: todo
 ---
 

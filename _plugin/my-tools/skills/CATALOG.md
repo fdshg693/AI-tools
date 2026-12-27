@@ -441,7 +441,7 @@ meta:
 - textgraph
 ---
 name: textgraph
-description: Finds broken links between local files, and documents left out of date by a change, with the `textgraph` CLI (リンク切れ・文書の直し忘れの検査). Use after editing Markdown or SKILL.md files, before and after moving, renaming or deleting any file (ファイルの移動・削除・改名), when looking for documents that still describe changed code or settings, when checking a branch or PR for broken links, or when a commit is stopped by a broken link.
+description: Finds broken links between local files, dead http(s) URLs in documents, and documents left out of date by a change, with the `textgraph` CLI (リンク切れ・URL の切れ・文書の直し忘れの検査). Use after editing Markdown or SKILL.md files, before and after moving, renaming or deleting any file (ファイルの移動・削除・改名), when looking for documents that still describe changed code or settings, when checking a branch or PR for broken links, after adding external URLs to a document or when asked whether its URLs are still alive (外部リンクの生存確認), or when a commit is stopped by a broken link.
 # 前提条件: `textgraph` コマンドが PATH 上にインストール済み（`uv tool install --editable tools/textgraph`）であること。このリポジトリの中なら、入れずに `uv run --project tools/textgraph textgraph ...` でも動く。API キーは不要。このスキルはインストール・セットアップは一切行わない。
 # このスキルの設計意図・前提条件の背景は同階層の README.md 参照（人間のメンテナ向け）
 meta:
@@ -453,8 +453,8 @@ meta:
   requires_hooks: none
   requires_skills: none
   status: experimental
-  description: リンク切れと文書の直し忘れを、作業の場面ごとに textgraph で調べて直す
-  version: 2.1.0
+  description: リンク切れ・URL の切れ・文書の直し忘れを、作業の場面ごとに textgraph で調べて直す
+  version: 2.2.0
 ---
 
 - use-context
