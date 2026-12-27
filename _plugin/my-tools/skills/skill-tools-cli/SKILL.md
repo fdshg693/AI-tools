@@ -14,7 +14,7 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・sourceへの書き戻し・使い方FBの判断基準
-  version: 1.11.2
+  version: 1.12.0
 ---
 
 # skill-tools の使い方
@@ -391,7 +391,9 @@ echo "..." | skill-tools feedback add <name> --title "<要点を1行>"
 
 - **書く前に`feedback list <name>`で重複を確かめる**。同じ指摘が`open`で残っていれば新しく書かない。足したい事実があるときだけ、既存の題名に触れて新しく書く。`current`列に` *`が付いた行は、その後にsourceが変わった（直っているかもしれない）印なので、今の版で再現するかを先に確かめる
 - `--title`は「何が・どう困るか」を1行で（例: `feedback list の --since が UTC 基準だと書かれていない`）。省略すると本文の最初の行が題名になり、`feedback list`で見分けにくくなる
-- 書いた時点のsourceの版・実際に入っていた版・skill-tools自身の版は自動で記録される。本文に書き写さなくてよい
+- **導入先のリポジトリで、送ったFBの状況を見るときは`feedback list --from . --all`**（0.38.0以降）。`--from`が無いと全リポジトリの分が出る。`status`の`resolved:fixed (<版>)`は直った版で、入っている版がそれより古ければ更新すれば直る。`--from`では送信元の無いFB（0.38.0より前のファイルなど）は出ず、件数だけがstderrに出る。重複の確認（上の項目）は、ほかのリポジトリからの同じ指摘も見るので`--from`を付けない
+- `--from .`が終了コード`2`になるのは、`origin`が無いなどで識別子`repo_id`が決まらないとき。プロジェクトの`skill-tools.yaml`に`repo_id: owner/repo`を書けば決まるが、0.36.x以前のskill-toolsが全コマンドで止まるので、書く前にユーザーに確かめる。値は`config show`の`repo_id`で見る
+- 書いた時点のsourceの版・実際に入っていた版・skill-tools自身の版・書いたリポジトリ（`from`。収集APIには送られない）は自動で記録される。本文に書き写さなくてよい
 - **題名と本文は、送信に同意した端末では収集APIにもそのまま送られる**（設定したユーザー名とスキルの版も付く）。秘密・絶対パス・顧客情報を書かない。止め方は「`projects`」の節のとおりで、今の状態は`config show`の`telemetry.enabled`に出る
 - `<name>`はスキル名・ツール名・フックID（`skill-tools hooks list --all`に出るもの）・テンプレート名（`skill-tools templates list`）。`--kind`を省略すると4種すべてから探す。同名で曖昧なら保存せず終了コード`2`で候補が出るので、`--kind skill|tool|hook|template`か、スキルならcanonical IDで指定し直す
 - ツールを使って出た不満は、スキルではなく**ツール名**宛てにする。スキルとツールのどちらの問題か迷ったら、直す対象のほうに残す

@@ -42,6 +42,7 @@ FRONTMATTER_KEYS = (
     "version",
     "installed_version",
     "cli_version",
+    "from",
     "created",
     "title",
 )
@@ -109,6 +110,13 @@ class FbRecord:
     def version(self) -> str | None:
         value = self.frontmatter.get("version")
         return None if value is None else str(value)
+
+    @property
+    def sender(self) -> str | None:
+        """The ``repo_id`` it was written in (``from``); None before 0.38.0 and for cloud feedback."""
+
+        value = self.frontmatter.get("from")
+        return str(value).lower() if value else None
 
     @property
     def origin(self) -> str:
@@ -188,6 +196,7 @@ def read_record(path: Path, kind: str, folder: str) -> FbRecord:
         "version": None,
         "installed_version": None,
         "cli_version": None,
+        "from": None,
         "created": _created_from_name(path.name),
         "title": default_title(text),
     }

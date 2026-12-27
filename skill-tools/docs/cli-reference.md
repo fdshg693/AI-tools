@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.37.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.38.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -1985,8 +1985,9 @@ maintainer (docs/telemetry.md): no secrets or private paths.
 The file is <feedback root>/skills|tools|hooks|templates/<name>/<UTC time>-fb.md, never
 overwriting an existing one, with YAML frontmatter: id, status (open), kind, target, version (the
 source's version), installed_version (what is installed here, or null; a hook has neither
-version), cli_version, created, title (--title, else the body's first line). `config show` prints
-the feedback root.
+version), cli_version, from (the repo_id of the current directory's repository, or null; `config
+show` prints it; never sent to the maintainer), created, title (--title, else the body's first
+line). `config show` prints the feedback root.
 
 positional arguments:
   name                  skill name, tool name, hook id, or template name
@@ -2021,16 +2022,22 @@ examples:
 
 ```text
 usage: skill-tools feedback list [-h] [--kind {skill,tool,hook,template}] [--since YYYY-MM-DD]
-                                 [--all] [--cloud | --no-cloud] [--json] [--config CONFIG]
-                                 [--source {local,github}] [--repo REPO]
+                                 [--from REPO_ID] [--all] [--cloud | --no-cloud] [--json]
+                                 [--config CONFIG] [--source {local,github}] [--repo REPO]
                                  [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
                                  [--github-ref GITHUB_REF]
                                  [name]
 
 Columns: created, kind, target, version (recorded), current (the source's version now, marked ` *`
-when it differs; empty for hooks), status (`resolved:<resolution>` when handled), title, path.
+when it differs; empty for hooks), status (`resolved:<resolution>` when handled, with the version
+or commit that fixed it in parentheses), from (the repository it was written in), title, path.
 NAME matches the folder name or the target. When the source cannot be read, current is left empty
 with a warning. Files from before 0.16.0 (no frontmatter) are read too.
+
+--from REPO_ID keeps the feedback written in one repository; `--from .` is the repository of the
+current directory (exit 2 when it has no repo_id). Feedback without a recorded repository (from
+before 0.38.0, from a directory without a repo_id, or from the cloud) is then left out, and stderr
+says how many.
 
 --cloud (or `telemetry.fetch_feedback: true` in the global config; --no-cloud turns it off once)
 adds the feedback that reached the maintainer's AWS table and an origin column (local, cloud). It
@@ -2047,6 +2054,8 @@ options:
   --kind {skill,tool,hook,template}
                         only this kind of target
   --since YYYY-MM-DD    only feedback from this UTC day on
+  --from REPO_ID        only feedback written in this repository (owner/repo; `.` is the current
+                        one)
   --all                 include resolved feedback
   --cloud, --no-cloud   also read the feedback in the maintainer's AWS table (default: the global
                         config)
@@ -2065,6 +2074,7 @@ options:
 examples:
   skill-tools feedback list
   skill-tools feedback list alpha --all
+  skill-tools feedback list --from . --all
   skill-tools feedback list --kind tool --since 2026-12-01 --json
   skill-tools feedback list --cloud
 ```

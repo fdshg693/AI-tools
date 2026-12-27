@@ -29,13 +29,14 @@ from ..feedback.versions import (
     installed_tool_version,
 )
 from ..models import ConfigError, SkillToolsError
+from ..repo_identity import normalize_repo_id, resolve_repo_identity
 from ..telemetry import queue_feedback
 from ..telemetry.outbox import known_install_id
 from .arguments import _examples, _add_runtime_arguments, _load_runtime_config
 
 KINDS = tuple(KIND_DIRS)
 _UNVERSIONED_KINDS = frozenset({"hook"})
-_COLUMNS = ("created", "kind", "target", "version", "current", "status", "title", "path")
+_COLUMNS = ("created", "kind", "target", "version", "current", "status", "from", "title", "path")
 
 
 def _add_feedback_command(commands) -> None:
@@ -68,6 +69,8 @@ def _add_feedback_command(commands) -> None:
             "never overwriting an existing one, with YAML frontmatter: id, status (open), kind, "
             "target, version (the source's version), installed_version (what is installed "
             "here, or null; a hook has neither version), cli_version, "
+            "from (the repo_id of the current directory's repository, or null; `config show` prints "
+            "it; never sent to the maintainer), "
             "created, title (--title, else the body's first line). `config show` prints the feedback root."
         ),
         epilog=_examples(
@@ -99,9 +102,14 @@ def _add_feedback_command(commands) -> None:
         description=(
             "Columns: created, kind, target, version (recorded), current (the source's version "
             "now, marked ` *` when it differs; empty for hooks), status "
-            "(`resolved:<resolution>` when handled), title, path. NAME matches the folder name or the target. When the source cannot "
+            "(`resolved:<resolution>` when handled, with the version or commit that fixed it in "
+            "parentheses), from (the repository it was written in), title, path. NAME matches the folder name or the target. When the source cannot "
             "be read, current is left empty with a warning. Files from before 0.16.0 (no "
             "frontmatter) are read too.\n\n"
+            "--from REPO_ID keeps the feedback written in one repository; `--from .` is the "
+            "repository of the current directory (exit 2 when it has no repo_id). Feedback "
+            "without a recorded repository (from before 0.38.0, from a directory without a "
+            "repo_id, or from the cloud) is then left out, and stderr says how many.\n\n"
             "--cloud (or `telemetry.fetch_feedback: true` in the global config; --no-cloud turns it "
             "off once) adds the feedback that reached the maintainer's AWS table and an origin "
             "column (local, cloud). It needs the AWS CLI, logged in with read access to that "
@@ -113,6 +121,7 @@ def _add_feedback_command(commands) -> None:
         epilog=_examples(
             "skill-tools feedback list",
             "skill-tools feedback list alpha --all",
+            "skill-tools feedback list --from . --all",
             "skill-tools feedback list --kind tool --since 2026-12-01 --json",
             "skill-tools feedback list --cloud",
         ),
@@ -120,6 +129,12 @@ def _add_feedback_command(commands) -> None:
     listing.add_argument("name", nargs="?", help="only this target (folder name or target id)")
     listing.add_argument("--kind", choices=KINDS, default=None, help="only this kind of target")
     listing.add_argument("--since", metavar="YYYY-MM-DD", help="only feedback from this UTC day on")
+    listing.add_argument(
+        "--from",
+        dest="sender",
+        metavar="REPO_ID",
+        help="only feedback written in this repository (owner/repo; `.` is the current one)",
+    )
     listing.add_argument("--all", action="store_true", help="include resolved feedback")
     listing.add_argument(
         "--cloud",
@@ -171,6 +186,7 @@ def _command_feedback_add(args: argparse.Namespace, cwd: Path) -> int:
         version=version,
         installed_version=installed,
         cli_version=cli_version(),
+        sender=resolve_repo_identity(config, cwd).repo_id,
     )
     print(path)
     queue_feedback(path, target, source.descriptor)
@@ -220,6 +236,22 @@ def _since(value: str | None) -> str | None:
         raise ConfigError(f"--since must be YYYY-MM-DD: {value!r}") from None
 
 
+def _sender(value: str | None, config, cwd: Path) -> str | None:
+    """The ``repo_id`` that ``--from`` asks for; ``.`` must not fall back to everything."""
+
+    if value is None:
+        return None
+    if value != ".":
+        return normalize_repo_id(value)
+    repository = resolve_repo_identity(config, cwd)
+    if repository.repo_id is None:
+        raise ConfigError(
+            f"--from . needs the repo_id of this repository: {repository.reason}. "
+            "Set `repo_id: owner/repo` in its skill-tools.yaml, or pass --from owner/repo"
+        )
+    return repository.repo_id
+
+
 def _source_versions(config) -> SourceVersions:
     try:
         return SourceVersions(create_source(config))
@@ -234,7 +266,9 @@ def _source_versions(config) -> SourceVersions:
 def _command_feedback_list(args: argparse.Namespace, cwd: Path) -> int:
     since = _since(args.since)
     config = _load_runtime_config(args, cwd)
+    sender = _sender(args.sender, config, cwd)
     records: list[FbRecord] = []
+    without_sender = 0
     use_cloud = fetch_feedback_enabled() if args.cloud is None else args.cloud
     found = list(iter_records(resolve_fb_root(config), None if use_cloud else args.kind))
     if use_cloud:
@@ -248,7 +282,16 @@ def _command_feedback_list(args: argparse.Namespace, cwd: Path) -> int:
             continue
         if since and record.created[:10] < since:
             continue
+        if sender and record.sender != sender:
+            without_sender += record.sender is None
+            continue
         records.append(record)
+    if without_sender:
+        print(
+            f"note: {without_sender} more without a recorded repository not listed "
+            "(run without --from to see them)",
+            file=sys.stderr,
+        )
     records.sort(key=lambda item: (item.created, item.path.name), reverse=True)
     versions = _source_versions(config) if records else SourceVersions(None)
     for record in records:
@@ -303,6 +346,9 @@ def _row(record: FbRecord) -> tuple[str, ...]:
     resolution = record.frontmatter.get("resolution")
     if resolution:
         status = f"{status}:{resolution}"
+        fixed_in = record.frontmatter.get("fixed_in")
+        if fixed_in:
+            status += f" ({fixed_in})"
     return (
         record.created or "-",
         record.kind,
@@ -310,6 +356,7 @@ def _row(record: FbRecord) -> tuple[str, ...]:
         version,
         current,
         status,
+        record.sender or "-",
         str(record.frontmatter.get("title") or ""),
         str(record.path),
     )

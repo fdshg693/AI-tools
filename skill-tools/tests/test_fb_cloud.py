@@ -369,6 +369,14 @@ def test_filters_apply_to_cloud_feedback(env, aws, capsys) -> None:
     assert titles("--since", "2026-09-22") == []
 
 
+def test_cloud_feedback_has_no_repository(env, aws, capsys) -> None:
+    aws.items = [_item(1)]
+    assert env("list", "--cloud", "--from", "owner/repo", "--json") == 0
+    out, err = capsys.readouterr()
+    assert json.loads(out) == []
+    assert "note: 1 more without a recorded repository" in err
+
+
 def test_json_tells_where_feedback_comes_from(env, aws, capsys) -> None:
     aws.items = [_item(user="me")]
     env("add", "alpha", "--text", "mine")

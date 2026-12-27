@@ -72,6 +72,7 @@ def save_feedback(
     version: str | None = None,
     installed_version: str | None = None,
     cli_version: str | None = None,
+    sender: str | None = None,
 ) -> Path:
     """Create one feedback file (frontmatter + the body as given) and return its absolute path."""
 
@@ -87,6 +88,7 @@ def save_feedback(
         "version": version,
         "installed_version": installed_version,
         "cli_version": cli_version,
+        "from": sender,
         "created": utc_text(when),
         "title": title.strip() if title and title.strip() else default_title(text),
     }

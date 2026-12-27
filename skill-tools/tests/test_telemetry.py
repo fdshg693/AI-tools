@@ -243,6 +243,14 @@ def test_feedback_is_sent_with_the_id_of_its_file() -> None:
     assert feedback_record(feedback, "local", INSTALL_ID, None)["id"] == file_id
 
 
+def test_the_repository_feedback_was_written_in_is_not_sent() -> None:
+    frontmatter = {"title": "t", "from": "owner/private-repo"}
+    feedback = FbRecord(Path("x"), "skill", "alpha", frontmatter, "body", legacy=False)
+    record = feedback_record(feedback, "local", INSTALL_ID, None)
+    assert "from" not in record
+    assert b"private-repo" not in encode(record)
+
+
 # --- what commands queue ----------------------------------------------------
 
 
