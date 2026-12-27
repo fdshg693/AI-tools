@@ -1,11 +1,11 @@
 ---
 type: Plan
-status: ready
+status: implementing-started
 order: 1/2
 blocks:
   - ../skill-tools-1-0/00-overview.md # Step 6（1.0.0 にする）は、本プランの完了後に着手する
 steps: # 上から実行順
-  01-feedback-sender: todo
+  01-feedback-sender: in-progress
   02-update-changes: todo
   03-skill-proposals: todo
   04-repo-notes-delivery: todo

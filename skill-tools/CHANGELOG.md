@@ -8,6 +8,12 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.37.0 - 2026-12-28
+
+### Added
+
+- リポジトリの識別子 `repo_id`。`origin` の URL から `owner/repo`（github.com 以外は `host/owner/repo`）を作り、`config show` に出す。プロジェクトの `skill-tools.yaml` に `repo_id:` を書くと上書きできる。グローバル設定に書くと終了コード 2 になる。**`repo_id` を書いた設定では、0.36.x 以前の skill-tools は全コマンドが終了コード 2 になる。** [docs/configuration.md](docs/configuration.md#repo_id)
+
 ## 0.36.0 - 2026-12-27
 
 ### Added

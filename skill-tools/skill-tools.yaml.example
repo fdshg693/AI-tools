@@ -47,6 +47,11 @@ self_skill: tools/_plugin/my-tools/skills/skill-tools-cli/SKILL.md
 #   skip:
 #     using-playwright-cli: installed as a Claude Code plugin
 
+# What this repository is called (`config show` prints it). Omit it to use the origin remote:
+# owner/repo for github.com, host/owner/repo elsewhere. Only in a project's skill-tools.yaml,
+# never in the global config. skill-tools 0.36.x and older stop on this key.
+# repo_id: example/my-app
+
 # How skills install places a skill when --mode is omitted: copy (default) or link.
 # link copies the skill once into the store below and puts a junction (Windows)
 # or directory symlink in the project; updating the store updates every linked

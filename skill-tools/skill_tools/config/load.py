@@ -272,6 +272,11 @@ def load_config(
     layers = [ConfigLayer("built-in", None, embedded)]
     if global_exists:
         global_layer = _load_yaml(global_path)
+        if "repo_id" in global_layer:
+            raise ConfigError(
+                f"{global_path}: `repo_id` names one repository, so it cannot be in the global "
+                "config; write it in that project's skill-tools.yaml"
+            )
         layers.append(ConfigLayer("global", global_path, global_layer))
         data = _merge_config_data(data, _normalize_paths(global_layer, global_path.parent))
     if cwd_exists:

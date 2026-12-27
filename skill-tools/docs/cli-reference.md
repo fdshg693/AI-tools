@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.36.1。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.37.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -1832,11 +1832,12 @@ usage: skill-tools config show [-h] [--config CONFIG] [--source {local,github}] 
                                [--project-dir PROJECT_DIR | --global]
 
 Print the config files used (global, the current directory's, the project's with found/missing),
-the source, the index path, the feedback path, the resolved self_skill, and whether telemetry is
-on (and why). source.* is where the skill catalog comes from, not where this CLI is; the CLI's own
-files are package.pyproject / package.readme (or package.dir for an install without
-pyproject.toml). source.fingerprint is shown only when an index of the same source exists. API
-keys are never printed.
+the source, the index path, the feedback path, the resolved self_skill, the repo_id of the
+project's repository (from the config or its origin remote), and whether telemetry is on (and
+why). source.* is where the skill catalog comes from, not where this CLI is; the CLI's own files
+are package.pyproject / package.readme (or package.dir for an install without pyproject.toml).
+source.fingerprint is shown only when an index of the same source exists. API keys are never
+printed.
 
 options:
   -h, --help            show this help message and exit

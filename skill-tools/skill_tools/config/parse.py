@@ -9,6 +9,7 @@ from typing import Any
 from ..hooks.catalog import AGENTS as HOOK_AGENTS
 from ..locations import is_reserved_state_path
 from ..models import ConfigError
+from ..repo_identity import normalize_repo_id
 from .model import (
     CLAUDE_SETTINGS_FILES,
     DEFAULT_DESTINATION,
@@ -430,6 +431,7 @@ def _parse_config(data: dict[str, Any], path: Path | None) -> SkillToolsConfig:
         "projects",
         "telemetry",
         "doctor",
+        "repo_id",
     }
     unknown = set(data) - allowed
     if unknown:
@@ -497,5 +499,6 @@ def _parse_config(data: dict[str, Any], path: Path | None) -> SkillToolsConfig:
         lockfile=_parse_lockfile(data.get("lockfile", False)),
         sync_update=_parse_sync(data.get("sync")),
         needs_skip=_parse_needs(data.get("needs")),
+        repo_id=None if data.get("repo_id") is None else normalize_repo_id(data["repo_id"]),
         config_path=path,
     )

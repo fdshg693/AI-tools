@@ -58,7 +58,7 @@ type: Plan Step
 
 ## 作業単位
 
-- [ ] `repo_id` の決定と設定、`config show` での表示
+- [x] `repo_id` の決定と設定、`config show` での表示
 - [ ] FB への記録、`--from`、一覧の `from` の列と `fixed_in`、docs と使い方スキル
 
 ## 進め方

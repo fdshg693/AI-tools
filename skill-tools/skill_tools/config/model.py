@@ -214,6 +214,8 @@ class SkillToolsConfig:
     """``skills sync`` / ``hooks sync`` also update kept entries by default (``sync.update``)."""
     needs_skip: dict[str, str] = field(default_factory=dict)
     """Needed skill name or hook id -> why it is done without here (``needs.skip``)."""
+    repo_id: str | None = None
+    """What this project's repository is called (``repo_id``); None: ask its ``origin``."""
     config_path: Path | None = None
     global_config_path: Path | None = None
     cwd_config_path: Path | None = None

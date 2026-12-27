@@ -25,6 +25,7 @@ from ..install.scope import InstallScope
 from ..locations import package_dir, pyproject_path, readme_path
 from ..install.state import load_project_manifest
 from ..models import ConfigError, IndexError, InstallError
+from ..repo_identity import resolve_repo_identity
 from ..telemetry import clean_user, outbox_dir, pending_count
 from .arguments import (
     _examples,
@@ -57,7 +58,8 @@ def _add_config_command(commands) -> None:
         description=(
             "Print the config files used (global, the current directory's, the project's "
             "with found/missing), the source, the index path, the feedback path, the "
-            "resolved self_skill, and whether telemetry is on (and why). source.* is where the skill catalog comes from, not where "
+            "resolved self_skill, the repo_id of the project's repository (from the config or "
+            "its origin remote), and whether telemetry is on (and why). source.* is where the skill catalog comes from, not where "
             "this CLI is; the CLI's own files are package.pyproject / package.readme (or "
             "package.dir for an install without pyproject.toml). source.fingerprint is shown "
             "only when an index of the same source exists. API keys are never printed."
@@ -199,6 +201,11 @@ def _command_config_show(args: argparse.Namespace, cwd: Path, scope: InstallScop
     if override:
         print(f"fb.path: {Path(override).expanduser().resolve()} ({FB_DIR_ENV})")
     print(f"self_skill: {config.self_skill}")
+    if scope.is_global:
+        print("repo_id: (none: --global)")
+    else:
+        repository = resolve_repo_identity(config, scope.root)
+        print(f"repo_id: {repository.repo_id or '(none)'} ({repository.reason})")
     print(f"install_mode: {config.install_mode}")
     print(f"lockfile: {str(config.lockfile).lower()}")
     print(f"sync.update: {str(config.sync_update).lower()}")
