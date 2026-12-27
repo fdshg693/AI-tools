@@ -30,9 +30,10 @@ type: Plan Step
 次をすべて満たしたときだけ 1.0.0 にする。
 
 - Step 1〜5 が `done` である
+- [skill-tools-cloud-feedback](../skill-tools-cloud-feedback/00-overview.md) が完了している（完了後に削除されていれば、完了とみなす）
 - 定期実行の `skill-tools-live` が、予定された実行で 2 週続けて成功している
 - 最後に挙動を変えた版から 2 週間、互換性を壊す修正が要らなかった
-- 手元の `feedback list` と、ほかの端末から届いた記録（`infra/skill-tools-telemetry/README.md` の `just export`）に、未対応の不具合が無い
+- 手元の `feedback list` と、ほかの端末から届いた記録（`infra/skill-tools-telemetry/README.md` の `just export`、または `feedback list --cloud`）に、未対応の不具合が無い
 
 | 決定                                         | 理由                                               |
 | -------------------------------------------- | -------------------------------------------------- |
