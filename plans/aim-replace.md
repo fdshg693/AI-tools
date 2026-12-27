@@ -4,7 +4,7 @@ status: implementing-in-progress
 steps: # 上から実行順
   prepare: done # aim2 のまま、入れ替えに足りない所を直す
   swap: done # aim を消し、aim2 を aim にする。使い方スキルも同じコミットで
-  wrap-up: todo
+  wrap-up: paused
 ---
 
 # aim2 を aim にする 実装プラン
@@ -95,9 +95,13 @@ Python 製の `llm/aim` を消し、Node 製の `llm/aim2` を `llm/aim`・コ�
 
 ## 報告事項
 
-- [ ] `--prompt` と位置引数・標準入力を同時に渡すと、`--prompt` だけを使い、残りを黙って捨てる。前からの動きで、変えていない（prepare）
+- [x] `--prompt` と位置引数・標準入力を同時に渡すと、`--prompt` だけを使い、残りを黙って捨てる。前からの動きで、変えていない（prepare） → 別のプランへ: `plans/aim-followups.md`
 - [x] `aim2-cli` スキルに `--no-expand` の説明は無い（prepare） → このプランで対応: 使いどころを 1 行、`aim-cli` スキルに足した
-- [ ] `models.json` が無いときのエラーは、`models.json.example` をコピーすればよいことを案内しない（swap）
-- [ ] `--cost --format json` は、`0.09999999999999999` のような浮動小数の誤差をそのまま出す。テキストの表示は `0.1`（swap）
+- [x] `models.json` が無いときのエラーは、`models.json.example` をコピーすればよいことを案内しない（swap） → 別のプランへ: `plans/aim-followups.md`
+- [x] `--cost --format json` は、`0.09999999999999999` のような浮動小数の誤差をそのまま出す。テキストの表示は `0.1`（swap） → 別のプランへ: `plans/aim-followups.md`
 
 ## 完了記録
+
+- **完了範囲**: Python 製の `llm/aim` を消し、`llm/aim2` を `llm/aim`・コマンド名 `aim`・版 0.2.0 にした。使い方スキルも `aim-cli` の 1 つにした。
+- **検証結果**: `aim` のテスト 133 件が成功（2026-12-28）。実際のモデル呼び出しは、アンブレラの親プランの `install` で確かめた。
+- **計画との差分**: 「計画との差分」節のとおり。
