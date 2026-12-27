@@ -137,7 +137,7 @@ steps: # 上から実行順
 ## 中断メモ
 
 - **済んだこと**: `mark-own-installs`（0.47.0）、`send-git-name`（0.48.0）。ユーザーの確認を待つ間に、`send-git-name` を先に済ませた
-- **残り**: `register-own-devices` と `wrap-up`
+- **残り**: `register-own-devices` と `wrap-up`。アンブレラのコミット（`tools` のポインタと、編集済みで未コミットの `maintenance/docs/tool-companion-skills.md`）は、別の作業の `agent-compat` の未コミットの変更でフックが止まったので、それが片付いてから行う。`registry/device-setup.yaml` は未編集
 - **次にやること**: この端末のほかに届いている 2 つの送信元（11 件・版 0.23.3〜0.23.6 と、5 件・版 0.23.7〜0.31.0）が自分の端末かを、各端末の `telemetry/install_id` で確かめ、自分のものだけ `telemetry.my_installs` に書く。登録した後に `feedback list --cloud --all --by others` を見る
 - **再開条件**: ユーザーが、ほかの端末の `install_id` を確かめたとき
 
