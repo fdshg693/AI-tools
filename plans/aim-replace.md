@@ -3,7 +3,7 @@ type: Plan
 status: implementing-in-progress
 steps: # 上から実行順
   prepare: done # aim2 のまま、入れ替えに足りない所を直す
-  swap: todo # aim を消し、aim2 を aim にする。使い方スキルも同じコミットで
+  swap: done # aim を消し、aim2 を aim にする。使い方スキルも同じコミットで
   wrap-up: todo
 ---
 
@@ -91,10 +91,13 @@ Python 製の `llm/aim` を消し、Node 製の `llm/aim2` を `llm/aim`・コ�
 ## 計画との差分
 
 - `prepare`: `--prompt=<値>` の形にして `strict` に渡す予定だったが、`parseArgs` の `tokens` を自前で検査する形にした。値を取るすべてのオプションを同じ規則で扱え、`- 項目` のような本文と `--web` のような書き方を区別できるため。
+- `swap`: `skill-tools/skill_tools/repo_tools/load.py` の docstring の例と、`config.test.ts` の環境変数名 `AIM2_*` も直した。`aim2` の Grep には掛からない名前だった。
 
 ## 報告事項
 
 - [ ] `--prompt` と位置引数・標準入力を同時に渡すと、`--prompt` だけを使い、残りを黙って捨てる。前からの動きで、変えていない（prepare）
-- [ ] `aim2-cli` スキルに `--no-expand` の説明は無い。オプションの正本は `--ai-help` なので、足すかは swap で決める（prepare）
+- [x] `aim2-cli` スキルに `--no-expand` の説明は無い（prepare） → このプランで対応: 使いどころを 1 行、`aim-cli` スキルに足した
+- [ ] `models.json` が無いときのエラーは、`models.json.example` をコピーすればよいことを案内しない（swap）
+- [ ] `--cost --format json` は、`0.09999999999999999` のような浮動小数の誤差をそのまま出す。テキストの表示は `0.1`（swap）
 
 ## 完了記録

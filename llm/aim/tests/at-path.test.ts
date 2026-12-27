@@ -27,7 +27,7 @@ describe('at-path (At-path syntax detection and expansion)', () => {
   });
 
   it('finds existing file in prompt', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-at-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-at-test-'));
     try {
       fs.writeFileSync(path.join(tmpDir, 'foo.py'), 'x', 'utf-8');
       const refs = findAtRefs('@foo.py を要約して', tmpDir);
@@ -41,7 +41,7 @@ describe('at-path (At-path syntax detection and expansion)', () => {
   });
 
   it('handles Japanese particles right after path without space', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-at-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-at-test-'));
     try {
       const src = path.join(tmpDir, 'src');
       fs.mkdirSync(src);
@@ -58,7 +58,7 @@ describe('at-path (At-path syntax detection and expansion)', () => {
   });
 
   it('email addresses are not parsed as path', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-at-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-at-test-'));
     try {
       assert.deepEqual(findAtRefs('contact foo@gmail.com please', tmpDir), []);
     } finally {
@@ -67,7 +67,7 @@ describe('at-path (At-path syntax detection and expansion)', () => {
   });
 
   it('mentions without existing files are ignored', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-at-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-at-test-'));
     try {
       assert.deepEqual(findAtRefs('hey @user hello', tmpDir), []);
     } finally {
@@ -76,7 +76,7 @@ describe('at-path (At-path syntax detection and expansion)', () => {
   });
 
   it('missing bare name is left as is', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-at-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-at-test-'));
     try {
       assert.deepEqual(findAtRefs('@foo.py を見て', tmpDir), []);
     } finally {
@@ -85,7 +85,7 @@ describe('at-path (At-path syntax detection and expansion)', () => {
   });
 
   it('directory named foo does not steal @foo.py', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-at-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-at-test-'));
     try {
       fs.mkdirSync(path.join(tmpDir, 'foo'));
       assert.deepEqual(findAtRefs('@foo.py です', tmpDir), []);
@@ -95,7 +95,7 @@ describe('at-path (At-path syntax detection and expansion)', () => {
   });
 
   it('prefers foo.py over foo dir when both exist', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-at-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-at-test-'));
     try {
       fs.mkdirSync(path.join(tmpDir, 'foo'));
       fs.writeFileSync(path.join(tmpDir, 'foo.py'), 'x', 'utf-8');
@@ -110,7 +110,7 @@ describe('at-path (At-path syntax detection and expansion)', () => {
   });
 
   it('.gitignore is not cut at dot', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-at-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-at-test-'));
     try {
       fs.writeFileSync(path.join(tmpDir, '.gitignore'), '*', 'utf-8');
       const refs = findAtRefs('@.gitignore', tmpDir);
@@ -122,7 +122,7 @@ describe('at-path (At-path syntax detection and expansion)', () => {
   });
 
   it('quoted path with spaces', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-at-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-at-test-'));
     try {
       fs.writeFileSync(path.join(tmpDir, 'my file.txt'), 'hi', 'utf-8');
       const text = '@"my file.txt"を読んで';
@@ -136,7 +136,7 @@ describe('at-path (At-path syntax detection and expansion)', () => {
   });
 
   it('quoted missing path throws error', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-at-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-at-test-'));
     try {
       assert.throws(
         () => findAtRefs('@"no such.txt"', tmpDir),
@@ -148,7 +148,7 @@ describe('at-path (At-path syntax detection and expansion)', () => {
   });
 
   it('unterminated quote throws error', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-at-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-at-test-'));
     try {
       assert.throws(
         () => findAtRefs('@"oops', tmpDir),
@@ -160,7 +160,7 @@ describe('at-path (At-path syntax detection and expansion)', () => {
   });
 
   it('empty quoted path throws error', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-at-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-at-test-'));
     try {
       assert.throws(
         () => findAtRefs('@""', tmpDir),
@@ -172,7 +172,7 @@ describe('at-path (At-path syntax detection and expansion)', () => {
   });
 
   it('missing explicit path throws error', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-at-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-at-test-'));
     try {
       assert.throws(
         () => findAtRefs('@src/missing.py を', tmpDir),
@@ -184,7 +184,7 @@ describe('at-path (At-path syntax detection and expansion)', () => {
   });
 
   it('missing ./ path throws error', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-at-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-at-test-'));
     try {
       assert.throws(
         () => findAtRefs('@./nope.py', tmpDir),
@@ -196,7 +196,7 @@ describe('at-path (At-path syntax detection and expansion)', () => {
   });
 
   it('dot slash existing path works', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-at-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-at-test-'));
     try {
       fs.writeFileSync(path.join(tmpDir, 'a.py'), 'x', 'utf-8');
       const refs = findAtRefs('@./a.py', tmpDir);
@@ -208,7 +208,7 @@ describe('at-path (At-path syntax detection and expansion)', () => {
   });
 
   it('multiple refs and stripAtRefs', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-at-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-at-test-'));
     try {
       fs.writeFileSync(path.join(tmpDir, 'a.py'), 'a', 'utf-8');
       fs.writeFileSync(path.join(tmpDir, 'b.py'), 'b', 'utf-8');
@@ -222,7 +222,7 @@ describe('at-path (At-path syntax detection and expansion)', () => {
   });
 
   it('expandAtRefs replaces in place', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-at-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-at-test-'));
     try {
       fs.writeFileSync(path.join(tmpDir, 'a.py'), 'a', 'utf-8');
       const text = '前 @a.py 後';
@@ -235,7 +235,7 @@ describe('at-path (At-path syntax detection and expansion)', () => {
   });
 
   it('tryExpandPrompt expands prompt with file contents', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-at-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-at-test-'));
     try {
       fs.writeFileSync(path.join(tmpDir, 'a.py'), 'content-of-a', 'utf-8');
       const result = tryExpandPrompt('@a.py を確認して', tmpDir);

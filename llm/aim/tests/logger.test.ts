@@ -60,7 +60,7 @@ describe('logger (Trace and JSONL logging)', () => {
   });
 
   it('sanitizeToolName は安全なフォルダ名に変換する', () => {
-    assert.equal(sanitizeToolName('aim2-cli'), 'aim2-cli');
+    assert.equal(sanitizeToolName('aim-cli'), 'aim-cli');
     assert.equal(sanitizeToolName(''), UNKNOWN_TRACE_TOOL);
     assert.equal(sanitizeToolName('   '), UNKNOWN_TRACE_TOOL);
     assert.equal(sanitizeToolName('../../evil/path'), 'evil_path');
@@ -109,7 +109,7 @@ describe('logger (Trace and JSONL logging)', () => {
   });
 
   it('appendLog は JSONL ファイルを作成・追記する', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-log-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-log-test-'));
     try {
       const record1 = buildLogRecord({
         model: 'claude-sonnet',

@@ -18,7 +18,7 @@ describe('config', () => {
   const originalEnv = { ...process.env };
 
   beforeEach(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-test-'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-test-'));
   });
 
   afterEach(() => {
@@ -68,48 +68,48 @@ describe('config', () => {
 
   describe('loadDotenv', () => {
     it('.env から環境変数をロードする', () => {
-      delete process.env.AIM2_TEST_KEY_1;
-      delete process.env.AIM2_TEST_KEY_2;
-      delete process.env.AIM2_TEST_KEY_3;
+      delete process.env.AIM_TEST_KEY_1;
+      delete process.env.AIM_TEST_KEY_2;
+      delete process.env.AIM_TEST_KEY_3;
 
       const envPath = path.join(tmpDir, '.env');
       fs.writeFileSync(
         envPath,
         `
 # コメント行
-AIM2_TEST_KEY_1=value1
-export AIM2_TEST_KEY_2="value 2"
-AIM2_TEST_KEY_3='value 3'
+AIM_TEST_KEY_1=value1
+export AIM_TEST_KEY_2="value 2"
+AIM_TEST_KEY_3='value 3'
 `
       );
 
       loadDotenv(envPath);
 
-      assert.equal(process.env.AIM2_TEST_KEY_1, 'value1');
-      assert.equal(process.env.AIM2_TEST_KEY_2, 'value 2');
-      assert.equal(process.env.AIM2_TEST_KEY_3, 'value 3');
+      assert.equal(process.env.AIM_TEST_KEY_1, 'value1');
+      assert.equal(process.env.AIM_TEST_KEY_2, 'value 2');
+      assert.equal(process.env.AIM_TEST_KEY_3, 'value 3');
     });
 
     it('既存のプロセス環境変数を上書きしない（プロセス優先）', () => {
-      process.env.AIM2_EXISTING_KEY = 'from_process';
+      process.env.AIM_EXISTING_KEY = 'from_process';
 
       const envPath = path.join(tmpDir, '.env');
-      fs.writeFileSync(envPath, 'AIM2_EXISTING_KEY=from_env_file\n');
+      fs.writeFileSync(envPath, 'AIM_EXISTING_KEY=from_env_file\n');
 
       loadDotenv(envPath);
 
-      assert.equal(process.env.AIM2_EXISTING_KEY, 'from_process');
+      assert.equal(process.env.AIM_EXISTING_KEY, 'from_process');
     });
 
     it('空文字のプロセス環境変数も上書きしない', () => {
-      process.env.AIM2_EMPTY_KEY = '';
+      process.env.AIM_EMPTY_KEY = '';
 
       const envPath = path.join(tmpDir, '.env');
-      fs.writeFileSync(envPath, 'AIM2_EMPTY_KEY=from_env_file\n');
+      fs.writeFileSync(envPath, 'AIM_EMPTY_KEY=from_env_file\n');
 
       loadDotenv(envPath);
 
-      assert.equal(process.env.AIM2_EMPTY_KEY, '');
+      assert.equal(process.env.AIM_EMPTY_KEY, '');
     });
   });
 

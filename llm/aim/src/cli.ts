@@ -234,14 +234,14 @@ export function parseCliArgs(argv = process.argv.slice(2)): CliOptions {
 }
 
 export function printHelp(): void {
-  console.log(`aim2 - 複数プロバイダ対応 AI モデル呼び出し CLI
+  console.log(`aim - 複数プロバイダ対応 AI モデル呼び出し CLI
 
 使い方:
-  aim2 [オプション] [プロンプト...]
-  aim2 --prompt "プロンプト"
-  aim2 --prompt "@src/foo.ts を要約して"
-  aim2 --parallel --prompt "@a.py 要約して" "@b.py 要約して"
-  echo "プロンプト" | aim2
+  aim [オプション] [プロンプト...]
+  aim --prompt "プロンプト"
+  aim --prompt "@src/foo.ts を要約して"
+  aim --parallel --prompt "@a.py 要約して" "@b.py 要約して"
+  echo "プロンプト" | aim
 
 オプション:
   -p, --prompt <text>            プロンプトを指定（複数指定は --parallel が必要）
@@ -249,7 +249,7 @@ export function printHelp(): void {
   --parallel                     複数のプロンプトを並列に実行する
   --jobs <number>                並列実行数（${JOBS_MIN}〜${JOBS_MAX}、省略時: ${JOBS_DEFAULT}。--parallel 専用）
   --format <markdown|json>       出力形式（未指定かつ単発時は本文のみ、--parallel 時は markdown）
-  --trace-tool <name>            トレースログの分類フォルダ名（デフォルト: aim2-cli）
+  --trace-tool <name>            トレースログの分類フォルダ名（デフォルト: aim-cli）
   --session-id <id>              ローカルな会話継続用 session ID（--parallel とは併用不可）
   --thread-id <id>               --session-id の互換エイリアス
   --cost                         指定モデルの入出力単価（$/M tokens）を表示して終了
@@ -261,15 +261,15 @@ export function printHelp(): void {
   -h, --help                     このヘルプを表示
 
 例:
-  aim2 --prompt "フランスの首都は？"
-  aim2 --cost
-  aim2 --cost --model ds-flash
-  aim2 -m gpt-6.1-terra --prompt "@src/index.ts をレビューして"
-  aim2 --session-id project-a --prompt "前回の続きで直して"
-  aim2 --parallel --prompt "質問A" "質問B"
-  aim2 --parallel --format json --prompt "@a.py 要約" "@b.py 要約"
-  echo "コードをリファクタリングして" | aim2 -m claude-haiku-5-5
-  echo "@src/foo.ts という書き方の意味は？" | aim2 --no-expand
+  aim --prompt "フランスの首都は？"
+  aim --cost
+  aim --cost --model ds-flash
+  aim -m gpt-6.1-terra --prompt "@src/index.ts をレビューして"
+  aim --session-id project-a --prompt "前回の続きで直して"
+  aim --parallel --prompt "質問A" "質問B"
+  aim --parallel --format json --prompt "@a.py 要約" "@b.py 要約"
+  echo "コードをリファクタリングして" | aim -m claude-haiku-5-5
+  echo "@src/foo.ts という書き方の意味は？" | aim --no-expand
 
 "-" で始まるプロンプトも --prompt "- 項目" のように渡せる。
 "--web" のようにオプションと区別できない本文は --prompt=--web と書く。
@@ -359,7 +359,7 @@ export async function main(): Promise<void> {
 
   // -v, --version
   if (options.version) {
-    console.log(`aim2 ${readPackageVersion()}`);
+    console.log(`aim ${readPackageVersion()}`);
     return;
   }
 
@@ -439,7 +439,7 @@ export async function main(): Promise<void> {
 
   const cwd = process.cwd();
   const fullContentNames = parseFullContentNames(options['full-content-names']);
-  const traceTool = options['trace-tool'] || 'aim2-cli';
+  const traceTool = options['trace-tool'] || 'aim-cli';
   const expandPrompt = (prompt: string): PromptExpansionResult =>
     options['no-expand']
       ? { expanded: prompt, error: null, refs: [] }
@@ -458,7 +458,7 @@ export async function main(): Promise<void> {
 
       if (rawPrompts.length === 1 && expandedResult.refs.length >= 2) {
         console.error(
-          '注意: --parallel でプロンプトが1件です。複数ジョブにするには --prompt を複数渡してください。 例: aim2 --parallel --prompt "@a.py 要約して" "@b.py 要約して"'
+          '注意: --parallel でプロンプトが1件です。複数ジョブにするには --prompt を複数渡してください。 例: aim --parallel --prompt "@a.py 要約して" "@b.py 要約して"'
         );
       }
 

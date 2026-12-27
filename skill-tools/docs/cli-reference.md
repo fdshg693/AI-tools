@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.48.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.48.1。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -1234,7 +1234,7 @@ options:
   --dry-run             show the install commands without running them
 
 examples:
-  skill-tools tools reinstall aim2
+  skill-tools tools reinstall aim
   skill-tools tools reinstall skill-tools --force
 ```
 

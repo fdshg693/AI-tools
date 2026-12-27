@@ -4,7 +4,7 @@ import type { ProviderAuth } from './config.js';
 /**
  * モデルの実体化。
  *
- * aim2 の registry は複数プロバイダを束ねるためのものだが、`pwq` は OpenRouter 1 本に絞る
+ * aim の registry は複数プロバイダを束ねるためのものだが、`pwq` は OpenRouter 1 本に絞る
  * （OpenRouter 自体が各社モデルへのルータなので、二重の抽象は要らない）。
  * import は動的にして、LLM を呼ばない経路（Step2 のダイジェストのみ）で SDK をロードしない。
  */

@@ -79,7 +79,7 @@ describe('thread', () => {
   });
 
   it('loadThreadHistory は複数ファイル・複数 trace tool を横断し、旧形式や不正行を無視する', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-thread-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-thread-test-'));
     try {
       appendLog(
         buildLogRecord({
@@ -157,7 +157,7 @@ describe('thread', () => {
   });
 
   it('loadThreadHistory は未知の thread_id で空配列を返す', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-thread-empty-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-thread-empty-'));
     try {
       const history = loadThreadHistory('unknown-thread', tmpDir);
       assert.deepEqual(history, []);
@@ -167,7 +167,7 @@ describe('thread', () => {
   });
 
   it('loadSessionHistory は日付またぎのセッションファイルを結合し、旧ログ重複を除外する', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-session-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-session-test-'));
     try {
       appendLog(
         buildLogRecord({

@@ -36,7 +36,7 @@ describe('formatter (Output formatting)', () => {
     assert.equal(entry2.error, 'failed');
   });
 
-  it('formatMarkdown は現行 aim と同等の見出しと本文ブロックを出力する', () => {
+  it('formatMarkdown はプロンプトごとの見出しと本文ブロックを出力する', () => {
     const entries: ResultEntry[] = [
       makeEntry({
         index: 1,

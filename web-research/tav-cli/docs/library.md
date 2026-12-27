@@ -95,7 +95,7 @@ def extract_urls(urls: list[str], query: str | None = None, detail: str = "balan
 
 ## 非同期（並列実行）で使う
 
-Tavily SDK は同期 API のみを提供する（`aim_cli.call_async` のようなネイティブ非同期関数はない）。複数リクエストを並列に投げたい場合は、`asyncio.to_thread` で同期の `run_*_request` をスレッド化する。これは OS スレッドを使う点で aim の `call_async`（単一イベントループ上の `asyncio.gather`）と異なるが、Tavily SDK の制約のため仕方がない。
+Tavily SDK は同期 API のみを提供する（ネイティブの非同期関数はない）。複数リクエストを並列に投げたい場合は、`asyncio.to_thread` で同期の `run_*_request` をスレッド化する。単一イベントループ上の非同期 I/O ではなく OS スレッドを使うことになるが、Tavily SDK の制約のため仕方がない。
 
 ```python
 import asyncio
@@ -160,7 +160,7 @@ except Exception as exc:
     raise RuntimeError("Tavily request failed") from exc
 ```
 
-`tav_core` は `aim_cli.AimError` のようなエラーラッパーを提供しないため、`InvalidAPIKeyError` を型安全に捕捉するには `from tavily.errors import InvalidAPIKeyError` が必要になる。これは aim のライブラリ利用（`tools/llm/aim/docs/library.md`）が「`openrouter` を直接 import しない」としているのと対照的だが、`tav-cli` の設計上、エラー型の隠蔽は `tav_core` の責務外である。`tavily-python` は `tav-cli` の依存として既に入るため、利用側パッケージの依存を追加する必要はない。型安全さを捨ててよければ `except Exception` で広く捕捉してもよい。
+`tav_core` は独自のエラーラッパーを提供しないため、`InvalidAPIKeyError` を型安全に捕捉するには `from tavily.errors import InvalidAPIKeyError` が必要になる。`tav-cli` の設計上、エラー型の隠蔽は `tav_core` の責務外である。`tavily-python` は `tav-cli` の依存として既に入るため、利用側パッケージの依存を追加する必要はない。型安全さを捨ててよければ `except Exception` で広く捕捉してもよい。
 
 ## CLI 版との違い
 

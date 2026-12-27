@@ -2,7 +2,7 @@
 
 `tools/` は 1 ツール 1 ディレクトリ。性質がはっきりしたツールは 1 段のカテゴリフォルダ（`tools/<category>/<name>`）にまとめ、それ以外は `tools/<name>` に置く。このファイルは役割で引く索引であり、使い方は書かない。リンク先の README（無いディレクトリは AGENTS.md）を読む。
 
-公開する CLI のインストールパス（`uv tool install --editable tools/llm/aim` など）と [`repo-tools.yaml`](../registry/repo-tools.yaml) の `path` は、この配置が契約である。カテゴリの決め方と新しいツールの振り分けは [tools-directory-layout](../maintenance/docs/tools-directory-layout.md)。
+公開する CLI のインストールパス（`uv tool install --editable tools/llm/imagegen` など）と [`repo-tools.yaml`](../registry/repo-tools.yaml) の `path` は、この配置が契約である。カテゴリの決め方と新しいツールの振り分けは [tools-directory-layout](../maintenance/docs/tools-directory-layout.md)。
 
 ## 付属スキル
 
@@ -12,8 +12,7 @@
 
 ### llm/ — AI モデル・エージェントを呼び出す
 
-- [aim](llm/aim/README.md)
-- [aim2](llm/aim2/README.md)
+- [aim](llm/aim/README.md) — 単発のモデル呼び出しと会話の継続（OpenRouter・OpenAI・Anthropic・Google・Ollama）
 - [my-agents](llm/my-agents/AGENTS.md) — YAML 定義の LangChain エージェント
 - [imagegen](llm/imagegen/README.md) — 画像生成（OpenAI / Gemini）。スライド・資料の挿絵と、Claude が読むときの推定トークン
 

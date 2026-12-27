@@ -1,5 +1,5 @@
 /**
- * 概算コスト。OpenRouter Models API から単価を引く（aim2 の pricing.ts の最小版）。
+ * 概算コスト。OpenRouter Models API から単価を引く（aim の pricing.ts の最小版）。
  *
  * 値段はモデル一覧の取得に 1 リクエスト要る。既定では呼ばず、`--cost` を付けたときだけ。
  * 取得に失敗してもコマンド自体は失敗させない（コストは付随情報）。

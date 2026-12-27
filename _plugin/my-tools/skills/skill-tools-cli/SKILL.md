@@ -14,7 +14,7 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・sourceへの書き戻し・使い方FBの判断基準
-  version: 1.17.0
+  version: 1.17.1
 ---
 
 # skill-tools の使い方
@@ -227,7 +227,7 @@ skill-tools tools list
 skill-tools tools list --json
 skill-tools tools install --dry-run
 skill-tools tools install aim tav
-skill-tools tools reinstall aim2 --dry-run
+skill-tools tools reinstall aim --dry-run
 ```
 
 - 対象はsource（設定中の`source`）の`registry/repo-tools.yaml`（無ければルートの`repo-tools.yaml`）の全エントリ。**`release`の値では絞らない**（タグ+Release対象かどうかは別の軸であり、`release: false`や未設定のツールも含めて全件が列挙・インストール対象）

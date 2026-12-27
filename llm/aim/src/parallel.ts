@@ -95,7 +95,7 @@ export async function askOnce(options: {
 }): Promise<{ success: boolean; response?: string; error?: string }> {
   let lastError = '';
   const runner = options.runPromptFn ?? runPrompt;
-  const traceTool = options.traceTool || 'aim2-cli';
+  const traceTool = options.traceTool || 'aim-cli';
   const promptInput = buildPromptInput(options.history ?? [], options.prompt);
 
   for (let attempt = 0; attempt < 2; attempt++) {

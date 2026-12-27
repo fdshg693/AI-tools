@@ -102,7 +102,7 @@ pwq snapshot --pwq-summarize                    # 通常コマンドに要約を
 
 ### モデル設定
 
-`models.json`（aim2 と同形式: alias → `provider` / `id`、`enable`、`default`）。
+`models.json`（aim と同形式: alias → `provider` / `id`、`enable`、`default`）。
 無ければ `models.json.example` にフォールバックするので、clone 直後でも動く。
 `models.json` と `.env` は `.gitignore` 済み。
 

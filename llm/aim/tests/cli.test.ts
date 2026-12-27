@@ -312,7 +312,7 @@ describe('cli (sent prompt)', () => {
   let received: string[];
 
   before(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-cli-'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-cli-'));
     fs.cpSync(path.join(packageRoot, 'src'), path.join(tmpDir, 'src'), { recursive: true });
     fs.copyFileSync(path.join(packageRoot, 'package.json'), path.join(tmpDir, 'package.json'));
     fs.symlinkSync(

@@ -19,7 +19,7 @@ describe('files (File and Directory operations)', () => {
   });
 
   it('readTextOrError reads existing text file', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-files-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-files-test-'));
     try {
       const filePath = path.join(tmpDir, 'foo.py');
       fs.writeFileSync(filePath, 'hello', 'utf-8');
@@ -32,7 +32,7 @@ describe('files (File and Directory operations)', () => {
   });
 
   it('readTextOrError returns error for missing path', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-files-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-files-test-'));
     try {
       const filePath = path.join(tmpDir, 'nope.py');
       const { content, error } = readTextOrError(filePath);
@@ -44,7 +44,7 @@ describe('files (File and Directory operations)', () => {
   });
 
   it('readTextOrError detects binary file', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-files-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-files-test-'));
     try {
       const filePath = path.join(tmpDir, 'x.bin');
       fs.writeFileSync(filePath, Buffer.from([0, 1, 2]));
@@ -57,7 +57,7 @@ describe('files (File and Directory operations)', () => {
   });
 
   it('readTextOrError detects invalid UTF-8', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-files-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-files-test-'));
     try {
       const filePath = path.join(tmpDir, 'x.txt');
       fs.writeFileSync(filePath, Buffer.from([0xff, 0xfe]));
@@ -70,7 +70,7 @@ describe('files (File and Directory operations)', () => {
   });
 
   it('readTextOrError renders directory tree and contents, excluding ignored dirs', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-files-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-files-test-'));
     try {
       const root = path.join(tmpDir, 'skill');
       fs.mkdirSync(root);
@@ -102,7 +102,7 @@ describe('files (File and Directory operations)', () => {
   });
 
   it('readTextOrError with fullContentNames omits other files', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-files-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-files-test-'));
     try {
       const root = path.join(tmpDir, 'skill');
       fs.mkdirSync(root);
@@ -123,7 +123,7 @@ describe('files (File and Directory operations)', () => {
   });
 
   it('readTextOrError skips binary files in directory tree', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-files-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-files-test-'));
     try {
       const root = path.join(tmpDir, 'd');
       fs.mkdirSync(root);
@@ -142,7 +142,7 @@ describe('files (File and Directory operations)', () => {
   });
 
   it('formatInlineBlock distinguishes FILE and DIR', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-files-test-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-files-test-'));
     try {
       const filePath = path.join(tmpDir, 'a.py');
       fs.writeFileSync(filePath, 'x', 'utf-8');

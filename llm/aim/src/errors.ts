@@ -17,7 +17,7 @@ export interface AimErrorOptions {
 }
 
 /**
- * aim2 共通のエラークラス
+ * aim 共通のエラークラス
  */
 export class AimError extends Error {
   readonly code: AimErrorCode;

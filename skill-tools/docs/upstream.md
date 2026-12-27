@@ -72,7 +72,7 @@ skill-tools hooks upstream nested_agents_md --patch > hook.patch
 
 ```powershell
 skill-tools tools list --json
-skill-tools tools reinstall aim2
+skill-tools tools reinstall aim
 ```
 
 ツールは他のリポジトリにコピーされないので、`upstream` はありません。`tools list --json` の `path` が source の clone のツールの場所で、そこを直接直します。

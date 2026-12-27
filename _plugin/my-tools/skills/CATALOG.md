@@ -25,39 +25,20 @@ meta:
 - aim-cli
 ---
 name: aim-cli
-description: OpenRouter経由でAIモデルを単発呼び出しする`aim` CLIツールの使い方を説明する。プロンプトをAIモデルに投げて応答を得たい、プロンプト内の`@path`でファイルやディレクトリの内容を取り込みたい、複数ファイルやスキルフォルダへ同じ質問（要約・バグ指摘など）を`--parallel`で一括したい、利用可能なモデル一覧を確認したい、タスクの難易度に応じてどのモデルを使うか選定したい場合に使う。
-# 前提条件: `aim`コマンドがPATH上にインストール済み（`uv tool install --editable tools/llm/aim`）であり、OPENROUTER_API_KEYが設定済みであること。このスキルはインストール・セットアップは一切行わない
+description: 複数プロバイダ（OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama等）に直接対応したAIモデルCLIツール`aim`の使い方を説明する。プロンプトをAIモデルに投げて応答を得たい、`--session-id`（互換`--thread-id`）でローカル会話継続したい、プロンプト内の`@path`でファイルやディレクトリの内容を取り込みたい、複数ファイルへの同じ質問（要約・バグ指摘など）や複数プロンプトを`--parallel`で一括並列実行したい、利用可能なモデル一覧や単価を見て使うモデルを選びたい場合に使う。
+# 前提条件: `aim`コマンドがPATH上にインストール済み（`cd tools/llm/aim && pnpm add -g .`）であり、利用するプロバイダのAPIキーまたはOllamaが設定済みであること。このスキルはインストール・セットアップは一切行わない
 # このスキルの設計意図・前提条件の背景は同階層のREADME.md参照（人間のメンテナ向け）
 meta:
   tag: []
   requires_repo_tools: aim
   requires_env: OPENROUTER_API_KEY
   dependencies: none
-  requires_install: uv tool install --editable tools/llm/aim
-  requires_hooks: none
-  requires_skills: none
-  status: stable
-  description: no description
-  version: 1.0.11
----
-
-- aim2-cli
----
-name: aim2-cli
-description: 複数プロバイダ（OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama等）に直接対応したAIモデルCLIツール`aim2`の使い方を説明する。プロンプトをAIモデルに投げて応答を得たい、`--session-id`（互換`--thread-id`）でローカル会話継続したい、プロンプト内の`@path`でファイルやディレクトリの内容を取り込みたい、複数プロンプトを`--parallel`で一括並列実行したい、利用可能なモデル一覧を確認したい場合に使う。
-# 前提条件: `aim2`コマンドがPATH上にインストール済み（`cd tools/llm/aim2 && pnpm add -g .`）であり、利用するプロバイダのAPIキーまたはOllamaが設定済みであること。このスキルはインストール・セットアップは一切行わない
-# このスキルの設計意図・前提条件の背景は同階層のREADME.md参照（人間のメンテナ向け）
-meta:
-  tag: []
-  requires_repo_tools: tools/llm/aim2
-  requires_env: OPENROUTER_API_KEY
-  dependencies: none
-  requires_install: cd tools/llm/aim2 && pnpm add -g .
+  requires_install: cd tools/llm/aim && pnpm add -g .
   requires_hooks: none
   requires_skills: none
   status: stable
   description: 複数プロバイダ対応 AI モデル単発呼び出し CLI ツールの使い方
-  version: 1.0.5
+  version: 1.1.0
 ---
 
 - aws-docs
@@ -384,7 +365,7 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・sourceへの書き戻し・使い方FBの判断基準
-  version: 1.17.0
+  version: 1.17.1
 ---
 
 - task-tracker

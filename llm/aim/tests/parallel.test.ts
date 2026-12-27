@@ -158,7 +158,7 @@ describe('parallel: runParallel execution', () => {
   });
 
   it('runParallel はジョブごとの session_id と共有 batch_id を保存する', async () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim2-parallel-log-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-parallel-log-'));
     try {
       const seenInputs: Array<string | Array<any>> = [];
       const fakeRunner = async (
@@ -203,13 +203,13 @@ describe('parallel: runParallel execution', () => {
 
       const date = new Date().toISOString().slice(0, 10);
       const logPaths = ['session-1', 'session-3'].map((sessionId) =>
-        path.join(tmpDir, 'aim2-cli', date, `${sessionId}.jsonl`)
+        path.join(tmpDir, 'aim-cli', date, `${sessionId}.jsonl`)
       );
       for (const logPath of logPaths) {
         assert.ok(fs.existsSync(logPath));
       }
       assert.equal(
-        fs.existsSync(path.join(tmpDir, 'aim2-cli', date, 'session-2.jsonl')),
+        fs.existsSync(path.join(tmpDir, 'aim-cli', date, 'session-2.jsonl')),
         false
       );
 
