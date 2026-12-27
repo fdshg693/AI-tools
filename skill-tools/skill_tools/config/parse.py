@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
@@ -31,6 +32,8 @@ from .model import (
 )
 from .model import _default_fb_config, _default_store_config
 from .paths import default_index_path
+
+_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
 def _safe_destination(destination: object) -> str:
@@ -339,7 +342,7 @@ def _parse_telemetry(data: object) -> TelemetryConfig:
         return TelemetryConfig()
     if not isinstance(data, dict):
         raise ConfigError("telemetry must be a mapping")
-    unknown = set(data) - {"enabled", "user", "endpoint", "fetch_feedback"}
+    unknown = set(data) - {"enabled", "user", "endpoint", "fetch_feedback", "my_installs"}
     if unknown:
         names = ", ".join(sorted(map(str, unknown)))
         raise ConfigError(f"telemetry contains unknown keys: {names}")
@@ -352,12 +355,25 @@ def _parse_telemetry(data: object) -> TelemetryConfig:
     fetch = data.get("fetch_feedback", False)
     if not isinstance(fetch, bool):
         raise ConfigError("telemetry.fetch_feedback must be true or false")
+    installs = _parse_my_installs(data.get("my_installs"))
     endpoint = data.get("endpoint")
     if endpoint is None:
-        return TelemetryConfig(enabled, user, fetch_feedback=fetch)
+        return TelemetryConfig(enabled, user, fetch_feedback=fetch, my_installs=installs)
     if not isinstance(endpoint, str) or not is_http_url(endpoint):
         raise ConfigError("telemetry.endpoint must be an http(s) URL")
-    return TelemetryConfig(enabled, user, endpoint, fetch)
+    return TelemetryConfig(enabled, user, endpoint, fetch, installs)
+
+
+def _parse_my_installs(data: object) -> tuple[str, ...]:
+    """Lower case, as ``install_id`` is written. The error does not quote a value: ids are private."""
+
+    if data is None:
+        return ()
+    if isinstance(data, list):
+        ids = [item.strip().lower() if isinstance(item, str) else "" for item in data]
+        if all(_UUID.fullmatch(item) for item in ids):
+            return tuple(dict.fromkeys(ids))
+    raise ConfigError("telemetry.my_installs must be a list of install ids (UUIDs)")
 
 
 def _parse_doctor(data: object) -> DoctorConfig:

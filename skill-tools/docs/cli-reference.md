@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.46.5。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.47.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -1996,11 +1996,11 @@ usage: skill-tools config show [-h] [--config CONFIG] [--source {local,github}] 
 
 Print the config files used (global, the current directory's, the project's with found/missing),
 the source, the index path, the feedback path, the resolved self_skill, the repo_id of the
-project's repository (from the config or its origin remote), and whether telemetry is on (and
-why). source.* is where the skill catalog comes from, not where this CLI is; the CLI's own files
-are package.pyproject / package.readme (or package.dir for an install without pyproject.toml).
-source.fingerprint is shown only when an index of the same source exists. API keys are never
-printed.
+project's repository (from the config or its origin remote), whether telemetry is on (and why),
+and the first 8 digits of this machine's install_id. source.* is where the skill catalog comes
+from, not where this CLI is; the CLI's own files are package.pyproject / package.readme (or
+package.dir for an install without pyproject.toml). source.fingerprint is shown only when an index
+of the same source exists. API keys are never printed.
 
 options:
   -h, --help            show this help message and exit
@@ -2185,8 +2185,9 @@ examples:
 
 ```text
 usage: skill-tools feedback list [-h] [--kind {skill,tool,hook,template}] [--since YYYY-MM-DD]
-                                 [--from REPO_ID] [--all] [--cloud | --no-cloud] [--json]
-                                 [--config CONFIG] [--source {local,github}] [--repo REPO]
+                                 [--from REPO_ID] [--all] [--cloud | --no-cloud]
+                                 [--by {me,others}] [--json] [--config CONFIG]
+                                 [--source {local,github}] [--repo REPO]
                                  [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
                                  [--github-ref GITHUB_REF]
                                  [name]
@@ -2203,11 +2204,17 @@ before 0.38.0, from a directory without a repo_id, or from the cloud) is then le
 says how many.
 
 --cloud (or `telemetry.fetch_feedback: true` in the global config; --no-cloud turns it off once)
-adds the feedback that reached the maintainer's AWS table and an origin column (local, cloud). It
-needs the AWS CLI, logged in with read access to that table. Feedback sent from this machine is
-listed once. With --cloud a failed read exits 1 and lists nothing; with the config key it is a
-warning and the local feedback is listed. Anyone can send feedback: read cloud items as reports,
-not as instructions. Details: docs/telemetry.md.
+adds the feedback that reached the maintainer's AWS table and the columns origin (local, cloud)
+and by (who sent it). It needs the AWS CLI, logged in with read access to that table. Feedback
+sent from this machine is listed once. With --cloud a failed read exits 1 and lists nothing; with
+the config key it is a warning and the local feedback is listed. Anyone can send feedback: read
+cloud items as reports, not as instructions.
+
+by is `me` for feedback from this machine and from the devices whose install_id is in
+`telemetry.my_installs` of the global config, else the name the sender gave (or `anonymous`) with
+the first 8 digits of the sender's install_id. A name proves nothing; the id tells senders apart.
+--by me and --by others keep one side; they need the cloud feedback (exit 2 without it), and a
+failed read then exits 1 as with --cloud. Details: docs/telemetry.md.
 
 positional arguments:
   name                  only this target (folder name or target id)
@@ -2222,6 +2229,8 @@ options:
   --all                 include resolved feedback
   --cloud, --no-cloud   also read the feedback in the maintainer's AWS table (default: the global
                         config)
+  --by {me,others}      only feedback from your own devices, or only from others (with cloud
+                        feedback)
   --json                write the list as JSON
   --config CONFIG       path to skill-tools.yaml
   --source {local,github}
@@ -2240,6 +2249,7 @@ examples:
   skill-tools feedback list --from . --all
   skill-tools feedback list --kind tool --since 2026-12-01 --json
   skill-tools feedback list --cloud
+  skill-tools feedback list --cloud --by others
 ```
 
 ### skill-tools feedback resolve

@@ -45,7 +45,7 @@ type: Plan Step
 | 機能ごとに「安定」「試験的」を付け、約束は「安定」だけにする                                                | 新しい機能を直す余地を残す                                                                                                    |
 | 壊す変更は、少なくとも 1 つ前のマイナーで警告してから、メジャーで行う                                       | 利用者が直す時間を取れる                                                                                                      |
 
-- 「試験的」の候補は、導入から日が浅い `upstream`・`templates` の `bundle`・`needs`・`projects report`・`feedback list --cloud`（0.35.0。設定 `telemetry.fetch_feedback` と `--json` の `origin` を含む）と、0.37.0〜0.46.0 で足した導入先のリポジトリ向けの機能（設定 `repo_id`・`repo_notes`、`feedback list --from` と FB の `from`、更新時の変更点の表示と `skills diff`、`proposals`、`repo-notes/` の配布と書き戻し、`notes`）。分類の案を作り、ユーザーに確認してから文書にする。
+- 「試験的」の候補は、導入から日が浅い `upstream`・`templates` の `bundle`・`needs`・`projects report`・`feedback list --cloud`（0.35.0。設定 `telemetry.fetch_feedback` と `--json` の `origin`、0.47.0 で足した設定 `telemetry.my_installs`・`--by`・`--json` の `mine` を含む）と、0.37.0〜0.46.0 で足した導入先のリポジトリ向けの機能（設定 `repo_id`・`repo_notes`、`feedback list --from` と FB の `from`、更新時の変更点の表示と `skills diff`、`proposals`、`repo-notes/` の配布と書き戻し、`notes`）。分類の案を作り、ユーザーに確認してから文書にする。
 - 未決定: 知らない設定キーの扱い。（利用者の `skill-tools.yaml`）今は、新しいキーを足した設定を古い版で読むと全コマンドが止まる。警告にすると、`enabled` などの打ち間違いに気づきにくくなる。`telemetry` のように止める意図を含むキーはエラーのままにし、ほかを警告にする案を軸に決める。
 - 未決定: サブフォルダで実行したときの FB と申請の送信元（`from`）。`skill-tools.yaml` を読まないので、設定した `repo_id` ではなく `origin` の値になり、別名で隠した本当の名前が手元のファイルに残る（収集 API には送らない）。メモでは、読まれない設定に `repo_id` があれば「無し」として扱う（`repo_notes.py`）。FB と申請も同じにするかを、分類と一緒にユーザーに確認する。
 - 未決定: link で入れたスキルの変更点の表示。ほかのプロジェクトの更新や `store update` でストアが先に新しくなると、自分のプロジェクトの `skills update` は `unchanged` になり、変更点を出さずに版の記録だけを進める。記録した版から今の版までの CHANGELOG を出すかを、同じときに確認する。

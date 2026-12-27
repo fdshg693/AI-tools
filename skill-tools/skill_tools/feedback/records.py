@@ -93,6 +93,8 @@ class FbRecord:
     body: str
     legacy: bool
     current_version: str | None = None
+    mine: bool = False
+    """Written on one of the user's own devices. `feedback list` decides it."""
 
     @property
     def status(self) -> str:
@@ -124,12 +126,25 @@ class FbRecord:
 
         return "cloud" if self.frontmatter.get("origin") == "cloud" else "local"
 
+    @property
+    def by(self) -> str:
+        """Who sent it: ``me``, or the name the sender gave with the start of the ``install_id``.
+
+        Anyone can send any name, so only the id tells senders apart.
+        """
+
+        if self.mine:
+            return "me"
+        name = str(self.frontmatter.get("user") or "").strip() or "anonymous"
+        return f"{name} ({str(self.frontmatter.get('install_id') or '')[:8] or 'no id'})"
+
     def to_json(self) -> dict[str, Any]:
         payload = {key: _plain(self.frontmatter.get(key)) for key in FRONTMATTER_KEYS}
         payload["kind"] = self.kind
         payload["target"] = self.target
         payload["status"] = self.status
         payload["origin"] = self.origin
+        payload["mine"] = self.mine
         for key in ("resolution", "fixed_in", "note", "resolved_at", "user", "install_id"):
             if key in self.frontmatter:
                 payload[key] = _plain(self.frontmatter[key])

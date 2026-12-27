@@ -15,6 +15,7 @@ from skill_tools.config import (
     cloud_feedback_dir,
     fetch_feedback_enabled,
     load_config,
+    my_installs,
     telemetry_dir,
     user_config_path,
 )
@@ -457,3 +458,168 @@ def test_config_show_prints_the_setting_and_the_folder(env, tmp_path, capsys, ro
     out = capsys.readouterr().out
     assert "telemetry.fetch_feedback: true" in out
     assert f"telemetry.cloud_feedback: {root}" in out
+
+
+# --- who sent it ------------------------------------------------------------
+
+THIRD_INSTALL = "abcdef33-3333-4333-8333-333333333333"
+
+
+def _this_machine(install_id: str) -> None:
+    path = telemetry_dir() / "install_id"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(install_id, encoding="utf-8")
+
+
+def _own(*ids: str, fetch: bool = False) -> None:
+    _write_global(json.dumps({"telemetry": {"my_installs": list(ids), "fetch_feedback": fetch}}))
+
+
+def _by_column(out: str) -> dict[str, str]:
+    """Title -> the ``by`` cell."""
+
+    header, *rows = out.splitlines()
+    title, origin, by, path = (header.index(name) for name in ("title", "origin", "by ", "path"))
+    return {row[title:origin].strip(): row[by:path].strip() for row in rows}
+
+
+def test_the_sender_is_told_by_the_install_id(env, aws, capsys) -> None:
+    _this_machine(INSTALL_ID)
+    _own(THIRD_INSTALL.upper())
+    aws.items = [
+        _item(1, title="here", install_id=INSTALL_ID),
+        _item(2, title="other-device", install_id=THIRD_INSTALL, user="someone"),
+        _item(3, title="poser", user="me"),
+        _item(4, title="same-name", user="me", install_id="33333333" + OTHER_INSTALL[8:]),
+        _item(5, title="nameless"),
+        _item(6, title="no-id", install_id=None),
+        _item(7, title="blank", user="  "),
+    ]
+    env("add", "alpha", "--text", "local-file")
+    capsys.readouterr()
+    assert env("list", "--cloud") == 0
+    assert _by_column(capsys.readouterr().out) == {
+        "local-file": "me",
+        "here": "me",
+        "other-device": "me",
+        "poser": "me (22222222)",
+        "same-name": "me (33333333)",
+        "nameless": "anonymous (22222222)",
+        "no-id": "anonymous (no id)",
+        "blank": "anonymous (22222222)",
+    }
+    assert env("list", "--cloud", "--json", "--by", "me") == 0
+    mine = json.loads(capsys.readouterr().out)
+    assert {(item["title"], item["mine"]) for item in mine} == {
+        ("local-file", True),
+        ("here", True),
+        ("other-device", True),
+    }
+    assert env("list", "--cloud", "--json", "--by", "others") == 0
+    others = json.loads(capsys.readouterr().out)
+    assert len(others) == 5
+    assert not any(item["mine"] for item in others)
+
+
+def test_without_an_id_of_its_own_no_cloud_feedback_is_mine(env, aws, capsys) -> None:
+    aws.items = [_item(1, install_id=None), _item(2)]
+    assert env("list", "--cloud", "--by", "me") == 0
+    assert capsys.readouterr().out == "(no feedback)\n"
+    assert not (telemetry_dir() / "install_id").exists()
+
+
+def test_by_works_with_the_hidden_local_copies(env, aws, capsys) -> None:
+    _this_machine(INSTALL_ID)
+    env("add", "alpha", "--text", "mine")
+    path = Path(capsys.readouterr().out.strip())
+    file_id = read_record(path, "skill", "alpha").frontmatter["id"]
+    aws.items = [_item(id=file_id, body="mine", install_id=INSTALL_ID), _item(2)]
+    assert env("list", "--cloud", "--by", "me", "--json") == 0
+    assert [i["origin"] for i in json.loads(capsys.readouterr().out)] == ["local"]
+    assert env("list", "--cloud", "--by", "others", "--json") == 0
+    assert [i["id"] for i in json.loads(capsys.readouterr().out)] == [_id(2)]
+
+
+def test_from_counts_only_what_by_keeps(env, aws, capsys) -> None:
+    aws.items = [_item(1)]
+    assert env("list", "--cloud", "--by", "me", "--from", "owner/repo") == 0
+    assert "note:" not in capsys.readouterr().err
+
+
+def test_a_local_list_has_no_sender_column(env, aws, capsys) -> None:
+    env("add", "alpha", "--text", "mine")
+    capsys.readouterr()
+    assert env("list") == 0
+    assert " by " not in capsys.readouterr().out.splitlines()[0]
+    assert env("list", "--json") == 0
+    assert [item["mine"] for item in json.loads(capsys.readouterr().out)] == [True]
+
+
+@pytest.mark.parametrize("flags", [[], ["--no-cloud"]])
+def test_by_needs_the_cloud(env, aws, capsys, flags) -> None:
+    _own(fetch=bool(flags))
+    assert env("list", "--by", "others", *flags) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "--cloud" in captured.err
+    assert aws.calls == []
+
+
+def test_by_makes_a_failed_read_an_error(env, aws, capsys) -> None:
+    _write_global(FETCH)
+    aws.result = FAILED
+    assert env("list", "--by", "others") == 1
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        f"telemetry:\n  my_installs: ['{THIRD_INSTALL}\n".encode(),
+        f"telemetry: {{my_installs: ['{THIRD_INSTALL}x']}}\n".encode(),
+        b"telemetry: {user: '\x83\x65'}\n",
+    ],
+)
+def test_an_unreadable_global_config_is_warned_about(env, aws, capsys, broken) -> None:
+    _write_global("")
+    user_config_path().write_bytes(broken)
+    _this_machine(INSTALL_ID)
+    aws.items = [_item(1, title="here", install_id=INSTALL_ID), _item(2, title="other")]
+    assert env("list", "--cloud") == 0  # env passes --config, so the list goes on
+    out, err = capsys.readouterr()
+    assert _by_column(out) == {"here": "me", "other": "anonymous (22222222)"}
+    assert "telemetry.my_installs is unreadable" in err
+    assert THIRD_INSTALL not in err
+
+
+@pytest.mark.parametrize("value", ["x", "[x]", "[1]", f"'{INSTALL_ID}'", f"['{INSTALL_ID}0']"])
+def test_registered_ids_are_checked_and_not_quoted(tmp_path: Path, value: str) -> None:
+    _write_global(f"telemetry: {{my_installs: {value}}}\n")
+    with pytest.raises(ConfigError, match="my_installs") as caught:
+        load_config(cwd=tmp_path)
+    assert INSTALL_ID not in str(caught.value)
+
+
+def test_registered_ids_may_be_missing_or_repeated() -> None:
+    assert my_installs() == ()
+    _write_global("telemetry: {my_installs: }\n")
+    assert my_installs() == ()
+    _own(THIRD_INSTALL, THIRD_INSTALL.upper())
+    assert my_installs() == (THIRD_INSTALL,)
+
+
+def test_config_show_prints_only_the_start_of_the_id(env, tmp_path, capsys) -> None:
+    _own(THIRD_INSTALL)
+    argv = ["config", "show", "--config", str(tmp_path / "cfg.yaml")]
+    assert main(argv, cwd=tmp_path) == 0
+    out = capsys.readouterr().out
+    path = telemetry_dir() / "install_id"
+    assert f"telemetry.install_id: (not created yet in {path})" in out
+    assert "telemetry.my_installs: 1 registered" in out
+    assert not path.exists()
+    _this_machine(INSTALL_ID)
+    assert main(argv, cwd=tmp_path) == 0
+    out = capsys.readouterr().out
+    assert f"telemetry.install_id: 11111111... (whole id in {path})" in out
+    assert INSTALL_ID not in out
+    assert THIRD_INSTALL not in out

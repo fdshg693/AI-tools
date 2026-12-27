@@ -16,8 +16,10 @@ from ..config import (
     create_source,
     doctor_settings,
     initialize_user_config,
+    my_installs,
     projects_recording_enabled,
     source_identity,
+    telemetry_dir,
     telemetry_settings,
 )
 from ..index.build import read_index
@@ -27,6 +29,7 @@ from ..install.state import load_project_manifest
 from ..models import ConfigError, IndexError, InstallError
 from ..repo_identity import resolve_repo_identity
 from ..telemetry import clean_user, outbox_dir, pending_count
+from ..telemetry.outbox import known_install_id
 from .arguments import (
     _examples,
     _add_runtime_arguments,
@@ -59,7 +62,7 @@ def _add_config_command(commands) -> None:
             "Print the config files used (global, the current directory's, the project's "
             "with found/missing), the source, the index path, the feedback path, the "
             "resolved self_skill, the repo_id of the project's repository (from the config or "
-            "its origin remote), and whether telemetry is on (and why). source.* is where the skill catalog comes from, not where "
+            "its origin remote), whether telemetry is on (and why), and the first 8 digits of this machine's install_id. source.* is where the skill catalog comes from, not where "
             "this CLI is; the CLI's own files are package.pyproject / package.readme (or "
             "package.dir for an install without pyproject.toml). source.fingerprint is shown "
             "only when an index of the same source exists. API keys are never printed."
@@ -217,6 +220,11 @@ def _command_config_show(args: argparse.Namespace, cwd: Path, scope: InstallScop
     telemetry = telemetry_settings()
     print(f"telemetry.enabled: {'true' if telemetry.enabled else 'false'} ({telemetry.reason})")
     print(f"telemetry.user: {clean_user(telemetry.user) or '(not set)'}")
+    # The output is logged and pasted into chats; the whole id would let others pose as this device.
+    install_id = known_install_id()
+    shown = f"{install_id[:8]}... (whole id" if install_id else "(not created yet"
+    print(f"telemetry.install_id: {shown} in {telemetry_dir() / 'install_id'})")
+    print(f"telemetry.my_installs: {len(my_installs())} registered")
     print(f"telemetry.endpoint: {telemetry.endpoint}")
     print(f"telemetry.outbox: {pending_count()} waiting in {outbox_dir()}")
     print(f"telemetry.fetch_feedback: {'true' if fetch_feedback_enabled() else 'false'}")

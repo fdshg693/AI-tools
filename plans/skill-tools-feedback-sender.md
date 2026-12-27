@@ -1,8 +1,8 @@
 ---
 type: Plan
-status: ready
+status: implementing-in-progress
 steps: # 上から実行順
-  mark-own-installs: todo
+  mark-own-installs: done
   register-own-devices: todo
   send-git-name: todo
   wrap-up: todo
@@ -116,7 +116,7 @@ steps: # 上から実行順
 
 [skill-tools-1-0](skill-tools-1-0/00-overview.md) は、1.0.0 までは機能を足さないと決めている。このプランは **1.0.0 の前に行う例外**とする案で書いた。何を送るかの変更は、互換性を約束する前に済ませるほうがよいため。1.0.0 は、最後に挙動を変えた版から 2 週間待つので、その分遅れうる。遅れを抑えるため、2 つの実装ステップは間を空けずに出す。
 
-- **着手する前に、この例外をユーザーに確かめる。** 了承されたら、最初のコミットで `skill-tools-1-0/` の `00-overview.md`（例外の表）、`05-compatibility-and-onboarding.md`（「試験的」の候補に `my_installs`・`--by`・`mine` を足す）、`06-release-1-0.md`（待つ期間の起点）を直す。1.0.0 の後にするなら、このプランは `ready` のまま待つ。
+- 2026-12-28 にユーザーが了承した。最初のコミットで `skill-tools-1-0/` の `00-overview.md`（例外の表）、`05-compatibility-and-onboarding.md`（「試験的」の候補に `my_installs`・`--by`・`mine` を足す）、`06-release-1-0.md`（待つ期間の起点）を直した。
 
 ## ルール更新ポイント
 

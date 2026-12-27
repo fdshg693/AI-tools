@@ -142,7 +142,7 @@ projects:
   record: false
 ```
 
-`telemetry`（`enabled`・`user`・`endpoint`・`fetch_feedback`）は、利用記録を収集 API へ送るかどうかと、付けるユーザー名・送信先、`feedback list` で届いたフィードバックも読むかどうかです。**既定では送らず**、`enabled: true` を書いたときだけ送ります。送る内容・止め方・環境変数は [telemetry.md](telemetry.md)。`config show` が `telemetry.enabled: false (default)` のように値と根拠を出します。旧版が止まらないよう、`config init` はこのキーを書き出しません。
+`telemetry`（`enabled`・`user`・`endpoint`・`fetch_feedback`・`my_installs`）は、利用記録を収集 API へ送るかどうかと、付けるユーザー名・送信先、`feedback list` で届いたフィードバックも読むかどうかと、そのうち自分のものとみなす端末です。**既定では送らず**、`enabled: true` を書いたときだけ送ります。送る内容・止め方・環境変数は [telemetry.md](telemetry.md)。`config show` が `telemetry.enabled: false (default)` のように値と根拠を出します。旧版が止まらないよう、`config init` はこのキーを書き出しません。
 
 ```yaml
 telemetry:
@@ -159,6 +159,7 @@ telemetry:
 | `lockfile`                 | 0.10.0   | プロジェクトの設定にでも書けるキー（下記）。書いたプロジェクトでは旧版の全コマンドが終了コード `2` |
 | `telemetry`                | 0.20.0   | グローバル設定にあると旧版は全コマンドが終了コード `2`。旧版に戻すときはグローバル設定から消す     |
 | `telemetry.fetch_feedback` | 0.35.0   | グローバル設定にあると旧版は全コマンドが終了コード `2`。先に skill-tools を更新してから書く        |
+| `telemetry.my_installs`    | 0.47.0   | グローバル設定にあると旧版は全コマンドが終了コード `2`。先に skill-tools を更新してから書く        |
 | `doctor`                   | 0.21.0   | グローバル設定にあると旧版は全コマンドが終了コード `2`。先に skill-tools を更新してから書く        |
 | `needs`                    | 0.28.0   | プロジェクトの設定にでも書けるキー（下記）。書いたプロジェクトでは旧版の全コマンドが終了コード `2` |
 | `repo_id`                  | 0.37.0   | プロジェクトの設定に書くキー（下記）。書いたプロジェクトでは旧版の全コマンドが終了コード `2`       |

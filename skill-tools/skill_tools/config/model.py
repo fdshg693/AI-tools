@@ -71,6 +71,8 @@ class TelemetryConfig:
     endpoint: str = DEFAULT_TELEMETRY_ENDPOINT
     fetch_feedback: bool = False
     """``feedback list`` also reads the maintainer's table. Independent of ``enabled`` (sending)."""
+    my_installs: tuple[str, ...] = ()
+    """``install_id`` of the user's other devices: their cloud feedback is listed as ``me``."""
 
 
 DOCTOR_PROFILES = ("owner",)

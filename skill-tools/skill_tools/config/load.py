@@ -37,7 +37,7 @@ from .paths import user_config_path
 def _load_yaml(path: Path) -> dict[str, Any]:
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as exc:
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise ConfigError(f"could not read {path}: {exc}") from exc
     if data is None:
         return {}
@@ -173,6 +173,19 @@ def fetch_feedback_enabled() -> bool:
         return _parse_telemetry(data.get("telemetry")).fetch_feedback
     except (ConfigError, OSError):
         return False
+
+
+def my_installs() -> tuple[str, ...]:
+    """``telemetry.my_installs`` of the global config file, also with ``--config``.
+
+    An unreadable or invalid global config raises: without the list, the user's
+    own feedback would silently look like someone else's.
+    """
+
+    path = user_config_path()
+    if not path.is_file():
+        return ()
+    return _parse_telemetry(_load_yaml(path).get("telemetry")).my_installs
 
 
 def telemetry_settings() -> TelemetrySettings:

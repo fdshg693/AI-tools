@@ -13,6 +13,7 @@ from .load import (
     doctor_settings,
     fetch_feedback_enabled,
     load_config,
+    my_installs,
     projects_recording_enabled,
     telemetry_settings,
 )
@@ -66,6 +67,7 @@ __all__ = [
     "global_state_dir",
     "initialize_user_config",
     "load_config",
+    "my_installs",
     "projects_recording_enabled",
     "projects_ledger_path",
     "source_identity",

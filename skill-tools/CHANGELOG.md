@@ -8,6 +8,18 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.47.0 - 2026-12-28
+
+### Added
+
+- クラウドも読む `feedback list` に、誰から届いたかの `by` 列を足した。自分の端末からの分は `me`、ほかは送る側の名前と `install_id` の先頭 8 桁。`--by me` / `--by others` で絞り込める。`--json` には `mine`（真偽値）を足した。手元だけの一覧の列は変わらない。試験的な機能。[docs/telemetry.md](docs/telemetry.md#誰から届いたかを見分ける)
+- グローバル設定の `telemetry.my_installs` に、ほかの自分の端末の `install_id` を登録できる。**書くと 0.46.x 以前の全コマンドが終了コード `2` になるので、先に更新する。**
+- `config show` に、この端末の `install_id` の先頭 8 桁とファイルの場所、登録した端末の数を出す。
+
+### Fixed
+
+- 設定ファイルが UTF-8 でないとき、内部エラーで落ちていた。設定の誤りとして、終了コード `2` で止まる。
+
 ## 0.46.4 - 2026-12-28
 
 ### Fixed

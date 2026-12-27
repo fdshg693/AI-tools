@@ -130,6 +130,7 @@ hooks:
 #   enabled: true
 #   user: your-name
 #   fetch_feedback: true   # `feedback list` also reads the maintainer's AWS table (0.35.0; needs access)
+#   my_installs: []        # install_id of your other devices, listed as `me` (0.47.0; keep the ids private)
 
 # What `skill-tools doctor` checks on this device. Read only from the global config file;
 # skill-tools 0.20.x and older stop on this key, so update skill-tools first.
