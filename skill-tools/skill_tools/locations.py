@@ -11,9 +11,12 @@ STATE_DIR_NAME = ".skill-tools"
 
 
 def is_reserved_state_path(path: PurePath) -> bool:
-    """Whether the first component of the relative ``path`` is the state directory name (any case)."""
+    """Whether the relative ``path`` is in the state directory (any case) or contains it.
 
-    return path.parts[0].casefold() == STATE_DIR_NAME
+    Only a path without parts (``.``) contains it.
+    """
+
+    return not path.parts or path.parts[0].casefold() == STATE_DIR_NAME
 
 
 def project_root() -> Path:

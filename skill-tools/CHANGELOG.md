@@ -8,6 +8,12 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.46.2 - 2026-12-28
+
+### Fixed
+
+- 設定の `hooks.agents.<agent>` の `destination`・`global_destination` に `"."` を書くと、内部エラー（`IndexError`）で落ちていた。設定の誤りとして、終了コード `2` で止まる。
+
 ## 0.46.0 - 2026-12-28
 
 ### Added
