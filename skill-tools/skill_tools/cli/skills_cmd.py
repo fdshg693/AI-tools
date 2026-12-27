@@ -12,6 +12,7 @@ from .arguments import (
     _add_update_argument,
 )
 from .skills_adopt import _command_adopt
+from .skills_diff import _command_diff
 from .skills_install import _command_install, _command_list
 from .skills_manage import _command_installed, _command_remove
 from .skills_sync import _command_sync
@@ -25,6 +26,7 @@ SKILLS_SCOPED_COMMANDS = {
     "install": _command_install,
     "installed": _command_installed,
     "update": _command_update,
+    "diff": _command_diff,
     "sync": _command_sync,
     "remove": _command_remove,
     "adopt": _command_adopt,
@@ -55,6 +57,7 @@ def _add_skills_command(commands) -> None:
     _add_install_command(sub)
     _add_installed_command(sub)
     _add_update_command(sub)
+    _add_diff_command(sub)
     _add_sync_command(sub)
     _add_remove_command(sub)
     _add_adopt_command(sub)
@@ -265,6 +268,31 @@ def _add_update_command(sub) -> None:
         "--dry-run", action="store_true", help="show update targets without copying"
     )
     update.add_argument("--force", action="store_true", help="replace drifted managed directories")
+
+
+def _add_diff_command(sub) -> None:
+    diff = sub.add_parser(
+        "diff",
+        help="show how an installed skill differs from its source now",
+        description=(
+            "Print a unified diff from the installed files to the source's files, for every "
+            "place the skill is installed in the scope. Edits made at the install location are "
+            "part of it: a `-` line is what you have, a `+` line what `skills update` would "
+            "bring. Nothing is written, and differences still exit 0.\n\n"
+            "- A file that is not UTF-8 is only named. The skill's CHANGELOG.md is not "
+            "installed and so not compared; `skills update --dry-run` shows it, with a list of "
+            "the changed files.\n"
+            "- The manifest's source must be the configured one (exit 4), as for `skills "
+            "update`. A skill gone from the catalog exits 2, a missing installation exits 4."
+        ),
+        epilog=_examples(
+            "skill-tools skills diff alpha",
+            "skill-tools skills diff --global alpha",
+        ),
+    )
+    _add_runtime_arguments(diff, index_path=False)
+    _add_scope_arguments(diff, global_option=True)
+    diff.add_argument("skill", help="canonical skill ID, bundle name, or install path")
 
 
 def _add_sync_command(sub) -> None:

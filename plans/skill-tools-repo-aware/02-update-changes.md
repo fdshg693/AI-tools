@@ -30,7 +30,7 @@ type: Plan Step
 
 ## 触るファイル
 
-- 新規: `skill_tools/install/changes.py` — 変わったファイルと CHANGELOG の抜き出し、`skill_tools/cli/skills_diff.py`、`tests/test_skill_changes.py`
+- 新規: `skill_tools/install/changes.py` — 変わったファイルと CHANGELOG の抜き出し、`skill_tools/cli/skills_diff.py`、`tests/test_skill_changes.py`・`tests/test_skills_diff.py`
 - 変更: `skill_tools/cli/skills_update.py`・`skills_sync.py`・`store_cmd.py`・`skills_cmd.py`、`skill_tools/projects/fleet.py`（`--all-projects` で表示済みの範囲を共有する）、`skill_tools/install/policy.py`、`skill_tools/templates/changelog.py`（共有する形に移すなら）
 - 変更: `tests/test_skill_versions.py`・`tests/test_policy.py`・`tests/test_skills_sync.py`・`tests/test_store.py`・`tests/test_all_projects.py`・`tests/test_cli_skills.py`
 - 変更: `skill_tools/install/upstream.py`、`tests/test_upstream.py`、`docs/upstream.md`・`docs/bundle-policy.md`・`README.md`・`CHANGELOG.md`・`pyproject.toml`
@@ -66,7 +66,7 @@ type: Plan Step
 ## 作業単位
 
 - [x] 変わったファイルと CHANGELOG の抜き出し、`skills update`・`sync --update`・`store update` での表示
-- [ ] `skills diff`
+- [x] `skills diff`
 - [ ] 使い方スキルの手順と、その `CHANGELOG.md`
 
 ## 進め方
@@ -80,3 +80,4 @@ type: Plan Step
 - link では、ファイルの一覧はストアの記録と比べ、CHANGELOG は表示している版の列と同じく、プロジェクトの記録した版から出す。
 - 手元の変更だけを `--force` で戻すとき、`version not bumped` と出ていたので直した。
 - sync・store・`--all-projects` の表示のテストは、`tests/test_skill_changes.py` にまとめた。
+- `skills diff` の出力は git 形式で、パスは導入先のもの。版の列と source は stderr に出し、stdout は差分だけにした。同じスキルが複数の場所に入っていれば、すべて比べる。

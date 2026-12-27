@@ -32,7 +32,7 @@ uv tool install --force "git+https://github.com/fdshg693/AI-tools.git#subdirecto
 
 `uv tool install` 済みの CLI は `skill-tools self-update` で最新の GitHub 版へ更新できます（[`skill-tools self-update --help`](docs/cli-reference.md#skill-tools-self-update) 参照）。版ごとに何が変わったかは [CHANGELOG.md](CHANGELOG.md) にあります。
 
-スキルの更新で何が変わるかは、`skill-tools skills update --dry-run` が、変わったファイルと、スキルに `CHANGELOG.md` があれば間の版の内容を出します。
+スキルの更新で何が変わるかは、`skill-tools skills update --dry-run` が、変わったファイルと、スキルに `CHANGELOG.md` があれば間の版の内容を出します。本文の差分は `skill-tools skills diff <skill>` で見ます。
 
 インストール後、グローバル設定ファイルを作成します。設定ファイルには埋め込み既定値が明記されるため、以後はこのファイルだけを編集すれば全プロジェクトの既定動作を変更できます。
 
@@ -65,21 +65,21 @@ index:
 
 コマンドは `skill-tools <グループ> <動詞>` の形です（例外はグループをまたぐ `status`・`doctor`・`lock`・`self-update` だけ）。コマンドごとの挙動と例は `skill-tools <グループ> [<動詞>] --help` が正本で、全コマンド分を 1 枚にしたものが [docs/cli-reference.md](docs/cli-reference.md)（生成物）です。
 
-| グループ      | 動詞                                                                     | 対象                                                                      |
-| ------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
-| `skills`      | `list` `install` `installed` `update` `sync` `remove` `adopt` `upstream` | `ai-tools.yaml` に登録されたスキル                                        |
-| `hooks`       | `list` `install` `installed` `update` `sync` `remove` `upstream`         | `repo-hooks.yaml` のエージェントフック                                    |
-| `lock`        | （単独）                                                                 | `skill-tools.lock` の書き出し                                             |
-| `store`       | `list` `update` `gc`                                                     | `--mode link` の共有ストア                                                |
-| `tools`       | `list` `install` `reinstall`                                             | `repo-tools.yaml` のツール                                                |
-| `templates`   | `list` `install` `installed` `update` `diff` `remove`                    | `repo-templates.yaml` が指すテンプレート                                  |
-| `index`       | `build` `search`                                                         | スキル・フック・ツール・テンプレートを横断する CLI 専用の検索インデックス |
-| `status`      | （単独）                                                                 | 管理下のスキル・フック・テンプレートが最新か                              |
-| `doctor`      | （単独）                                                                 | この端末に足りない設定                                                    |
-| `projects`    | `list` `scan` `prune` `forget` `report`                                  | 管理しているプロジェクトの台帳とインストール数の集計                      |
-| `config`      | `show` `explain` `init`                                                  | 解決済みの設定                                                            |
-| `self-update` | （単独）                                                                 | skill-tools 自身の更新                                                    |
-| `feedback`    | `add` `list` `resolve`                                                   | スキル・ツール・フック・テンプレートへのフィードバック                    |
+| グループ      | 動詞                                                                            | 対象                                                                      |
+| ------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `skills`      | `list` `install` `installed` `update` `diff` `sync` `remove` `adopt` `upstream` | `ai-tools.yaml` に登録されたスキル                                        |
+| `hooks`       | `list` `install` `installed` `update` `sync` `remove` `upstream`                | `repo-hooks.yaml` のエージェントフック                                    |
+| `lock`        | （単独）                                                                        | `skill-tools.lock` の書き出し                                             |
+| `store`       | `list` `update` `gc`                                                            | `--mode link` の共有ストア                                                |
+| `tools`       | `list` `install` `reinstall`                                                    | `repo-tools.yaml` のツール                                                |
+| `templates`   | `list` `install` `installed` `update` `diff` `remove`                           | `repo-templates.yaml` が指すテンプレート                                  |
+| `index`       | `build` `search`                                                                | スキル・フック・ツール・テンプレートを横断する CLI 専用の検索インデックス |
+| `status`      | （単独）                                                                        | 管理下のスキル・フック・テンプレートが最新か                              |
+| `doctor`      | （単独）                                                                        | この端末に足りない設定                                                    |
+| `projects`    | `list` `scan` `prune` `forget` `report`                                         | 管理しているプロジェクトの台帳とインストール数の集計                      |
+| `config`      | `show` `explain` `init`                                                         | 解決済みの設定                                                            |
+| `self-update` | （単独）                                                                        | skill-tools 自身の更新                                                    |
+| `feedback`    | `add` `list` `resolve`                                                          | スキル・ツール・フック・テンプレートへのフィードバック                    |
 
 ```powershell
 skill-tools skills install alpha

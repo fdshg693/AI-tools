@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.39.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.40.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -69,6 +69,7 @@ positional arguments:
     install         install skills selected by source path, unique name, or `self`
     installed       list skills recorded in this project's managed manifest
     update          update skills managed in this project
+    diff            show how an installed skill differs from its source now
     sync            make the managed skills match install_skills in the config: install the listed
                     skills that are missing and remove managed skills that are no longer listed
     remove          remove skills recorded in this project's manifest
@@ -325,6 +326,51 @@ examples:
   skill-tools skills update alpha
   skill-tools skills update --global
   skill-tools skills update --all-projects --dry-run
+```
+
+### skill-tools skills diff
+
+```text
+usage: skill-tools skills diff [-h] [--config CONFIG] [--source {local,github}] [--repo REPO]
+                               [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
+                               [--github-ref GITHUB_REF] [--project-dir PROJECT_DIR | --global]
+                               skill
+
+Print a unified diff from the installed files to the source's files, for every place the skill is
+installed in the scope. Edits made at the install location are part of it: a `-` line is what you
+have, a `+` line what `skills update` would bring. Nothing is written, and differences still exit
+0.
+
+- A file that is not UTF-8 is only named. The skill's CHANGELOG.md is not installed and so not
+  compared; `skills update --dry-run` shows it, with a list of the changed files.
+- The manifest's source must be the configured one (exit 4), as for `skills update`. A skill gone
+  from the catalog exits 2, a missing installation exits 4.
+
+positional arguments:
+  skill                 canonical skill ID, bundle name, or install path
+
+options:
+  -h, --help            show this help message and exit
+  --config CONFIG       path to skill-tools.yaml
+  --source {local,github}
+                        override the configured skill catalog source
+  --repo REPO           local repository clone (with --source local)
+  --github-owner GITHUB_OWNER
+                        GitHub owner override
+  --github-repo GITHUB_REPOSITORY
+                        GitHub repository override
+  --github-ref GITHUB_REF
+                        GitHub ref override
+  --project-dir PROJECT_DIR
+                        project root to install into and manage (default: the current directory);
+                        an existing directory, relative to the current directory; its
+                        skill-tools.yaml is used instead of the current directory's
+  --global              install into and manage the user-wide location under the home directory
+                        (e.g. ~/.claude/skills); no project skill-tools.yaml is read
+
+examples:
+  skill-tools skills diff alpha
+  skill-tools skills diff --global alpha
 ```
 
 ### skill-tools skills sync

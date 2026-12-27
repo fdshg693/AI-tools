@@ -8,6 +8,12 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.40.0 - 2026-12-28
+
+### Added
+
+- `skills diff <skill>` が、入っているファイルから元のファイルへの差分を出す。手元の変更も含む。何も書き換えず、差分があっても終了コードは `0`。UTF-8 でないファイルは名前だけを出す。
+
 ## 0.39.0 - 2026-12-28
 
 ### Added
