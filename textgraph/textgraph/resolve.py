@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 DIR_INDEX_NAMES = ("README.md", "AGENTS.md", "index.md")
+# Appended to a written path to find the page a link names without it.
+IMPLIED_SUFFIX = ".md"
 EXACT = "exact"
 UNIQUE_BASENAME = "unique-basename"
 UNIQUE_SUFFIX = "unique-suffix"
@@ -131,7 +133,7 @@ def written_variants(path_part: str) -> list[str]:
     Shared by the resolver and the on-disk check of ``check``.
     """
     if not PurePosixPath(path_part).suffix:
-        return [path_part, f"{path_part}.md"]
+        return [path_part, f"{path_part}{IMPLIED_SUFFIX}"]
     return [path_part]
 
 

@@ -12,6 +12,7 @@ from .resolve import (
     EXACT,
     GIT_RENAME,
     GIT_RENAME_BASENAME,
+    IMPLIED_SUFFIX,
     UNIQUE_BASENAME,
     UNIQUE_SUFFIX,
     UNRESOLVED,
@@ -290,26 +291,19 @@ def find_elsewhere(tree: Snapshot, link: Link) -> tuple[Snapshot, str] | None:
 def _places(tree: Snapshot, link: Link) -> tuple[list[tuple[Snapshot, str]], str | None]:
     """Where the written path may lead: repositories, and paths inside them.
 
-    Source-relative first, then root-relative, each also with ``.md`` appended.
+    Source-relative first, then root-relative, each also with ``IMPLIED_SUFFIX`` appended.
     The second value is set when one of them cannot be looked up from here: it
     is the reason to call the link external if the others do not have it.
     """
     path_part, _anchor = _split_target(link.raw)
     if not path_part:
         return [], None
-    top, base = tree, _parent(link.source)
-    while _join(base, path_part) is None and top.parent is not None:
-        base = f"{top.prefix}/{base}" if base else top.prefix
-        top = top.parent
+    top, base = _climb(tree, _parent(link.source), path_part)
     if _join(base, path_part) is None:
-        if not top.disk_outside:
-            return [], OUTSIDE
-        if _exists_on_disk(tree.root, link.raw, link.source):
-            return [], ON_DISK
-        return [], None if top.has_superproject else OUTSIDE
+        return [], _outside_reason(tree, top, link)
     variants = [path_part]
     if not PurePosixPath(path_part).suffix:
-        variants.append(f"{path_part.rstrip('/')}.md")
+        variants.append(f"{path_part.rstrip('/')}{IMPLIED_SUFFIX}")
     places: list[tuple[Snapshot, str]] = []
     reason: str | None = None
     for start, start_dir in ((top, base), (tree, "")):
@@ -323,6 +317,31 @@ def _places(tree: Snapshot, link: Link) -> tuple[list[tuple[Snapshot, str]], str
             else:
                 places.append(place)
     return places, reason
+
+
+def _climb(tree: Snapshot, source_dir: str, path_part: str) -> tuple[Snapshot, str]:
+    """Go up to parent repositories until the written path stays inside the root.
+
+    Returns the repository reached and the link's source directory as seen from
+    it. With no parent left, the path may still lead outside.
+    """
+    top, base = tree, source_dir
+    while _join(base, path_part) is None and top.parent is not None:
+        base = f"{top.prefix}/{base}" if base else top.prefix
+        top = top.parent
+    return top, base
+
+
+def _outside_reason(tree: Snapshot, top: Snapshot, link: Link) -> str | None:
+    """Why a path leading outside every known repository is called external.
+
+    ``None`` means there is no such reason.
+    """
+    if not top.disk_outside:
+        return OUTSIDE
+    if _exists_on_disk(tree.root, link.raw, link.source):
+        return ON_DISK
+    return None if top.has_superproject else OUTSIDE
 
 
 def _descend(origin: Snapshot, tree: Snapshot, path: str) -> tuple[Snapshot, str] | None:
