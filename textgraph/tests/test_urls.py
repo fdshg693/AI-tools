@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
+from conftest import write_text
 from test_scope import commit, git
 
 from textgraph.cli import main
 from textgraph.extract import extract_urls
-from textgraph.urls import is_checkable
+from textgraph.scope import DiffSpec, open_scopes
+from textgraph.urls import LocalRepositories, is_checkable
 
 
 @pytest.mark.parametrize(
@@ -207,3 +210,109 @@ def test_without_dry_run_exits_two(git_repo: Path, capsys: pytest.CaptureFixture
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "--dry-run" in captured.err
+
+
+GITHUB = "https://github.com/me"
+
+
+@pytest.fixture(scope="module")
+def family_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A repository with the submodules ``lib`` and ``app``, named me/top, me/lib and me/app."""
+    base = tmp_path_factory.mktemp("family")
+    top = base / "top"
+    top.mkdir()
+    git(top, "init", "-q")
+    git(top, "remote", "add", "origin", f"{GITHUB}/Top.git")
+    write_text(top, "docs/a.md", "x\n")
+    for name in ("lib", "app"):
+        source = base / name
+        source.mkdir()
+        git(source, "init", "-q")
+        write_text(source, "src/a.md", "x\n")
+        commit(source)
+        git(top, "submodule", "add", "-q", str(source), name)
+        git(top, "config", "-f", ".gitmodules", f"submodule.{name}.url", f"{GITHUB}/{name}.git")
+        git(top / name, "remote", "set-url", "origin", f"git@github.com:me/{name}.git")
+    commit(top)
+    return top
+
+
+@pytest.fixture
+def family(family_template: Path, tmp_path: Path) -> Path:
+    # Adding submodules is slow, and git keeps their locations relative.
+    return shutil.copytree(family_template, tmp_path / "top")
+
+
+def local(root: Path, spec: DiffSpec | None = None, branch: str = "main") -> LocalRepositories:
+    return LocalRepositories(open_scopes(root, spec)[0].after, branch)
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        (f"{GITHUB}/lib/blob/main/src/a.md", True),
+        (f"{GITHUB}/LIB/blob/main/src/a.md?plain=1", True),
+        ("https://www.github.com/me/lib/tree/main/src/", True),
+        (f"{GITHUB}/lib/tree/main", True),
+        (f"{GITHUB}/lib/blob/main/%73rc/a.md", True),
+        (f"{GITHUB}/lib/blob/main/src/A.md", False),
+        (f"{GITHUB}/lib/blob/main/gone.md", False),
+        # The other repositories only ever confirm.
+        (f"{GITHUB}/top/blob/main/docs/a.md", True),
+        (f"{GITHUB}/top/blob/main/gone.md", None),
+        (f"{GITHUB}/app/blob/main/src/a.md", True),
+        (f"{GITHUB}/app/blob/main/gone.md", None),
+        # Only GitHub knows these.
+        (f"{GITHUB}/unknown/blob/main/src/a.md", None),
+        (f"{GITHUB}/lib/blob/v1/gone.md", None),
+        (f"{GITHUB}/lib/blob/main-2/gone.md", None),
+        (f"{GITHUB}/lib/blob/main/src/../gone.md", None),
+        (f"{GITHUB}/lib/issues/1", None),
+        (f"{GITHUB}/lib", None),
+        ("https://a.dev/me/lib/blob/main/gone.md", None),
+    ],
+)
+def test_looks_up_github_urls_in_the_clones(family: Path, url: str, expected: bool | None) -> None:
+    assert local(family / "lib").has(url) is expected
+
+
+def test_the_parent_finds_its_submodules(family: Path) -> None:
+    assert local(family).has(f"{GITHUB}/lib/blob/main/src/a.md") is True
+    # GitHub does not show a submodule's files under its parent.
+    assert local(family).has(f"{GITHUB}/top/blob/main/lib/src/a.md") is False
+    assert local(family).has(f"{GITHUB}/top/tree/main/lib") is True
+
+
+def test_another_default_branch(family: Path) -> None:
+    repositories = local(family / "lib", branch="release/1")
+    assert repositories.has(f"{GITHUB}/lib/blob/release/1/src/a.md") is True
+    assert repositories.has(f"{GITHUB}/lib/blob/release/1/gone.md") is False
+    assert repositories.has(f"{GITHUB}/lib/blob/main/gone.md") is None
+
+
+def test_the_own_repository_is_read_at_the_checked_point_in_time(family: Path, write) -> None:
+    url = f"{GITHUB}/lib/blob/main/new.md"
+    write(family / "lib", "new.md", "x\n")
+    assert local(family / "lib").has(url) is True
+    assert local(family / "lib", DiffSpec("staged")).has(url) is False
+    # Seen from elsewhere, the index counts.
+    assert local(family / "app").has(url) is None
+    git(family / "lib", "add", "new.md")
+    assert local(family / "app").has(url) is True
+
+
+def test_a_hooks_index_is_not_used_for_other_repositories(
+    family: Path, write, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    git_dir = Path(git(family / "app", "rev-parse", "--absolute-git-dir"))
+    monkeypatch.chdir(family / "app")
+    monkeypatch.setenv("GIT_DIR", str(git_dir))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(git_dir / "index"))
+    repositories = local(family / "app", DiffSpec("staged"))
+    assert repositories.has(f"{GITHUB}/top/blob/main/docs/a.md") is True
+    assert repositories.has(f"{GITHUB}/lib/blob/main/src/a.md") is True
+    assert repositories.has(f"{GITHUB}/app/blob/main/docs/a.md") is False
+
+
+def test_a_repository_without_a_github_remote_answers_nothing(git_repo: Path) -> None:
+    assert local(git_repo).has(f"{GITHUB}/lib/blob/main/gone.md") is None
