@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.45.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.46.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -11,8 +11,8 @@ List, install, update, and remove the Agent Skills registered in ai-tools.yaml a
 published by repo-hooks.yaml, list and install the tools in repo-tools.yaml, install and update
 the templates in repo-templates.yaml, and search all of them. Commands are `skill-tools <group>
 <verb>`: a group is a plural noun for things you can count (skills, hooks, tools, templates,
-projects, proposals) or a singular one (config, store, index, feedback), and the same verb means
-the same thing in every group (list: the catalog; installed: what is managed here; install /
+notes, projects, proposals) or a singular one (config, store, index, feedback), and the same verb
+means the same thing in every group (list: the catalog; installed: what is managed here; install /
 update / sync / remove). Only commands that span groups stand alone: status, doctor, lock,
 self-update.
 
@@ -31,6 +31,7 @@ positional arguments:
       tools             list, install, and reinstall the tools registered in repo-tools.yaml
       index             build and search the CLI-only index of skills, hooks, tools, and templates
                         (lexical + embeddings)
+      notes             list and read what single repositories noted about a skill
     state & setup:
       status            show whether managed skills, hooks, and templates are up to date, changed,
                         or gone (changes nothing)
@@ -1618,6 +1619,101 @@ examples:
   skill-tools index search -q "..." --kind skill --top 5 --json
   skill-tools index search -q "..." --kind hook --kind tool
   skill-tools index search -q "..." --kind template
+```
+
+## skill-tools notes
+
+```text
+usage: skill-tools notes [-h] <notes command> ...
+
+Repo notes are Markdown files in a skill's repo-notes/<repo_id>/ in the source: what one
+repository found out while using the skill. These commands read the source, so they work for every
+repository's notes, whatever is installed here and however (--mode link, --global). They write
+nothing: a note is written in the installed skill's repo-notes/<repo_id>/ and handed back with
+`skills upstream`. When a note is worth writing: docs/repo-notes.md. Experimental.
+
+positional arguments:
+  <notes command>
+    list           list the repo notes in the source
+    show           print one repository's notes about a skill
+
+options:
+  -h, --help       show this help message and exit
+```
+
+### skill-tools notes list
+
+```text
+usage: skill-tools notes list [-h] [--from REPO_ID] [--json] [--config CONFIG]
+                              [--source {local,github}] [--repo REPO]
+                              [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
+                              [--github-ref GITHUB_REF]
+                              [skill]
+
+One row per skill and repository. Columns: skill, from (the repo_id), files, bytes, path (the
+folder in the source). SKILL is a skill name, canonical ID, or source path. --from keeps the notes
+of one repository; `--from .` is the repository of the current directory (exit 2 when it has no
+repo_id).
+
+positional arguments:
+  skill                 only the notes about this skill
+
+options:
+  -h, --help            show this help message and exit
+  --from REPO_ID        only the notes of this repository (owner/repo; `.` is the current one)
+  --json                write the list as JSON
+  --config CONFIG       path to skill-tools.yaml
+  --source {local,github}
+                        override the configured skill catalog source
+  --repo REPO           local repository clone (with --source local)
+  --github-owner GITHUB_OWNER
+                        GitHub owner override
+  --github-repo GITHUB_REPOSITORY
+                        GitHub repository override
+  --github-ref GITHUB_REF
+                        GitHub ref override
+
+examples:
+  skill-tools notes list
+  skill-tools notes list alpha
+  skill-tools notes list --from . --json
+```
+
+### skill-tools notes show
+
+```text
+usage: skill-tools notes show [-h] [--from REPO_ID] [--config CONFIG] [--source {local,github}]
+                              [--repo REPO] [--github-owner GITHUB_OWNER]
+                              [--github-repo GITHUB_REPOSITORY] [--github-ref GITHUB_REF]
+                              skill
+
+Print every note of one repository about SKILL, README.md first, each below a line `==> <its place
+in the source> <==`. Without --from it is the repository of the current directory (exit 2 when it
+has no repo_id). Having no notes is not an error: stdout stays empty, and stderr says so and names
+the repositories that have some. Notes of another repository are an example, not a rule: its
+versions and limits may differ from yours.
+
+positional arguments:
+  skill                 skill name, canonical ID, or source path
+
+options:
+  -h, --help            show this help message and exit
+  --from REPO_ID        the repository whose notes to print (default: `.`) (owner/repo; `.` is the
+                        current one)
+  --config CONFIG       path to skill-tools.yaml
+  --source {local,github}
+                        override the configured skill catalog source
+  --repo REPO           local repository clone (with --source local)
+  --github-owner GITHUB_OWNER
+                        GitHub owner override
+  --github-repo GITHUB_REPOSITORY
+                        GitHub repository override
+  --github-ref GITHUB_REF
+                        GitHub ref override
+
+examples:
+  skill-tools notes show alpha
+  skill-tools notes show alpha --from owner/repo
 ```
 
 ## skill-tools status

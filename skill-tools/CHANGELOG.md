@@ -8,6 +8,16 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.46.0 - 2026-12-28
+
+### Added
+
+- `notes list [<skill>]` / `notes show <skill>` で、source にあるリポジトリごとのメモ（`repo-notes/<repo_id>/`）の一覧と本文を出す。source を直接読むので、導入していないスキル・link 方式・`--global`・`repo_notes.include` に書いていないリポジトリの分も読める。`--from <repo_id>` でリポジトリを選ぶ（`.` は今のリポジトリ。`show` の既定）。試験的な機能。
+
+### Changed
+
+- link 方式と `--global` でメモを入れなかったときの `note:` に、読むためのコマンド（`notes show`）を出す。
+
 ## 0.45.0 - 2026-12-28
 
 ### Added

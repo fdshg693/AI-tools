@@ -90,7 +90,8 @@ def note_omitted_repo_notes(
     for bundle in dict.fromkeys(bundles):
         print(
             f"note: the repo notes of {bundle.name} are not installed {how}; they are in the "
-            f"source at {bundle.directory}/{NOTES_DIRECTORY}/",
+            f"source at {bundle.directory}/{NOTES_DIRECTORY}/ (read them with "
+            f"`skill-tools notes show {bundle.canonical_id}`)",
             file=sys.stderr,
         )
 

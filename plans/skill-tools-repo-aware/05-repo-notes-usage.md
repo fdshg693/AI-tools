@@ -80,7 +80,7 @@ type: Plan Step
 
 ## 作業単位
 
-- [ ] `notes list`・`notes show`
+- [x] `notes list`・`notes show`
 - [ ] `docs/repo-notes.md` と使い方スキル
 - [ ] `skills/plans/` のプランを書く
 - [ ] アンブレラの `plans/` のプランを書く

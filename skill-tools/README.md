@@ -74,6 +74,7 @@ index:
 | `tools`       | `list` `install` `reinstall`                                                    | `repo-tools.yaml` のツール                                                |
 | `templates`   | `list` `install` `installed` `update` `diff` `remove`                           | `repo-templates.yaml` が指すテンプレート                                  |
 | `index`       | `build` `search`                                                                | スキル・フック・ツール・テンプレートを横断する CLI 専用の検索インデックス |
+| `notes`       | `list` `show`                                                                   | source にある、スキルについてのリポジトリごとのメモ                       |
 | `status`      | （単独）                                                                        | 管理下のスキル・フック・テンプレートが最新か                              |
 | `doctor`      | （単独）                                                                        | この端末に足りない設定                                                    |
 | `projects`    | `list` `scan` `prune` `forget` `report`                                         | 管理しているプロジェクトの台帳とインストール数の集計                      |

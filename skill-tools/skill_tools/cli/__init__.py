@@ -38,6 +38,7 @@ from .hooks_upstream import (
 )
 from .index_cmd import _add_index_command, _command_build_index, _command_search
 from .lock_cmd import _add_lock_command, _command_lock
+from .notes_cmd import NOTES_COMMANDS, _add_notes_command
 from .projects_cmd import PROJECTS_COMMANDS, _add_projects_command
 from .proposals_cmd import PROPOSALS_COMMANDS, _add_proposals_command
 from .scoped import run_scoped
@@ -64,7 +65,7 @@ def maybe_print_version(argv: Sequence[str] | None, command_name: str) -> bool:
 
 COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("install & manage", ("skills", "hooks", "templates", "lock", "store")),
-    ("browse the source", ("tools", "index")),
+    ("browse the source", ("tools", "index", "notes")),
     ("state & setup", ("status", "doctor", "projects", "config", "self-update")),
     ("feedback & proposals", ("feedback", "proposals")),
 )
@@ -103,7 +104,7 @@ def build_parser(*, prog: str = "skill-tools") -> argparse.ArgumentParser:
             "repo-tools.yaml, install and update the templates in repo-templates.yaml, and "
             "search all of them. "
             "Commands are `skill-tools <group> <verb>`: a group is a plural noun for things "
-            "you can count (skills, hooks, tools, templates, projects, proposals) or a singular one "
+            "you can count (skills, hooks, tools, templates, notes, projects, proposals) or a singular one "
             "(config, store, index, feedback), and the same verb means the same thing in "
             "every group (list: the catalog; installed: what is managed here; install / "
             "update / sync / remove). Only commands that span groups stand alone: status, "
@@ -118,6 +119,7 @@ def build_parser(*, prog: str = "skill-tools") -> argparse.ArgumentParser:
     _add_tools_command(commands)
     _add_templates_command(commands)
     _add_index_command(commands)
+    _add_notes_command(commands)
     _add_status_command(commands)
     _add_doctor_command(commands)
     _add_projects_command(commands)
@@ -148,6 +150,7 @@ _PLAIN_COMMANDS = {
     ("hooks", "list"): _command_hooks_list,
     **{("tools", name): handler for name, handler in TOOLS_COMMANDS.items()},
     **{("templates", name): handler for name, handler in TEMPLATES_COMMANDS.items()},
+    **{("notes", name): handler for name, handler in NOTES_COMMANDS.items()},
     **{("store", name): handler for name, handler in STORE_COMMANDS.items()},
     **{("projects", name): handler for name, handler in PROJECTS_COMMANDS.items()},
     **{("feedback", name): handler for name, handler in FEEDBACK_COMMANDS.items()},
