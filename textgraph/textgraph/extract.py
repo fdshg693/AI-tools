@@ -4,7 +4,7 @@ import re
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 
-from .anchors import lines_outside_fences
+from .anchors import front_matter_length, in_fence, lines_outside_fences
 from .frontmatter import frontmatter_values, replace_frontmatter_value
 from .resolve import FRONTMATTER
 
@@ -198,35 +198,6 @@ def _overlaps(span: tuple[int, int], occupied: list[tuple[int, int]]) -> bool:
     return any(start < other_end and end > other_start for other_start, other_end in occupied)
 
 
-def _fence_at(text: str, index: int) -> bool:
-    pos = index
-    spaces = 0
-    while pos < len(text) and text[pos] == " " and spaces < 3:
-        pos += 1
-        spaces += 1
-    return text.startswith("```", pos)
-
-
-def _mask_until_newline(chars: list[str], text: str, index: int) -> int:
-    pos = index
-    while pos < len(text) and text[pos] != "\n":
-        chars[pos] = " "
-        pos += 1
-    if pos < len(text) and text[pos] == "\n":
-        return pos + 1
-    return pos
-
-
-def _mask_fenced_block(chars: list[str], text: str, start: int) -> int:
-    pos = _mask_until_newline(chars, text, start)
-    while pos < len(text):
-        closing = _fence_at(text, pos)
-        pos = _mask_until_newline(chars, text, pos)
-        if closing:
-            break
-    return pos
-
-
 def _mask_code_span(chars: list[str], text: str, start: int) -> int:
     # CommonMark code span: a run of n backticks closes only at a run of
     # exactly n. Without a closer the whole opening run is literal text.
@@ -242,20 +213,19 @@ def _mask_code_span(chars: list[str], text: str, start: int) -> int:
 
 
 def _mask_code(text: str) -> str:
-    chars = list(text)
-    i = 0
-    line_start = True
-    while i < len(text):
-        if line_start and _fence_at(text, i):
-            i = _mask_fenced_block(chars, text, i)
-            line_start = True
-        elif text[i] == "`":
-            i = _mask_code_span(chars, text, i)
-            line_start = False
-        else:
-            line_start = text[i] == "\n"
-            i += 1
-    return "".join(chars)
+    """Blank fenced code and code spans, keeping every offset.
+
+    Links in the front matter are read, so its lines stay. A fence cannot reach
+    from there into the body.
+    """
+    lines = text.split("\n")
+    start = front_matter_length(lines)
+    fenced = [*in_fence(lines[:start]), *in_fence(lines[start:])]
+    return _mask_code_spans(
+        "\n".join(
+            " " * len(line) if hidden else line for line, hidden in zip(lines, fenced, strict=True)
+        )
+    )
 
 
 def _mask_code_spans(text: str) -> str:

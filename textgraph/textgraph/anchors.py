@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 import re
 import unicodedata
-from collections.abc import Collection
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from difflib import get_close_matches
 from pathlib import PurePosixPath
 from urllib.parse import unquote
@@ -112,24 +112,35 @@ def _rendered(source: str) -> str:
 def lines_outside_fences(text: str) -> list[str]:
     """The lines with front matter and fenced code blanked out."""
     lines = text.replace("\r\n", "\n").replace("\r", "\n").removeprefix("\ufeff").split("\n")
-    if lines[0].rstrip() == "---":
+    start = front_matter_length(lines)
+    lines[:start] = [""] * start
+    return ["" if fenced else line for line, fenced in zip(lines, in_fence(lines), strict=True)]
+
+
+def front_matter_length(lines: Sequence[str]) -> int:
+    """How many lines the front matter takes, with its ``---`` lines."""
+    if lines[0].removeprefix("\ufeff").rstrip() == "---":
         for index, line in enumerate(lines[1:], start=1):
             if line.rstrip() in ("---", "..."):
-                lines[: index + 1] = [""] * (index + 1)
-                break
+                return index + 1
+    return 0
+
+
+def in_fence(lines: Iterable[str]) -> Iterator[bool]:
+    """For each line, whether it belongs to a fenced code block, fences included."""
     fence = ""
-    for index, line in enumerate(lines):
-        match = _FENCE.fullmatch(_inside_containers(line))
+    for line in lines:
+        match = _FENCE.fullmatch(_inside_containers(line.removeprefix("\ufeff")))
         if fence:
+            yield True
             # Closed by at least as many of the same character, alone on a line.
             if match and match["run"].startswith(fence) and not match["info"].strip():
                 fence = ""
         elif match and not (match["run"][0] == "`" and "`" in match["info"]):
             fence = match["run"]
+            yield True
         else:
-            continue
-        lines[index] = ""
-    return lines
+            yield False
 
 
 def _visible_lines(text: str) -> list[str]:

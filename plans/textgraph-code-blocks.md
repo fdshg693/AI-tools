@@ -1,9 +1,9 @@
 ---
 type: Plan
-status: planning-breakdown
+status: implementing-in-progress
 steps: # 上から実行順
-  fix-fences: todo
-  wrap-up: todo
+  fix-fences: done
+  wrap-up: paused # 報告済み。プランを削除してよいかの返事待ち
 ---
 
 # textgraph のコードブロックの判定の修正 実装プラン
@@ -57,4 +57,11 @@ steps: # 上から実行順
 
 ## 報告事項
 
+- `tools/llm/my-agents/AGENTS.md` の「エージェント設定YAMLのフォーマット」は、4 連で開いたブロックを、3 連と全角スペースで閉じている。GitHub でも、ファイル構成の節までがコードブロックになる。その中の `../../web-research/mslearn` と `../../web-research/tav-cli` は、今回の修正で調べなくなった。文書の直しはこのプランの対象外なので、していない。
+
 ## 完了記録
+
+- `_mask_code` が、`lines_outside_fences` と同じ規則（`anchors.py` の `in_fence`）でコードブロックを消すようにした。フロントマターは残し、文字の位置も変えない。
+- 規則をそろえたので、表の 2 つの他に次も変わった: リストや引用の中と、4 つ以上字下げしたフェンスもブロックとみなす。言語名の付いた行では閉じない。フェンスの前の閉じていないバッククォートは、フェンスをまたいで閉じない。字下げとスパンの旧規則を固定していたテスト 2 件は、書き直した。
+- 検証: `check` が読む全リポジトリの 1343 文書・4642 リンクで新旧を比べ、消えたのは上の 2 件だけ、増えたものは無い。`just text-links` は切れ 0 件。`textgraph` のテストは全件通った。
+- 計画との差分: `README.md` の抽出の説明に、コードブロックの規則を書き足した。
