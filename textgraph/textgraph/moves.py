@@ -11,8 +11,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from .check import AMBIGUOUS, MOVED, SUGGESTED, Finding, posix_relpath
+from .frontmatter import is_safe_replacement
 from .resolve import (
     EXACT,
+    FRONTMATTER,
     IMPLIED_SUFFIX,
     UNRESOLVED,
     FileIndex,
@@ -20,6 +22,7 @@ from .resolve import (
     _parent,
     _split_target,
     resolve_link,
+    written_from,
 )
 from .scope import Scope
 
@@ -57,13 +60,13 @@ def _follow(scope: Scope, finding: Finding, destinations: Mapping[str, str]) -> 
     path_part, anchor = _split_target(finding.raw)
     if origin is None or not path_part:
         return finding
-    old = _old_target(scope, path_part, origin)
+    old = _old_target(scope, path_part, written_from(origin, finding.kind))
     if old is None:
         return finding
     new = _new_path(scope, old.path, destinations)
     if new is None:
         return finding
-    written = _write(path_part, new, source, old)
+    written = _write(path_part, new, written_from(source, finding.kind), old)
     if anchor:
         written += f"#{anchor}"
     if finding.raw.startswith("@"):
@@ -138,6 +141,9 @@ def _write(path_part: str, new: str, source: str, old: _Target) -> str:
 
 
 def _is_safe(scope: Scope, finding: Finding, written: str, new: str, old: _Target) -> bool:
+    if finding.kind == FRONTMATTER:
+        # It is read from the root only, and ends where YAML says.
+        return is_safe_replacement(finding.raw, written)
     if finding.kind != "wiki" and _NEEDS_BRACKETS & (set(written) - set(finding.raw)):
         return False
     if not old.from_root:

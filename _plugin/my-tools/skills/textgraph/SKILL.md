@@ -13,7 +13,7 @@ meta:
   requires_skills: none
   status: experimental
   description: リンク切れと文書の直し忘れを、作業の場面ごとに textgraph で調べて直す
-  version: 2.0.0
+  version: 2.1.0
 ---
 
 # textgraph でリンク切れと直し忘れを調べる
@@ -76,7 +76,8 @@ meta:
 
 ## textgraph では調べられないもの
 
-- YAML / JSON の中のパス、HTML の `<a href>`、バッククォートやコードブロックの中のパス → grep
+- フロントマターに値として書いたパス（`sources: [docs/a.md]` など）。ルートの `.textgraph.toml` の `frontmatter_keys` に項目名があれば、その項目だけは本文のリンクと同じく調べる。無ければ切れていても `0 broken links` になるので、grep で調べ、項目名を足すかをユーザーに確認する
+- YAML / JSON のファイルの中のパス、HTML の `<a href>`、バッククォートやコードブロックの中のパス → grep
 - コードの import と呼び出し関係 → [codegraph-docs](../../../../../skills/plugins/topics/skills/codegraph-docs/SKILL.md)
 - http(s) の URL が生きているか
 

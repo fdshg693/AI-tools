@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass
+
+from .frontmatter import frontmatter_values, replace_frontmatter_value
+from .resolve import FRONTMATTER
 
 _INLINE = re.compile(
     r"(?P<img>!)?\[(?:[^\]]*)\]\(\s*(?P<dest><[^>]+>|[^)\s]+)(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)"
@@ -44,7 +47,8 @@ class ExtractedLink:
     line: int
 
 
-def extract_links(text: str) -> list[ExtractedLink]:
+def extract_links(text: str, frontmatter_keys: Collection[str] = ()) -> list[ExtractedLink]:
+    """Every local link, and the paths under ``frontmatter_keys`` in the front matter."""
     masked = _mask_code(text)
     occupied: list[tuple[int, int]] = []
     found: list[tuple[int, ExtractedLink]] = []
@@ -65,6 +69,15 @@ def extract_links(text: str) -> list[ExtractedLink]:
             (match.start(), ExtractedLink(raw=dest, kind="at", line=_line_at(text, match.start())))
         )
 
+    for start, value in frontmatter_values(text, frontmatter_keys):
+        # "[[page]]", "[text](path)" and "@./path" are links already.
+        if any(pattern.search(value) for pattern in (_INLINE, _WIKI, _AT)):
+            continue
+        dest = _clean_dest(value)
+        if dest is not None:
+            link = ExtractedLink(raw=dest, kind=FRONTMATTER, line=_line_at(text, start))
+            found.append((start, link))
+
     found.sort(key=lambda item: item[0])
     return [link for _, link in found]
 
@@ -82,6 +95,8 @@ def _bracket_links(masked: str) -> Iterator[tuple[re.Match[str], str, str]]:
 
 def replace_link_dest(body: str, raw: str, new: str, kind: str) -> str | None:
     """Replace the first ``raw`` written in ``kind``'s syntax, else the first bare ``raw``."""
+    if kind == FRONTMATTER:
+        return replace_frontmatter_value(body, raw, new)
     needles = [
         (prefix + raw + suffix, prefix + new + suffix)
         for prefix, suffix in _LINK_AFFIXES.get(kind, ())

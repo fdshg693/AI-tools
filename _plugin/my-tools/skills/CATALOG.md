@@ -454,7 +454,7 @@ meta:
   requires_skills: none
   status: experimental
   description: リンク切れと文書の直し忘れを、作業の場面ごとに textgraph で調べて直す
-  version: 2.0.0
+  version: 2.1.0
 ---
 
 - use-context

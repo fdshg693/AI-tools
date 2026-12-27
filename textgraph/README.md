@@ -201,10 +201,30 @@ docs/old.md (moved to docs/new.md)
 - Markdown インライン `[text](url)`、画像 `![alt](url)`、参照定義 `[label]: url`
 - wiki `[[path]]` / `[[path|label]]`
 - `@./` と `@../` のローカルパス（行頭でも行中でも）
+- 設定した項目の、[フロントマターのパス](#フロントマターのパス)
 
 http(s) / mailto は無視する。コードブロックと、インラインのコードスパンの中は調べない。コードスパンは CommonMark どおり、n 個連続するバッククォートで開き、ちょうど n 個の連続で閉じる（` ``[[name]]`` ` の中も調べない）。閉じは同じ段落の中でだけ探し、無ければ開きのバッククォートを通常の文字として扱う。段落の終わりは空行（空白だけの行を含む）で判定し、見出し・リスト・コードブロックの開始では切らない。段落の中なら、改行をまたぐコードスパンも隠す。
 
+### フロントマターのパス
+
+フロントマターに値として書いたパス（`sources: [docs/a.md]`）は、既定では調べない。[設定](#設定)の `frontmatter_keys` に項目名を書くと、その値を `check`・`fix`・`impact` の対象にする。差分に絞ったときも同じ。`kind` は `frontmatter`。
+
+```yaml
+sources: # frontmatter_keys = ["sources", "Related"]
+  - src/app.py
+  - "docs/guide.md"
+Related: [docs/, https://example.com/]
+```
+
+- リポジトリルートからの相対だけで解決する（リンク元からの相対は試さない）。コードファイルも、フォルダ（末尾の `/` は有っても無くてもよい）も指せる。http(s) などの URL は無視する
+- 読むのは、文書の先頭の `---` から `---`（か `...`）までにある、最上位の項目だけ。項目名は大小文字を区別する。値は `- path` の並び、`[a, b]`（複数行でもよい）、1 つだけの値で、引用符は外して読む
+- それ以外の値（入れ子の項目や配列、`|`・`>` の複数行の文字列、別名 `*x`）は調べない。`#` 以降の見出しも確かめない
+- `[[page]]` や `[text](path)` を値に書いたものは、設定に関わらず、本文と同じリンクとして調べる
+- `fix` はルート相対のまま書き換え、引用符・コメント・他の行を保つ。移動先のパスに `,` や `#` などが増え、そのまま書くと YAML として読めなくなり得るときは、候補を出すだけで書き換えない
+
 ### 解決順
+
+[フロントマターのパス](#フロントマターのパス)では、1 を飛ばす。
 
 1. リンク元のディレクトリからの相対
 2. リポジトリルートからの相対
@@ -234,23 +254,26 @@ http(s) / mailto は無視する。コードブロックと、インラインの
 
 ## 既知の制限
 
+- **フロントマターのパスは、設定しないと調べない** — `frontmatter_keys` に無い項目のパスは、切れていても `0 broken links` になり、`impact` にも出ない
 - **浅い側へ動かして `../` が余った切れは、一覧に出ない** — 親リポジトリの無いリポジトリでは、`..` でルートの外に出るリンクを確かめられず、`external`（`outside-root`）にする。文書をフォルダの浅い側へ動かして段数がずれたときもこれに当たり、stderr の `N links not checked` に数えるだけで、`fix --changed` も直さない。動かした後のリンクが gitignore の規則に当たるとき（`ignored`）も同じ。浅い側へ動かした後は `check --changed --external` で確かめる
 - **差分なしの `fix` は、ルート相対のパスを書く** — `./` も `../` も無いリンクは、候補のリポジトリルートからのパスに書き換える。textgraph では当たるが、ルート以外にある文書では GitHub で開けない。差分を指定したときの `moved` は、リンク元からの相対で書くので、この問題は無い
 
 ## 設定
 
-`--path` で指すリポジトリルート（`.git` があるディレクトリ）の `.textgraph.toml` だけを読む。無ければ何も除外しない。記入例は [config.example.toml](config.example.toml)。
+`--path` で指すリポジトリルート（`.git` があるディレクトリ）の `.textgraph.toml` だけを読む。無ければ何も除外せず、フロントマターのパスも調べない。記入例は [config.example.toml](config.example.toml)。
 
 ```toml
 exclude = ["plugins/*/skills/*/output/**"]
 scripts_exclude = ["**/tests/**"]
 ignore_targets = ["YYYY-MM-DD_*.md"]
+frontmatter_keys = ["sources", "Related"]
 ```
 
 - `exclude` — 一致するパスをリンク元から外す（`--scripts` の走査も含む）。リンク先の解決に使うファイル集合には残す。除外したファイルへのリンクは今までどおり `exact` で解決し、切れにならない
 - `scripts_exclude` — 一致するパスを `check --scripts` / `fix --scripts` の走査からだけ外す。ドキュメントには効かない
 - `ignore_targets` — 書かれたリンク先が一致するリンクを `check` / `fix` の対象から外す（`external` の件数にも入れない）。雛形やサンプルの、わざと架空にしたリンクに使う。`exclude` と違い、同じファイルの残りのリンクは検査し続ける。当てるのは解決後のパスではなく書かれたままの文字列で、`#` 以降・先頭の `./`・末尾の `/` は除いて比べる。`../` は残るので、含むリンクは `../shared/**` か `**/shared/**` と書く
-- `exclude` と `scripts_exclude` の glob はルートからのリポジトリ相対パス全体に当てる（gitignore のような途中一致はしない）。書き方は 3 つとも同じで、`*`・`?`・`[abc]`・`[!abc]` は 1 セグメントの中だけ、`**` のセグメントは 0 個以上のディレクトリ、末尾の `**` は配下すべて、末尾の `/` は `/**` と同じ。先頭の `./`・`/` は無視する。どのディレクトリの `tests` でも外すなら `**/tests/**` と書く
+- `frontmatter_keys` — 値を[パスとして調べる](#フロントマターのパス)フロントマターの項目名。glob ではなく、項目名そのものを書く。glob を値に持つ項目（`paths` など）は書かない
+- `exclude` と `scripts_exclude` の glob はルートからのリポジトリ相対パス全体に当てる（gitignore のような途中一致はしない）。書き方は `ignore_targets` も同じで、`*`・`?`・`[abc]`・`[!abc]` は 1 セグメントの中だけ、`**` のセグメントは 0 個以上のディレクトリ、末尾の `**` は配下すべて、末尾の `/` は `/**` と同じ。先頭の `./`・`/` は無視する。どのディレクトリの `tests` でも外すなら `**/tests/**` と書く
 - 未知のキー・型違い（`exclude = "a/**"` のような配列でない値、文字列でない要素、空文字）・TOML の構文エラーは、ファイルの絶対パス付きのメッセージを stderr に出して終了コード 2 で止める（`--version` 以外のすべてのコマンド）
 
 [tool-conventions](../../maintenance/docs/tool-conventions.md) のレイヤー設定（環境変数 → CWD から遡るプロジェクト設定 → グローバル設定）は使わない。検査はリポジトリルート単位なので、CWD によって除外が変わると、同じコミットでも結果がずれる。除外はリポジトリ固有の内容で、グローバルな既定値や環境変数で切り替える意味も無い。未知のキーと型違いを止める・`tomllib` で読む・`config.example.toml` を置く点は規約に従う。
@@ -259,6 +282,7 @@ ignore_targets = ["YYYY-MM-DD_*.md"]
 
 - `textgraph/cli.py` — エントリポイント
 - `textgraph/extract.py` — リンク抽出と、リンク種別ごとの書式に沿ったリンク先の置換
+- `textgraph/frontmatter.py` — フロントマターの値の読み取りと置換
 - `textgraph/resolve.py` — 解決カスケード
 - `textgraph/snapshot.py` — ある時点（作業ツリー・index・コミット）のファイル一覧と本文、gitignore の判定、Git の呼び出し
 - `textgraph/scope.py` — `--staged`・`--changed`・`--diff` が比べる 2 つの時点、変更・削除・移動の一覧、サブモジュールの列挙
@@ -269,4 +293,4 @@ ignore_targets = ["YYYY-MM-DD_*.md"]
 - `textgraph/check.py` — `check` の判定、新しい切れの選別、git rename 候補
 - `textgraph/fix.py` — `fix` の書き換え
 - `textgraph/config.py` — `.textgraph.toml` の読み込み・検証と glob の一致
-- `tests/` — 抽出・解決・設定・CLI の共通動作・impact・check/fix・差分の検査・見出し・移動
+- `tests/` — 抽出・解決・設定・CLI の共通動作・impact・check/fix・差分の検査・見出し・移動・フロントマター

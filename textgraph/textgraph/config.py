@@ -1,4 +1,4 @@
-"""The repository's ``.textgraph.toml``: which files and links textgraph leaves out.
+"""The repository's ``.textgraph.toml``: which files and links textgraph looks at.
 
 Only the file at the repository root is read. A run covers the whole
 repository, so a CWD walk or a global file would make the same commit give
@@ -16,7 +16,7 @@ from pathlib import Path
 from .snapshot import Snapshot
 
 CONFIG_NAME = ".textgraph.toml"
-KNOWN_KEYS = ("exclude", "scripts_exclude", "ignore_targets")
+KNOWN_KEYS = ("exclude", "scripts_exclude", "ignore_targets", "frontmatter_keys")
 
 
 class ConfigError(ValueError):
@@ -25,7 +25,7 @@ class ConfigError(ValueError):
 
 @dataclass(frozen=True)
 class Config:
-    """Exclusion globs from ``.textgraph.toml`` (empty when the file is absent).
+    """The settings in ``.textgraph.toml`` (empty when the file is absent).
 
     ``exclude`` removes paths from the link sources, including the
     ``--scripts`` scan. ``scripts_exclude`` only removes paths from the
@@ -34,12 +34,16 @@ class Config:
 
     ``ignore_targets`` is matched against link targets as written, not against
     files: a matching link is not checked, the rest of its file still is.
+
+    ``frontmatter_keys`` names the top-level front matter keys whose values are
+    paths, written from the repository root.
     """
 
     path: Path | None = None
     exclude: tuple[str, ...] = ()
     scripts_exclude: tuple[str, ...] = ()
     ignore_targets: tuple[str, ...] = ()
+    frontmatter_keys: tuple[str, ...] = ()
     _exclude_re: tuple[re.Pattern[str], ...] = field(default=(), repr=False, compare=False)
     _scripts_re: tuple[re.Pattern[str], ...] = field(default=(), repr=False, compare=False)
     _targets_re: tuple[re.Pattern[str], ...] = field(default=(), repr=False, compare=False)
@@ -111,13 +115,14 @@ def parse_config(text: str, path: Path, *, at: str = "") -> Config:
         )
     return Config(
         path=path,
-        exclude=_glob_list(data, "exclude", shown),
-        scripts_exclude=_glob_list(data, "scripts_exclude", shown),
-        ignore_targets=_glob_list(data, "ignore_targets", shown),
+        exclude=_string_list(data, "exclude", shown),
+        scripts_exclude=_string_list(data, "scripts_exclude", shown),
+        ignore_targets=_string_list(data, "ignore_targets", shown),
+        frontmatter_keys=_string_list(data, "frontmatter_keys", shown),
     )
 
 
-def _glob_list(data: dict[str, object], key: str, shown: str) -> tuple[str, ...]:
+def _string_list(data: dict[str, object], key: str, shown: str) -> tuple[str, ...]:
     value = data.get(key, [])
     if not isinstance(value, list):
         raise ConfigError(f"{shown}: {key} must be an array of strings, got {type(value).__name__}")

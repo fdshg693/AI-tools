@@ -13,6 +13,8 @@ UNIQUE_SUFFIX = "unique-suffix"
 GIT_RENAME = "git-rename"
 GIT_RENAME_BASENAME = "git-rename-basename"
 UNRESOLVED = "unresolved"
+# The kind of a link that is a value in the front matter, not link syntax.
+FRONTMATTER = "frontmatter"
 
 
 @dataclass(frozen=True)
@@ -148,6 +150,15 @@ def written_bases(path_part: str, source_dir: str) -> list[str]:
     if path_part.startswith("/"):
         return [""]
     return [source_dir, ""]
+
+
+def written_from(source: str, kind: str) -> str:
+    """The file whose directory the link is relative to; ``""`` is a file at the root.
+
+    A path in the front matter is always written from the root, wherever the
+    document is.
+    """
+    return "" if kind == FRONTMATTER else source
 
 
 def _lookup_cascade(path_part: str, source_dir: str, index: FileIndex) -> str | None:

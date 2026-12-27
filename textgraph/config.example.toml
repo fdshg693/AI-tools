@@ -22,3 +22,10 @@ scripts_exclude = [
 ignore_targets = [
   "YYYY-MM-DD_*.md",
 ]
+
+# Front matter keys whose values are paths, written from the repository root.
+# Without this, paths in the front matter are not checked. Not globs.
+frontmatter_keys = [
+  "sources",
+  "Related",
+]
