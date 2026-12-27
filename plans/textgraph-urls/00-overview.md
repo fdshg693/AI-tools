@@ -4,7 +4,7 @@ status: implementing-in-progress
 steps: # 上から実行順
   01-extract-and-list: done
   02-fetch-and-judge: done
-  99-wrap-up: todo
+  99-wrap-up: paused
 ---
 
 # textgraph の URL 検査 実装プラン - 概要
