@@ -113,6 +113,8 @@ def _truncated() -> bytes:
         (urllib.error.URLError("refused"), "refused"),
         (TimeoutError("timed out"), "timed out"),
     ],
+    # Fixed names: gzip output holds the time it was made, so an id built from it changes every run.
+    ids=["empty", "html", "not-a-tar", "truncated", "http-404", "url-error", "timeout"],
 )
 def test_unusable_archive_falls_back_once_with_one_warning(
     fake_github, capsys, body: bytes | Exception, reason: str
