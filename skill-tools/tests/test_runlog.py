@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from skill_tools.cli import main
 from skill_tools.runlog import SessionLog
 
@@ -156,3 +158,21 @@ def test_cli_redacts_fb_text_from_runlog(
 
     assert "secret feedback body" not in input_text
     assert "[feedback text redacted]" in input_text
+
+
+@pytest.mark.parametrize(
+    "option", [["--reason", "secret words"], ["--reason=secret words"], ["--rea", "secret words"]]
+)
+def test_cli_redacts_the_reason_of_a_proposal_from_runlog(
+    tmp_path: Path, monkeypatch, make_repo, option: list[str]
+) -> None:
+    log_dir = tmp_path / "cli-logs"
+    monkeypatch.setenv("SKILL_TOOLS_LOG_DIR", str(log_dir))
+    source = make_repo(tmp_path / "source")
+    argv = ["proposals", "add", "missing", *option, "--source", "local", "--repo", str(source)]
+    assert main(argv, cwd=tmp_path) == 2
+
+    input_text = (log_dir / "input" / "0001.log").read_text(encoding="utf-8")
+    assert "secret words" not in input_text
+    assert "[proposals text redacted]" in input_text
+    assert "missing" in input_text

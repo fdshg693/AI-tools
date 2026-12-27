@@ -71,7 +71,7 @@ type: Plan Step
 
 ## 作業単位
 
-- [ ] `proposals add`（検査・写し・記録・`--dry-run`）
+- [x] `proposals add`（検査・写し・記録・`--dry-run`）
 - [ ] `proposals list`・`proposals resolve` と実行ログの伏せ字
 - [ ] `docs/proposals.md` と使い方スキル
 

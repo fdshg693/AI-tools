@@ -7,7 +7,7 @@ blocks:
 steps: # 上から実行順
   01-feedback-sender: done
   02-update-changes: done
-  03-skill-proposals: todo
+  03-skill-proposals: in-progress
   04-repo-notes-delivery: todo
   05-repo-notes-usage: todo
   99-wrap-up: todo

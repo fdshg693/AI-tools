@@ -8,6 +8,16 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.41.0 - 2026-12-28
+
+### Added
+
+- `proposals add <スキルのフォルダ> --reason "<理由>"` が、導入先で作ったスキルを、source への登録の申請として FB のルートの `proposals/` に写す。写すだけで、カタログには入らず、どこへも送らない。`--dry-run` で写すファイルを先に確かめられる。リンクを含む・200 ファイルか 10 MB を超える・同じ名前がカタログにあるときは、何も書かずに終了コード `2`。
+
+### Fixed
+
+- `feedback` の `--text`・`--title`・`--note` を縮めて書いた（`--tex` など）ときも、値を実行ログで伏せる。
+
 ## 0.40.0 - 2026-12-28
 
 ### Added

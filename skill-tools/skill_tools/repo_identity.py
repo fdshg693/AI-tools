@@ -105,12 +105,25 @@ def _is_safe_part(part: str) -> bool:
     return _PART.fullmatch(part) is not None and _WINDOWS_DEVICE.fullmatch(part) is None
 
 
+def repository_root(directory: Path) -> Path | None:
+    """The top folder of the git working tree that holds ``directory``."""
+
+    text = _git(directory, "rev-parse", "--show-toplevel")
+    return Path(text).resolve() if text else None
+
+
 def _origin_url(directory: Path) -> str | None:
+    return _git(directory, "remote", "get-url", "origin")
+
+
+def _git(directory: Path, *arguments: str) -> str | None:
+    """The output of a read-only git command; None when it fails or prints nothing."""
+
     # Inside a git hook these point at the repository of the hook, not at ``directory``.
     env = {key: value for key, value in os.environ.items() if key not in _GIT_LOCATION_VARIABLES}
     try:
         result = subprocess.run(
-            ["git", "-C", str(directory), "remote", "get-url", "origin"],
+            ["git", "-C", str(directory), *arguments],
             capture_output=True,
             encoding="utf-8",
             errors="replace",

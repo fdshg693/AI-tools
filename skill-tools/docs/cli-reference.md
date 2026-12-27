@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.40.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.41.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -11,9 +11,10 @@ List, install, update, and remove the Agent Skills registered in ai-tools.yaml a
 published by repo-hooks.yaml, list and install the tools in repo-tools.yaml, install and update
 the templates in repo-templates.yaml, and search all of them. Commands are `skill-tools <group>
 <verb>`: a group is a plural noun for things you can count (skills, hooks, tools, templates,
-projects) or a singular one (config, store, index, feedback), and the same verb means the same
-thing in every group (list: the catalog; installed: what is managed here; install / update / sync
-/ remove). Only commands that span groups stand alone: status, doctor, lock, self-update.
+projects, proposals) or a singular one (config, store, index, feedback), and the same verb means
+the same thing in every group (list: the catalog; installed: what is managed here; install /
+update / sync / remove). Only commands that span groups stand alone: status, doctor, lock,
+self-update.
 
 positional arguments:
   <command>
@@ -39,9 +40,10 @@ positional arguments:
       config            inspect the resolved configuration
       self-update       update this skill-tools CLI to the latest GitHub version (not for editable
                         installs)
-    feedback:
+    feedback & proposals:
       feedback          save feedback on a skill, tool, hook, or template; list it and mark it
                         resolved
+      proposals         propose a new skill for registration in the source
 
 options:
   -h, --help            show this help message and exit
@@ -2169,4 +2171,69 @@ options:
 examples:
   skill-tools feedback resolve <path>... --as fixed --fixed-in 0.16.0 --note "..."
   skill-tools feedback resolve <path> --as wontfix --note "works as designed"
+```
+
+## skill-tools proposals
+
+```text
+usage: skill-tools proposals [-h] <proposals command> ...
+
+Propose a skill made in this repository for registration in the source. A proposal is a copy for a
+person to read: it is not in the catalog, and no command registers it. To change a skill that is
+already registered, use `skills upstream` or `feedback add` instead. How to review and register
+one: docs/proposals.md.
+
+positional arguments:
+  <proposals command>
+    add                copy a skill folder as a proposal
+
+options:
+  -h, --help           show this help message and exit
+```
+
+### skill-tools proposals add
+
+```text
+usage: skill-tools proposals add [-h] --reason REASON [--dry-run] [--config CONFIG]
+                                 [--source {local,github}] [--repo REPO]
+                                 [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
+                                 [--github-ref GITHUB_REF]
+                                 folder
+
+Copy the skill in FOLDER to <feedback root>/proposals/<skill name>/<UTC time>/ (proposal.md, and
+the copy below files/) and print every copied file with its size, then the new folder. Nothing is
+sent anywhere: the proposal reaches the source only when the feedback root (`config show`) is
+inside the source's clone on this machine; otherwise stderr says so.
+
+Files left out of an install (.venv/, .env, the skill's own CHANGELOG.md ...) are not copied.
+Secrets in other files are not detected: read the list, with --dry-run first. Exit 2, with nothing
+written, when the folder has no valid SKILL.md or holds a link, more than 200 files, or more than
+10 MB, or when the catalog already has a skill of that name. An open proposal of the same name is
+a warning; both are kept.
+
+proposal.md records from (the repo_id of the current directory's repository), origin_path (FOLDER
+relative to that repository, or null when it is outside), the SHA-256 of each file, and the
+reason.
+
+positional arguments:
+  folder                the skill's folder (holds SKILL.md)
+
+options:
+  -h, --help            show this help message and exit
+  --reason REASON       why other repositories would use it; the first line is the title
+  --dry-run             run every check and list the files; write nothing
+  --config CONFIG       path to skill-tools.yaml
+  --source {local,github}
+                        override the configured skill catalog source
+  --repo REPO           local repository clone (with --source local)
+  --github-owner GITHUB_OWNER
+                        GitHub owner override
+  --github-repo GITHUB_REPOSITORY
+                        GitHub repository override
+  --github-ref GITHUB_REF
+                        GitHub ref override
+
+examples:
+  skill-tools proposals add .claude/skills/my-skill --reason "..." --dry-run
+  skill-tools proposals add .claude/skills/my-skill --reason "useful with any uv repo"
 ```
