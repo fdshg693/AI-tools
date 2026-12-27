@@ -404,7 +404,7 @@ meta:
   requires_skills: none
   status: draft
   description: no description
-  version: 1.0.6
+  version: 1.0.7
 ---
 
 - tav-cli
