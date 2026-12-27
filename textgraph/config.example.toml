@@ -29,3 +29,12 @@ frontmatter_keys = [
   "sources",
   "Related",
 ]
+
+# URLs that `urls` does not check. Matched against the whole URL without its
+# "#fragment". A "?" matches any one character except "/", so it also matches itself.
+ignore_urls = [
+  "https://github.com/OWNER/**",
+]
+
+# `urls` looks up GitHub URLs of this branch in the local repositories.
+url_default_branch = "main"

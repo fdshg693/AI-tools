@@ -34,6 +34,8 @@ from .query import (
 from .scan import document_paths, find_repo_root, is_under, script_paths
 from .scope import CHANGED, STAGED, DiffSpec, Scope, open_scopes, parse_range
 from .snapshot import GitError
+from .urls import UrlPlace, find_urls, places_to_json
+from .urls import with_prefix as url_with_prefix
 
 _HINTS = {
     UNTRACKED: "the file exists; run `git add` for it",
@@ -81,6 +83,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 as_json=args.json,
             )
         spec = _diff_spec(args)
+        if args.command == "urls":
+            if not args.dry_run:
+                raise CliError(
+                    "urls does not request the URLs yet; use --dry-run to list them", code=2
+                )
+            return _cmd_urls(
+                open_scopes(root, spec, recurse=args.recurse_submodules),
+                paths=args.paths,
+                as_json=args.json,
+            )
         if args.command == "impact":
             if (args.target is None) == (spec is None):
                 raise CliError(
@@ -162,6 +174,22 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     _add_diff_flags(check, "List only the links broken by a change, wherever they are written.")
     _add_recurse_flag(check, "also check the submodules that are checked out")
+    urls = sub.add_parser("urls", help="list the http(s) URLs written in documents")
+    urls.add_argument(
+        "paths",
+        nargs="*",
+        type=Path,
+        metavar="PATH",
+        help="only look at URLs written in these files or directories (default: all)",
+    )
+    urls.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="list the URLs without using the network (required for now)",
+    )
+    urls.add_argument("--json", action="store_true", help='write {"urls": [...]} as JSON')
+    _add_diff_flags(urls, "Only the URLs that no document had before the change.")
+    _add_recurse_flag(urls, "also look at the submodules that are checked out")
     fix = sub.add_parser(
         "fix",
         help="rewrite unique broken links (dry-run unless --apply)",
@@ -309,6 +337,23 @@ def _cmd_check(
         _print_findings(listed)
         print(f"{len(problems)} broken link{'' if len(problems) == 1 else 's'}")
     return 0 if not problems else 1
+
+
+def _cmd_urls(scopes: Sequence[Scope], *, paths: Sequence[Path], as_json: bool) -> int:
+    configs = [config_of(scope.after) for scope in scopes]
+    limits = _limits(scopes, configs, paths, scripts=False)
+    places: list[UrlPlace] = []
+    for scope, config, under in zip(scopes, configs, limits, strict=True):
+        found = find_urls(scope, config, under)
+        places.extend(url_with_prefix(place, scope.prefix) for place in found)
+    if as_json:
+        print(json.dumps(places_to_json(places), indent=2))
+        return 0
+    for place in places:
+        print(f"{place.source}:{place.line}: {place.url}")
+    count = len({place.url for place in places})
+    print(f"{count} URL{'' if count == 1 else 's'} to check")
+    return 0
 
 
 def _limits(

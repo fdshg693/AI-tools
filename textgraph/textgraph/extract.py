@@ -4,6 +4,7 @@ import re
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 
+from .anchors import lines_outside_fences
 from .frontmatter import frontmatter_values, replace_frontmatter_value
 from .resolve import FRONTMATTER
 
@@ -27,6 +28,12 @@ _LINK_AFFIXES: dict[str, tuple[tuple[str, str], ...]] = {
 }
 # What can follow a link target on its line.
 _RAW_END = frozenset(" \t\r)>]|")
+# "http(s)://" and the ASCII characters a URL may have: text in another script
+# right after a URL is not part of it.
+_URL = re.compile(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+")
+_BRACKETS = {")": "(", "]": "["}
+# Punctuation and emphasis after a URL, which could also be its last characters.
+_AFTER_URL = ".,;:!?'\"*_~"
 # A blank line (whitespace only) ends the paragraph; code spans never cross it.
 _BLANK_LINE = re.compile(r"\n[ \t\r\f\v]*\n")
 
@@ -44,6 +51,14 @@ _REMOTE_PREFIXES = (
 class ExtractedLink:
     raw: str
     kind: str
+    line: int
+
+
+@dataclass(frozen=True)
+class ExtractedUrl:
+    """A URL as it is requested: without its ``#fragment``."""
+
+    url: str
     line: int
 
 
@@ -80,6 +95,41 @@ def extract_links(text: str, frontmatter_keys: Collection[str] = ()) -> list[Ext
 
     found.sort(key=lambda item: item[0])
     return [link for _, link in found]
+
+
+def extract_urls(text: str) -> list[ExtractedUrl]:
+    """Every http(s) URL outside code and the front matter, linked or bare."""
+    if "://" not in text:
+        return []
+    masked = _mask_code_spans("\n".join(lines_outside_fences(text)))
+    found: list[ExtractedUrl] = []
+    pos = 0
+    while match := _URL.search(masked, pos):
+        url = _trim_url(match.group())
+        # Go on right after the URL: in "[![x](https://a)](https://b)" the
+        # characters between the two could belong to a URL as well.
+        pos = match.start() + len(url)
+        found.append(ExtractedUrl(url.split("#", 1)[0], _line_at(masked, match.start())))
+    return found
+
+
+def _trim_url(text: str) -> str:
+    """Cut ``text`` at the first bracket without a partner, then drop punctuation."""
+    opened: list[int] = []
+    end = len(text)
+    for index, char in enumerate(text):
+        if char in "([":
+            opened.append(index)
+        elif char in _BRACKETS:
+            if not opened or text[opened[-1]] != _BRACKETS[char]:
+                end = index
+                break
+            opened.pop()
+    if opened:
+        end = opened[0]
+    # Never shorter than "https://", so the search always moves on.
+    scheme = text.index("://") + 3
+    return text[:scheme] + text[scheme:end].rstrip(_AFTER_URL)
 
 
 def _bracket_links(masked: str) -> Iterator[tuple[re.Match[str], str, str]]:
@@ -205,6 +255,15 @@ def _mask_code(text: str) -> str:
         else:
             line_start = text[i] == "\n"
             i += 1
+    return "".join(chars)
+
+
+def _mask_code_spans(text: str) -> str:
+    """Blank the code spans of a text that has no fenced code left."""
+    chars = list(text)
+    pos = text.find("`")
+    while pos != -1:
+        pos = text.find("`", _mask_code_span(chars, text, pos))
     return "".join(chars)
 
 

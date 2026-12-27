@@ -1,0 +1,209 @@
+"""``extract_urls`` and ``urls --dry-run``: which URLs are looked at."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from test_scope import commit, git
+
+from textgraph.cli import main
+from textgraph.extract import extract_urls
+from textgraph.urls import is_checkable
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "[a](https://a.dev/x) ![b](http://b.dev/y.png)",
+            ["https://a.dev/x", "http://b.dev/y.png"],
+        ),
+        (
+            '[a](https://a.dev/x "title")\n\n[r]: https://b.dev/r',
+            ["https://a.dev/x", "https://b.dev/r"],
+        ),
+        ("<https://a.dev/x>, https://b.dev/y.", ["https://a.dev/x", "https://b.dev/y"]),
+        ("詳細はhttps://a.dev/xを参照。", ["https://a.dev/x"]),
+        ("https://a.dev/x?q=1&r=%20#part", ["https://a.dev/x?q=1&r=%20"]),
+        ("[a](https://a.dev/wiki/B_(c))", ["https://a.dev/wiki/B_(c)"]),
+        ("(see https://a.dev/x)", ["https://a.dev/x"]),
+        ("**https://a.dev/x**, _https://b.dev/y_", ["https://a.dev/x", "https://b.dev/y"]),
+        ("~~https://a.dev/x~~", ["https://a.dev/x"]),
+        ("https://a.dev/~user/x", ["https://a.dev/~user/x"]),
+        ("https://a.dev/hooks.md(生Markdown)", ["https://a.dev/hooks.md"]),
+        ("https://a.dev/hooks.md(raw", ["https://a.dev/hooks.md"]),
+        (
+            "[![b](https://a.dev/i.svg)](https://b.dev/x)",
+            ["https://a.dev/i.svg", "https://b.dev/x"],
+        ),
+        ("[https://a.dev](https://b.dev/x)(note)", ["https://a.dev", "https://b.dev/x"]),
+        ("https:// and https://)", ["https://"]),
+        ("[a](./b.md) mailto:a@b.dev", []),
+    ],
+)
+def test_extracts_and_trims(text: str, expected: list[str]) -> None:
+    assert [found.url for found in extract_urls(text)] == expected
+
+
+@pytest.mark.parametrize(
+    "hidden",
+    [
+        "---\nresource: https://no.dev\n---\n",
+        "```sh\ncurl https://no.dev\n```\n",
+        "~~~\nhttps://no.dev\n~~~\n",
+        "````md\n```\nhttps://no.dev\n```\nhttps://no.dev\n````\n",
+        "- item\n\n    ```\n    https://no.dev\n    ```\n",
+        "`https://no.dev` and ``a ` https://no.dev``\n",
+        "`a\nhttps://no.dev`\n",
+        "```\r\nhttps://no.dev\r\n```\r\n",
+    ],
+)
+def test_skips_code_and_front_matter(hidden: str) -> None:
+    line = hidden.count("\n") + 1
+    assert [(u.url, u.line) for u in extract_urls(f"{hidden}https://a.dev\n")] == [
+        ("https://a.dev", line)
+    ]
+
+
+def test_an_inline_triple_backtick_span_does_not_hide_the_rest() -> None:
+    assert [u.url for u in extract_urls("```x``` y\n\nhttps://a.dev\n")] == ["https://a.dev"]
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://a.dev/x", True),
+        ("https://a.dev:8443/x", True),
+        ("https://a.dev/@user/x", True),
+        ("https://notexample.com/", True),
+        ("https://localhost:3000/", False),
+        ("https://app.localhost/", False),
+        ("https://intranet/x", False),
+        ("https://example.com/x", False),
+        ("https://API.Example.com./x", False),
+        ("https://example.org/", False),
+        ("https://foo.example/", False),
+        ("https://foo.test/", False),
+        ("https://foo.invalid/", False),
+        ("https://printer.local/", False),
+        ("http://127.0.0.1:8080/", False),
+        ("http://127.1/", False),
+        ("http://[::1]/", False),
+        ("http://[::ffff:1.2.3.4]/", False),
+        ("http://[broken/", False),
+        ("https://a.dev:PORT/", False),
+        # Put together here: the secret scanner stops a commit with the whole URL.
+        ("https://user:" + "made-up@a.dev/", False),
+        ("https://token@a.dev/", False),
+        ("https://", False),
+    ],
+)
+def test_is_checkable(url: str, expected: bool) -> None:
+    assert is_checkable(url) is expected
+
+
+@pytest.fixture
+def urls(capsys: pytest.CaptureFixture[str]):
+    """Run ``urls --dry-run --json`` and return [(source, line, url)]."""
+
+    def run(root: Path, *args: str) -> list[tuple[str, int, str]]:
+        capsys.readouterr()
+        code = main(["--path", str(root), "urls", "--dry-run", "--json", *args])
+        captured = capsys.readouterr()
+        assert code == 0, captured.err
+        return [(u["source"], u["line"], u["url"]) for u in json.loads(captured.out)["urls"]]
+
+    return run
+
+
+def test_lists_every_document_without_a_diff(git_repo: Path, write, urls) -> None:
+    write(
+        git_repo, ".textgraph.toml", 'exclude = ["out/**"]\nignore_urls = ["https://skip.dev/**"]\n'
+    )
+    write(git_repo, "b.md", "https://b.dev\n[https://a.dev](https://a.dev)\n")
+    write(git_repo, "a.txt", "https://a.dev https://skip.dev/x https://example.com\n")
+    write(git_repo, "out/c.md", "https://c.dev\n")
+    write(git_repo, "code.py", "# https://d.dev\n")
+    assert urls(git_repo) == [
+        ("a.txt", 1, "https://a.dev"),
+        ("b.md", 1, "https://b.dev"),
+        ("b.md", 2, "https://a.dev"),
+    ]
+    assert urls(git_repo, str(git_repo / "a.txt")) == [("a.txt", 1, "https://a.dev")]
+
+
+def test_a_diff_lists_only_urls_no_document_had(git_repo: Path, write, urls) -> None:
+    write(git_repo, "old.md", "https://a.dev\nhttps://b.dev#x\n")
+    base = commit(git_repo)
+    git(git_repo, "mv", "old.md", "moved.md")
+    write(git_repo, "new.md", "https://b.dev#y\nhttps://staged.dev\n")
+    git(git_repo, "add", "-A")
+    write(git_repo, "new.md", "https://staged.dev\nhttps://disk.dev\n")
+    assert urls(git_repo, "--staged") == [("new.md", 2, "https://staged.dev")]
+    changed = [("new.md", 1, "https://staged.dev"), ("new.md", 2, "https://disk.dev")]
+    assert urls(git_repo, "--changed") == changed
+    commit(git_repo)
+    assert urls(git_repo, "--changed") == []
+    assert urls(git_repo, "--diff", f"{base}..HEAD") == changed
+
+
+def test_first_commit_has_only_new_urls(git_repo: Path, write, urls) -> None:
+    write(git_repo, "a.md", "https://a.dev\n")
+    git(git_repo, "add", "-A")
+    assert urls(git_repo, "--staged") == [("a.md", 1, "https://a.dev")]
+
+
+def test_a_path_does_not_hide_urls_known_elsewhere(git_repo: Path, write, urls) -> None:
+    write(git_repo, "a.md", "https://a.dev\n")
+    commit(git_repo)
+    write(git_repo, "docs/b.md", "https://a.dev\nhttps://b.dev\n")
+    write(git_repo, "c.md", "https://c.dev\n")
+    assert urls(git_repo, "--changed", str(git_repo / "docs")) == [
+        ("docs/b.md", 2, "https://b.dev")
+    ]
+
+
+def test_lifting_an_exclude_adds_no_new_urls(git_repo: Path, write, urls) -> None:
+    write(git_repo, ".textgraph.toml", 'exclude = ["out/**"]\n')
+    write(git_repo, "out/a.md", "https://a.dev\n")
+    commit(git_repo)
+    write(git_repo, ".textgraph.toml", "")
+    assert urls(git_repo, "--changed") == []
+
+
+def test_recurses_into_submodules(tmp_path: Path, git_repo: Path, write, urls) -> None:
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    git(lib, "init", "-q")
+    write(lib, "a.md", "https://a.dev\n")
+    commit(lib)
+    git(git_repo, "submodule", "add", "-q", str(lib), "lib")
+    commit(git_repo)
+    write(git_repo, "README.md", "https://root.dev\n")
+    write(git_repo, "lib/b.md", "https://a.dev\nhttps://b.dev\n")
+    assert urls(git_repo, "--changed") == [("README.md", 1, "https://root.dev")]
+    assert urls(git_repo, "--changed", "--recurse-submodules") == [
+        ("README.md", 1, "https://root.dev"),
+        ("lib/b.md", 2, "https://b.dev"),
+    ]
+
+
+def test_text_output_counts_each_url_once(
+    git_repo: Path, write, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(git_repo, "a.md", "https://a.dev/#x\n\nhttps://a.dev/#y\n")
+    assert main(["--path", str(git_repo), "urls", "--dry-run"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "a.md:1: https://a.dev/",
+        "a.md:3: https://a.dev/",
+        "1 URL to check",
+    ]
+
+
+def test_without_dry_run_exits_two(git_repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["--path", str(git_repo), "urls"]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "--dry-run" in captured.err

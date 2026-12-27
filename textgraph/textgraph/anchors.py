@@ -109,8 +109,8 @@ def _rendered(source: str) -> str:
     return text
 
 
-def _visible_lines(text: str) -> list[str]:
-    """The lines with front matter, fenced code and comments blanked out."""
+def lines_outside_fences(text: str) -> list[str]:
+    """The lines with front matter and fenced code blanked out."""
     lines = text.replace("\r\n", "\n").replace("\r", "\n").removeprefix("\ufeff").split("\n")
     if lines[0].rstrip() == "---":
         for index, line in enumerate(lines[1:], start=1):
@@ -129,7 +129,12 @@ def _visible_lines(text: str) -> list[str]:
         else:
             continue
         lines[index] = ""
-    visible = "\n".join(lines)
+    return lines
+
+
+def _visible_lines(text: str) -> list[str]:
+    """The lines with front matter, fenced code and comments blanked out."""
+    visible = "\n".join(lines_outside_fences(text))
     return _COMMENT.sub(lambda match: "\n" * match.group().count("\n"), visible).split("\n")
 
 

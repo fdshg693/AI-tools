@@ -267,13 +267,18 @@ exclude = ["plugins/*/skills/*/output/**"]
 scripts_exclude = ["**/tests/**"]
 ignore_targets = ["YYYY-MM-DD_*.md"]
 frontmatter_keys = ["sources", "Related"]
+ignore_urls = ["https://github.com/OWNER/**"]
+url_default_branch = "main"
 ```
 
 - `exclude` — 一致するパスをリンク元から外す（`--scripts` の走査も含む）。リンク先の解決に使うファイル集合には残す。除外したファイルへのリンクは今までどおり `exact` で解決し、切れにならない
 - `scripts_exclude` — 一致するパスを `check --scripts` / `fix --scripts` の走査からだけ外す。ドキュメントには効かない
 - `ignore_targets` — 書かれたリンク先が一致するリンクを `check` / `fix` の対象から外す（`external` の件数にも入れない）。雛形やサンプルの、わざと架空にしたリンクに使う。`exclude` と違い、同じファイルの残りのリンクは検査し続ける。当てるのは解決後のパスではなく書かれたままの文字列で、`#` 以降・先頭の `./`・末尾の `/` は除いて比べる。`../` は残るので、含むリンクは `../shared/**` か `**/shared/**` と書く
 - `frontmatter_keys` — 値を[パスとして調べる](#フロントマターのパス)フロントマターの項目名。glob ではなく、項目名そのものを書く。glob を値に持つ項目（`paths` など）は書かない
+- `ignore_urls` — 一致する URL を `urls` の対象から外す。当てるのは、`#` 以降を除いた URL 全体（`https://` から）。末尾の `/` は有っても無くても同じとみなす。書き方は下の glob と同じなので、`[...]` は文字クラスになり、`?` は `/` 以外の任意の 1 文字に当たる（URL の `?` 自身にも当たる）。`*` は `/` をまたがないので、サイトごと外すなら `https://a.dev/**` と書く
+- `url_default_branch` — 自分のリポジトリの既定ブランチの名前（既定は `main`）。`urls` が、このブランチを指す GitHub の URL を手元のファイル一覧で確かめるために使う（判定はまだ無く、今は値の検証だけをする）
 - `exclude` と `scripts_exclude` の glob はルートからのリポジトリ相対パス全体に当てる（gitignore のような途中一致はしない）。書き方は `ignore_targets` も同じで、`*`・`?`・`[abc]`・`[!abc]` は 1 セグメントの中だけ、`**` のセグメントは 0 個以上のディレクトリ、末尾の `**` は配下すべて、末尾の `/` は `/**` と同じ。先頭の `./`・`/` は無視する。どのディレクトリの `tests` でも外すなら `**/tests/**` と書く
+- `urls` では、`exclude` を外した文書の URL は新しい URL にならない。変更前の文書にも変更後の設定を使うので、前からあったものとして扱う
 - 未知のキー・型違い（`exclude = "a/**"` のような配列でない値、文字列でない要素、空文字）・TOML の構文エラーは、ファイルの絶対パス付きのメッセージを stderr に出して終了コード 2 で止める（`--version` 以外のすべてのコマンド）
 
 [tool-conventions](../../maintenance/docs/tool-conventions.md) のレイヤー設定（環境変数 → CWD から遡るプロジェクト設定 → グローバル設定）は使わない。検査はリポジトリルート単位なので、CWD によって除外が変わると、同じコミットでも結果がずれる。除外はリポジトリ固有の内容で、グローバルな既定値や環境変数で切り替える意味も無い。未知のキーと型違いを止める・`tomllib` で読む・`config.example.toml` を置く点は規約に従う。
@@ -292,5 +297,6 @@ frontmatter_keys = ["sources", "Related"]
 - `textgraph/moves.py` — 差分の移動情報から、リンクの新しい書き方を決める（`moved`）
 - `textgraph/check.py` — `check` の判定、新しい切れの選別、git rename 候補
 - `textgraph/fix.py` — `fix` の書き換え
+- `textgraph/urls.py` — `urls` の対象にする URL の収集と、変更前との差
 - `textgraph/config.py` — `.textgraph.toml` の読み込み・検証と glob の一致
-- `tests/` — 抽出・解決・設定・CLI の共通動作・impact・check/fix・差分の検査・見出し・移動・フロントマター
+- `tests/` — 抽出・解決・設定・CLI の共通動作・impact・check/fix・差分の検査・見出し・移動・フロントマター・URL の収集

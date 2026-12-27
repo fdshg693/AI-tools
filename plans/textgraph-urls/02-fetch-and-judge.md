@@ -16,6 +16,8 @@ Step 1 で集めた URL を判定し、結果を `文書:行: URL -> 理由` で
 
 `--time-limit SECONDS` を付けると、その時間で打ち切り、終わらなかった URL を「確かめられない」にする。既定は無制限。`--json` は `{"findings": [...], "unverified": [...], "checked": N}` を出す。
 
+`--dry-run` は Step 1 の形（`文書:行: URL` と件数、`--json` は `{"urls": [{"source", "line", "url"}]}`）のまま残す。付けないときの引数エラーと、README の `url_default_branch` にある「判定はまだ無く」の断りは、このステップで消す。
+
 ## 読むべきファイル・実行推奨Grep
 
 **移植元の挙動を確かめるため（優先度: 高）**

@@ -1,8 +1,8 @@
 ---
 type: Plan
-status: ready
+status: implementing-in-progress
 steps: # 上から実行順
-  01-extract-and-list: todo
+  01-extract-and-list: done
   02-fetch-and-judge: todo
   99-wrap-up: todo
 ---
@@ -43,7 +43,7 @@ steps: # 上から実行順
 
 ### 変更
 
-- `tools/textgraph/textgraph/extract.py`・`config.py`・`cli.py`
+- `tools/textgraph/textgraph/extract.py`・`anchors.py`・`config.py`・`cli.py`
 - `tools/textgraph/tests/test_config.py`・`test_cli.py`
 - `tools/textgraph/README.md`・`config.example.toml`・`pyproject.toml`（説明文）
 - `tools/_plugin/my-tools/skills/textgraph/SKILL.md`・`README.md`
