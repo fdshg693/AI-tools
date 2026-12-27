@@ -514,7 +514,7 @@ def _fill_cache(
         )
         write_state(staging, _new_state(plan, result, options, skipped_links))
         atomic_replace(staging, final)
-    except Exception:
+    except BaseException:  # Ctrl-C too: nothing else removes this process's staging directory.
         shutil.rmtree(staging, ignore_errors=True)
         raise
 

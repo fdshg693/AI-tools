@@ -1,8 +1,8 @@
 ---
 type: Plan
-status: ready
+status: implementing-in-progress
 steps: # 上から実行順
-  pyinspect-staging: todo # pyinspect の後始末
+  pyinspect-staging: done # pyinspect の後始末
   azspeech-decoding: todo # azspeech の 3 か所の読み込み
   wrap-up: todo
 ---
