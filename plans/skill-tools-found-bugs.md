@@ -4,7 +4,7 @@ status: implementing-in-progress
 steps: # 上から実行順
   destination-dot: done # destination が "." のとき ConfigError にする
   empty-meta: done # 値の無い meta: を needs で受け入れる
-  mistyped-registrations: todo # 型違いの登録ファイルを drifted にし、status のテストを足す
+  mistyped-registrations: done # 型違いの登録ファイルを drifted にし、status のテストを足す
   stable-test-names: todo # 流すたびに名前が変わるテストに、固定の ids を付ける
   wrap-up: todo
 ---

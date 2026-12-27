@@ -648,9 +648,13 @@ class _Checker:
             where = registration_label(
                 registration["file"], registration["event"], registration["matcher"]
             )
-            if isinstance(document, InstallError) or not remove_recorded(
-                document, entry["hookId"], registration
-            ):
+            try:
+                found = not isinstance(document, InstallError) and remove_recorded(
+                    document, entry["hookId"], registration
+                )
+            except InstallError:  # valid JSON of the wrong shape, such as ``{"hooks": []}``
+                found = False
+            if not found:
                 changed.append(where)
         return changed
 

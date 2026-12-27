@@ -8,6 +8,12 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.46.4 - 2026-12-28
+
+### Fixed
+
+- フックの登録ファイルが、JSON としては正しいが形が違う（`{"hooks": []}` など）とき、`status` がエラーで止まっていた。読めない登録ファイルと同じく、そのフックを `drifted` と出して続ける。
+
 ## 0.46.3 - 2026-12-28
 
 ### Fixed
