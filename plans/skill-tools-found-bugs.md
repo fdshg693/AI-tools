@@ -5,6 +5,7 @@ steps: # 上から実行順
   destination-dot: todo # destination が "." のとき ConfigError にする
   empty-meta: todo # 値の無い meta: を needs で受け入れる
   mistyped-registrations: todo # 型違いの登録ファイルを drifted にし、status のテストを足す
+  stable-test-names: todo # 流すたびに名前が変わるテストに、固定の ids を付ける
   wrap-up: todo
 ---
 
@@ -19,6 +20,7 @@ steps: # 上から実行順
 1. フックの `destination`・`global_destination` が `"."` のとき、`IndexError` ではなく `ConfigError` にする。
 2. 値の無い `meta:` を、`needs` でもカタログと同じく「meta なし」と読む。
 3. フックの登録ファイルが型違いでも、`status` が `drifted` の行を出して続ける。同じ判定の、テストが薄い所も埋める。
+4. `tests/test_github_archive.py` の `test_unusable_archive_falls_back_once_with_one_warning` に、固定の `ids` を付ける。`gzip.compress` の結果に作成時刻が入り、それがテスト名になるので、流すたびに名前が変わる。自動リファクタは変更前後のテストを名前で比べるため、どのパッケージを変えても、取り込みの前の検査で毎回このグループ（1 回約 26 秒）を流し直し、確かめるためのクローンまで作る（2026-12-27 に確認）。不具合の修正ではなく、挙動も変わらないので、版は上げない。
 
 ## 読むべきファイル・実行推奨Grep
 
@@ -43,6 +45,7 @@ steps: # 上から実行順
 - `tools/skill-tools/tests/test_config.py` — `test_hooks_destination_without_parts_raises_index_error` を `ConfigError` の確認に変える
 - `tools/skill-tools/tests/test_needs.py` — `meta:` だけの例を、拒否の一覧から受け入れる側へ移す
 - `tools/skill-tools/tests/test_status_cmd.py`
+- `tools/skill-tools/tests/test_github_archive.py`
 - `tools/skill-tools/pyproject.toml`・`CHANGELOG.md`
 
 ## 決定事項・注意点／落とし穴
