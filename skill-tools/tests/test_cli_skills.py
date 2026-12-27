@@ -379,6 +379,7 @@ def test_update_reports_unchanged_copies_and_force_restores_drift(
     assert out == [
         "unchanged\tplugins/one/skills/alpha/SKILL.md\t.claude/skills/alpha",
         "update\tplugins/two/beta/SKILL.md\t.claude/skills/beta",
+        "  changed: SKILL.md",
     ]
     installed = project / ".claude" / "skills" / "beta" / "SKILL.md"
     assert "changed" in installed.read_text(encoding="utf-8")

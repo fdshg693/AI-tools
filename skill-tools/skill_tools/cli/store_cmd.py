@@ -14,6 +14,7 @@ from pathlib import Path
 
 from ..catalog import discover_catalog
 from ..config import create_source
+from ..install.manifest_entries import bundle_file_hashes
 from ..install.store import Store
 from ..install.store_keys import entry_relative_path
 from ..models import InstallError
@@ -27,6 +28,8 @@ from .arguments import (
 )
 from .recording import record_store_updates
 from .skills_common import _select_managed_entries
+from .skills_update import print_skill_changes
+from .templates_cmd import _tolerate_any_text
 
 
 def _add_store_command(commands) -> None:
@@ -65,7 +68,8 @@ def _add_store_command(commands) -> None:
             "every project linked to an entry sees the change. Select by canonical ID, skill "
             "name, or store path; none means every entry. An entry from another source exits "
             "4 when selected and is skipped with a warning otherwise. An entry edited by hand "
-            "stops as drift; --force replaces it."
+            "stops as drift; --force replaces it. Below each entry come the files that changed "
+            "and the CHANGELOG in between, as in `skills update`."
         ),
         epilog=_examples("skill-tools store update --dry-run"),
     )
@@ -156,6 +160,8 @@ def _command_store_update(args: argparse.Namespace, cwd: Path) -> int:
     records = {record.canonical_id: record for record in discover_catalog(source)}
     counts = {item.store_path.casefold(): len(item.referrers) for item in store.list_entries()}
     bundles = []
+    shown_releases: set[tuple] = set()
+    _tolerate_any_text()
     for entry in matching:
         record = records.get(entry["canonicalId"])
         if record is None:
@@ -180,6 +186,10 @@ def _command_store_update(args: argparse.Namespace, cwd: Path) -> int:
         suffix = " (force: store entry contents may be replaced)" if args.force else ""
         path = display_skill_path(entry["canonicalId"], source.descriptor)
         print(f"{action}\t{entry['installPath']}\t{path}\t({shared} link(s)){suffix}")
+        hashes = bundle_file_hashes(source, record.bundle)
+        print_skill_changes(
+            source, record.bundle, entry["files"], hashes, entry.get("version"), shown_releases
+        )
     if bundles and not args.dry_run:
         before = {entry["canonicalId"]: entry.get("files") for entry in matching}
         refreshed = store.ensure(source, tuple(bundles), refresh=True, force=args.force)

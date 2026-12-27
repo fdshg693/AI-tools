@@ -8,6 +8,21 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.39.0 - 2026-12-28
+
+### Added
+
+- `skills update`・`skills sync --update`・`store update`（`--dry-run` も）が、更新するスキルごとに、source で変わったファイル（`changed` / `added` / `removed`）を出す。スキルのフォルダ直下に `CHANGELOG.md` があれば、記録した版より後、今の版までの内容も出す。出せないとき（版が無い・上がっていない・`X.Y.Z` でないなど）は理由を 1 行で出す。追加した行はすべて字下げしてあり、`update` などの行の形は変わらない。
+- `skills upstream` が、配置先のスキル直下に作られた `CHANGELOG.md` を飛ばしたことを表示する。
+
+### Changed
+
+- スキルのフォルダ直下の `CHANGELOG.md` を導入先に配らない。**0.38.x 以前で入れたスキルに `CHANGELOG.md` があれば、次の更新で 1 度だけ `removed: CHANGELOG.md` と出る。** 0.38.x 以前はこのファイルも配るので、新旧の版を混ぜて使うと `skill-tools.lock` のハッシュも合わない。同じプロジェクトで使う skill-tools の版をそろえる。[docs/bundle-policy.md](docs/bundle-policy.md)
+
+### Fixed
+
+- 手元の変更だけを `skills update --force` で戻すときに、`content changed, version not bumped` と出ない。
+
 ## 0.38.0 - 2026-12-28
 
 ### Added

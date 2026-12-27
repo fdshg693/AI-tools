@@ -602,3 +602,17 @@ def test_patch_stops_when_the_submodule_of_the_skill_cannot_be_fetched(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "could not read submodule plugins" in captured.err
+
+
+def test_a_changelog_written_here_is_skipped_with_a_note(env, capsys) -> None:
+    source, project, config = env
+    (_installed(project) / "CHANGELOG.md").write_text("# Log\n", encoding="utf-8")
+
+    for extra in ([], ["--patch"]):
+        assert _upstream(config, project, "--include-new", "alpha", *extra) == 0
+        captured = capsys.readouterr()
+        assert f"skip: {ALPHA_ID}: CHANGELOG.md: a skill's CHANGELOG.md is not installed" in (
+            captured.err
+        )
+        assert "+# Log" not in captured.out
+    assert not (source / ALPHA_DIR / "CHANGELOG.md").exists()

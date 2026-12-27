@@ -32,6 +32,8 @@ uv tool install --force "git+https://github.com/fdshg693/AI-tools.git#subdirecto
 
 `uv tool install` 済みの CLI は `skill-tools self-update` で最新の GitHub 版へ更新できます（[`skill-tools self-update --help`](docs/cli-reference.md#skill-tools-self-update) 参照）。版ごとに何が変わったかは [CHANGELOG.md](CHANGELOG.md) にあります。
 
+スキルの更新で何が変わるかは、`skill-tools skills update --dry-run` が、変わったファイルと、スキルに `CHANGELOG.md` があれば間の版の内容を出します。
+
 インストール後、グローバル設定ファイルを作成します。設定ファイルには埋め込み既定値が明記されるため、以後はこのファイルだけを編集すれば全プロジェクトの既定動作を変更できます。
 
 ```powershell

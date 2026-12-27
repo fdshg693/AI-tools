@@ -31,8 +31,8 @@ type: Plan Step
 ## 触るファイル
 
 - 新規: `skill_tools/install/changes.py` — 変わったファイルと CHANGELOG の抜き出し、`skill_tools/cli/skills_diff.py`、`tests/test_skill_changes.py`
-- 変更: `skill_tools/cli/skills_update.py`・`skills_sync.py`・`store_cmd.py`・`skills_cmd.py`、`skill_tools/install/policy.py`、`skill_tools/templates/changelog.py`（共有する形に移すなら）
-- 変更: `tests/test_skill_versions.py`・`tests/test_policy.py`・`tests/test_skills_sync.py`・`tests/test_store.py`・`tests/test_all_projects.py`
+- 変更: `skill_tools/cli/skills_update.py`・`skills_sync.py`・`store_cmd.py`・`skills_cmd.py`、`skill_tools/projects/fleet.py`（`--all-projects` で表示済みの範囲を共有する）、`skill_tools/install/policy.py`、`skill_tools/templates/changelog.py`（共有する形に移すなら）
+- 変更: `tests/test_skill_versions.py`・`tests/test_policy.py`・`tests/test_skills_sync.py`・`tests/test_store.py`・`tests/test_all_projects.py`・`tests/test_cli_skills.py`
 - 変更: `skill_tools/install/upstream.py`、`tests/test_upstream.py`、`docs/upstream.md`・`docs/bundle-policy.md`・`README.md`・`CHANGELOG.md`・`pyproject.toml`
 - 新規: `tools/_plugin/my-tools/skills/skill-tools-cli/CHANGELOG.md`
 - 変更: `tools/_plugin/my-tools/skills/skill-tools-cli/SKILL.md`
@@ -65,7 +65,7 @@ type: Plan Step
 
 ## 作業単位
 
-- [ ] 変わったファイルと CHANGELOG の抜き出し、`skills update`・`sync --update`・`store update` での表示
+- [x] 変わったファイルと CHANGELOG の抜き出し、`skills update`・`sync --update`・`store update` での表示
 - [ ] `skills diff`
 - [ ] 使い方スキルの手順と、その `CHANGELOG.md`
 
@@ -73,3 +73,10 @@ type: Plan Step
 
 - **実行主体**: メイン。
 - 検証: copy・link・`--global`・GitHub の source（模擬）で、更新と `--dry-run` の表示が同じになることを見る。使い方スキル自身の更新で、書いた CHANGELOG が出ることを確かめる。
+
+## 計画との差分
+
+- 足した行はすべて字下げして出す。`update` などの行の形を変えず、行頭で読むスクリプトを壊さないため。
+- link では、ファイルの一覧はストアの記録と比べ、CHANGELOG は表示している版の列と同じく、プロジェクトの記録した版から出す。
+- 手元の変更だけを `--force` で戻すとき、`version not bumped` と出ていたので直した。
+- sync・store・`--all-projects` の表示のテストは、`tests/test_skill_changes.py` にまとめた。

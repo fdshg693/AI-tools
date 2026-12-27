@@ -46,11 +46,18 @@ DEFAULT_EXCLUDED_DIRECTORIES = frozenset(
     }
 )
 
-# Built-in bundle excludes: dependency/cache directories plus the ``.env``
-# safety net, applied when the source provides no policy files.
+# A skill's own change history, right below the skill directory. ``skills update``
+# shows it from the source; it is not copied, so agents do not read it as part of the
+# skill and a CHANGELOG-only edit is not an update.
+SKILL_CHANGELOG = "CHANGELOG.md"
+
+# Built-in bundle excludes: dependency/cache directories, the ``.env`` safety
+# net, and the skill's CHANGELOG (the leading ``/`` keeps deeper ones), applied
+# also when the source provides no policy files.
 DEFAULT_EXCLUDES: tuple[str, ...] = (
     *(f"{name}/" for name in sorted(DEFAULT_EXCLUDED_DIRECTORIES)),
     ".env",
+    f"/{SKILL_CHANGELOG}",
 )
 
 # Sentinel for the case-insensitive ``.env`` comparison: gitignore matching is

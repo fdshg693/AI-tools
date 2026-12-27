@@ -126,7 +126,10 @@ def _command_sync(
     updates = _UpdatePlan()
     if update:
         matching = _entries_matching_source(kept, source, scope.root, explicit=False)
-        updates = _plan_update(scope, config, source, records, matching, args.force, args.dry_run)
+        shown = None if sources is None else sources.shown_releases
+        updates = _plan_update(
+            scope, config, source, records, matching, args.force, args.dry_run, shown
+        )
     plan: tuple[InstallPlan, ...] = ()
     if missing:
         plan = _plan_install(scope, config, source, missing, mode, args.overwrite, args.dry_run)

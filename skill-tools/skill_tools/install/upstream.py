@@ -27,7 +27,7 @@ from pathlib import Path, PurePosixPath
 from ..fs_links import is_link_like
 from ..models import InstallError, SkillToolsError, SourceError
 from .manifest_verify import _recorded_file_path
-from .policy import DEFAULT_EXCLUDED_DIRECTORIES, BundlePolicy
+from .policy import DEFAULT_EXCLUDED_DIRECTORIES, SKILL_CHANGELOG, BundlePolicy
 
 # Actions on one file. WRITE / ADD / DELETE change the source; SAME only
 # re-records the hash; SKIP_* and CONFLICT change nothing.
@@ -154,6 +154,25 @@ def _new_files(install_dir: Path, recorded: Iterable[str]) -> list[str]:
     return found
 
 
+_CHANGELOG_SKIP = "a skill's CHANGELOG.md is not installed; edit it in the source"
+
+
+def _local_changelog(
+    install_dir: Path, base_hashes: Mapping[str, str], policy: BundlePolicy
+) -> bool:
+    """Whether a CHANGELOG.md was written at the install location that is not handed back.
+
+    Other files the policy leaves out are by-products; this one was written to be kept,
+    so skipping it is reported.
+    """
+
+    return (
+        SKILL_CHANGELOG not in base_hashes
+        and not policy.keep(SKILL_CHANGELOG)
+        and (install_dir / SKILL_CHANGELOG).is_file()
+    )
+
+
 def git_ignored(directory: Path, relatives: list[str]) -> set[str]:
     """The paths among ``relatives`` (relative to ``directory``) that git would ignore.
 
@@ -215,6 +234,8 @@ def plan_entry(
             continue
         plan.files.append(_plan_modified(relative, base, local_hash, source_hash, content, options))
     plan.files.extend(_plan_new_candidates(plan, base_hashes, policy))
+    if _local_changelog(install_dir, base_hashes, policy):
+        plan.files.append(FileAction(SKILL_CHANGELOG, SKIP_IGNORED, _CHANGELOG_SKIP))
     return plan
 
 
@@ -537,6 +558,8 @@ def patch_entry(
             found.append(PatchFile(relative, skip="new file (pass --include-new)"))
         else:
             diff(relative, _recorded_file_path(install_dir, relative), None)
+    if _local_changelog(install_dir, base_hashes, policy):
+        found.append(PatchFile(SKILL_CHANGELOG, skip=_CHANGELOG_SKIP))
     return sorted(found, key=lambda item: item.relative)
 
 

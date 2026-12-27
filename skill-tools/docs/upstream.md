@@ -31,7 +31,7 @@ manifest に記録したファイルごとに、配置先のファイル・sourc
 | base から変更 | 消えている    | 衝突（同上）                                                               |
 | base のまま   | base から変更 | 触らない。次の `skills update` で配置先に取り込む                          |
 
-- 配置先で消したファイルは既定では飛ばし、`--include-deleted` を付けたときだけ source からも消します（`SKILL.md` は消しません）。配置先で作ったファイルは `--include-new` を付けたときだけ足します。[バンドルポリシー](bundle-policy.md)や source の `.gitignore` で外れるファイルは足さず、`.skill-tools` の `include:` で入ったファイル（`.env` など）は書き戻しません。
+- 配置先で消したファイルは既定では飛ばし、`--include-deleted` を付けたときだけ source からも消します（`SKILL.md` は消しません）。配置先で作ったファイルは `--include-new` を付けたときだけ足します。[バンドルポリシー](bundle-policy.md)や source の `.gitignore` で外れるファイルは足さず、`.skill-tools` の `include:` で入ったファイル（`.env` など）は書き戻しません。配置先のスキル直下に作った `CHANGELOG.md` も対象外で、`skip:` と表示します（配布しないファイルなので、source のほうに書きます）。
 - 書き戻せるのは、設定中の local source から入れた entry だけです。別の source から入れた entry、GitHub source の entry は終了コード `3` で、`--patch` を案内します。
 - 書き戻した後は manifest のハッシュを付け直すので、その配置先は「source と同じ」状態として管理下に残り、次の `skills update` は drift で止まりません。
 - **リンク方式（`--mode link`）のスキル**は、編集が入っているのはストアのコピーです。ストアのコピーを source へ書き戻し、ストアの記録を付け直します（プロジェクトの entry は変わりません）。同じストアを指すすべてのプロジェクトが drift から外れます（[link-mode-and-store.md](link-mode-and-store.md)）。

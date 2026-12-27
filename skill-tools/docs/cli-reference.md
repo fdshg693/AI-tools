@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.38.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.39.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -278,6 +278,10 @@ none means every managed skill.
 - An entry whose bundle hashes all match is shown `unchanged` and not rewritten; only a missing
   version is filled into the manifest. Output adds the version, e.g. `1.0.0 -> 1.1.0` or `1.1.0
   (content changed, version not bumped)`.
+- Below each updated skill come the files that changed in the source since the install (`changed`
+  / `added` / `removed`) and, when the skill's directory in the source has a CHANGELOG.md, its
+  entries after the recorded version up to the new one. When they cannot be picked (no version,
+  not bumped, not X.Y.Z), a line says why. --dry-run prints the same.
 - Files edited by hand (drift) stop the update and are listed; --force replaces them. Files the
   manifest does not record (.venv/, __pycache__/) are not drift.
 - A link entry updates the shared store entry, which changes every project linked to it; the
@@ -985,7 +989,8 @@ usage: skill-tools store update [-h] [--config CONFIG] [--source {local,github}]
 Update store entries from the configured source without going through a project; every project
 linked to an entry sees the change. Select by canonical ID, skill name, or store path; none means
 every entry. An entry from another source exits 4 when selected and is skipped with a warning
-otherwise. An entry edited by hand stops as drift; --force replaces it.
+otherwise. An entry edited by hand stops as drift; --force replaces it. Below each entry come the
+files that changed and the CHANGELOG in between, as in `skills update`.
 
 positional arguments:
   skills                canonical skill IDs, bundle names, or store paths

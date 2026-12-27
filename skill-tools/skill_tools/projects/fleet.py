@@ -106,6 +106,8 @@ class SourceCache:
         self._factory = factory
         self._sources: dict[str, Any] = {}
         self._catalogs: dict[tuple[str, str], Any] = {}
+        self.shown_releases: set[tuple] = set()
+        """CHANGELOG ranges already printed in this walk; the next scope only refers to them."""
 
     @staticmethod
     def key(config) -> str:
