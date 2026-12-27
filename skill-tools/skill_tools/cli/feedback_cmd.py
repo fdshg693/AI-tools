@@ -70,7 +70,9 @@ def _add_feedback_command(commands) -> None:
             "catalogs are searched, and no match or "
             "several matches exit 2 (listing the candidates). The body comes from --text or stdin; an empty "
             "body exits 1. No API key is needed. With telemetry on (`config show`; off by default) the "
-            "text is also sent to the maintainer (docs/telemetry.md): no secrets or private paths.\n\n"
+            "text is also sent to the maintainer (docs/telemetry.md): no secrets or private paths. It carries "
+            "`telemetry.user` of the global config, else the user.name of the global Git config (a note "
+            'comes first, and that one goes without it); `user: ""` sends no name.\n\n'
             "The file is <feedback root>/skills|tools|hooks|templates/<name>/<UTC time>-fb.md, "
             "never overwriting an existing one, with YAML frontmatter: id, status (open), kind, "
             "target, version (the source's version), installed_version (what is installed "

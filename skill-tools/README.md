@@ -44,7 +44,7 @@ skill-tools config init
 
 ## 利用記録の送信
 
-スキル・フック・テンプレートの導入の記録と `feedback add` の本文を、開発者の収集 API へ送れます（プロジェクトのパスやファイルの中身は送りません）。**既定では送りません。** 協力してもらえるときは、グローバル設定に `telemetry: {enabled: true}` を書きます。送る内容と止め方は [docs/telemetry.md](docs/telemetry.md)。
+スキル・フック・テンプレートの導入の記録と `feedback add` の本文（送信者の名前付き）を、開発者の収集 API へ送れます（プロジェクトのパスやファイルの中身は送りません）。**既定では送りません。** 協力してもらえるときは、グローバル設定に `telemetry: {enabled: true}` を書きます。送る内容と止め方は [docs/telemetry.md](docs/telemetry.md)。
 
 ## 最小の設定
 

@@ -8,6 +8,13 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.48.0 - 2026-12-28
+
+### Changed
+
+- 送信に同意していて `telemetry.user` を書いていない端末では、`feedback add` で送る内容に、グローバルの Git の `user.name` を付ける。初めて使うときに stderr で 1 度だけ案内し、その 1 件は名前なしで送る。**名前を付けたくなければ、グローバル設定に `telemetry: {user: ""}` と書く。** 同意していない端末では、今までどおり何も送らず、Git の設定も読まない。[docs/telemetry.md](docs/telemetry.md#名前)
+- `config show` の `telemetry.user` に、名前がどこから来たかを出す。
+
 ## 0.47.0 - 2026-12-28
 
 ### Added

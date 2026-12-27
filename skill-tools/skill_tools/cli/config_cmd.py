@@ -13,6 +13,7 @@ from ..config import (
     cloud_feedback_dir,
     fetch_feedback_enabled,
     LAYER_LABELS,
+    TelemetrySettings,
     create_source,
     doctor_settings,
     initialize_user_config,
@@ -28,7 +29,7 @@ from ..locations import package_dir, pyproject_path, readme_path
 from ..install.state import load_project_manifest
 from ..models import ConfigError, IndexError, InstallError
 from ..repo_identity import resolve_repo_identity
-from ..telemetry import clean_user, outbox_dir, pending_count
+from ..telemetry import outbox_dir, pending_count, sender_name
 from ..telemetry.outbox import known_install_id
 from .arguments import (
     _examples,
@@ -191,6 +192,20 @@ def _print_package_paths() -> None:
         print(f"package.dir: {package_dir()}")
 
 
+def _telemetry_user(settings: TelemetrySettings) -> str:
+    """The name that is sent, and where it comes from. Git is read only when sending is on."""
+
+    if settings.user is None and not settings.enabled:
+        return "(not set; once sending is on, feedback carries the global Git user.name)"
+    sender = sender_name(settings)
+    if sender.from_git:
+        return f"{sender.name} (global Git user.name; sent with feedback only)"
+    if sender.name:
+        return f"{sender.name} (global config)"
+    reason = "no global Git user.name" if settings.user is None else "global config"
+    return f"(anonymous: {reason})"
+
+
 def _command_config_show(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> int:
     config = _load_runtime_config(args, cwd, scope=scope)
     identity = source_identity(config)
@@ -219,7 +234,7 @@ def _command_config_show(args: argparse.Namespace, cwd: Path, scope: InstallScop
     print(f"projects.record: {'true' if recording else 'false'} ({reason})")
     telemetry = telemetry_settings()
     print(f"telemetry.enabled: {'true' if telemetry.enabled else 'false'} ({telemetry.reason})")
-    print(f"telemetry.user: {clean_user(telemetry.user) or '(not set)'}")
+    print(f"telemetry.user: {_telemetry_user(telemetry)}")
     # The output is logged and pasted into chats; the whole id would let others pose as this device.
     install_id = known_install_id()
     shown = f"{install_id[:8]}... (whole id" if install_id else "(not created yet"

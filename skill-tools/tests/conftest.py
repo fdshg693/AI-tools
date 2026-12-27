@@ -360,6 +360,15 @@ def isolated_user_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 @pytest.fixture(autouse=True)
+def isolated_git_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """No test sees the developer's real Git name; one that needs a name writes this file."""
+
+    path = tmp_path / "gitconfig"
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(path))
+    return path
+
+
+@pytest.fixture(autouse=True)
 def isolated_state_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep the projects ledger, event record, store, and global state out of the real home.
 

@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.47.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.48.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -2143,7 +2143,9 @@ repo-tools.yaml key or path, a hook id (`hooks list --all`), or a template name 
 list`); without --kind all four catalogs are searched, and no match or several matches exit 2
 (listing the candidates). The body comes from --text or stdin; an empty body exits 1. No API key
 is needed. With telemetry on (`config show`; off by default) the text is also sent to the
-maintainer (docs/telemetry.md): no secrets or private paths.
+maintainer (docs/telemetry.md): no secrets or private paths. It carries `telemetry.user` of the
+global config, else the user.name of the global Git config (a note comes first, and that one goes
+without it); `user: ""` sends no name.
 
 The file is <feedback root>/skills|tools|hooks|templates/<name>/<UTC time>-fb.md, never
 overwriting an existing one, with YAML frontmatter: id, status (open), kind, target, version (the

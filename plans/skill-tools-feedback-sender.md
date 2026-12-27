@@ -3,8 +3,8 @@ type: Plan
 status: implementing-in-progress
 steps: # 上から実行順
   mark-own-installs: done
-  register-own-devices: todo
-  send-git-name: todo
+  register-own-devices: paused
+  send-git-name: done
   wrap-up: todo
 ---
 
@@ -134,6 +134,15 @@ steps: # 上から実行順
 - `send-git-name` の検証: `telemetry.user` あり・`""`・Git の名前だけ（include 先を含む）・どちらも無し・Git 無し・同意なしの 6 通りで、送る内容と案内を確かめる。テストは `GIT_CONFIG_GLOBAL` で隔離し、実行者の本物の名前に左右されないようにする。
 - push・PR は、ユーザーの了承を得てから行う。
 
+## 中断メモ
+
+- **済んだこと**: `mark-own-installs`（0.47.0）、`send-git-name`（0.48.0）。ユーザーの確認を待つ間に、`send-git-name` を先に済ませた
+- **残り**: `register-own-devices` と `wrap-up`
+- **次にやること**: この端末のほかに届いている 2 つの送信元（11 件・版 0.23.3〜0.23.6 と、5 件・版 0.23.7〜0.31.0）が自分の端末かを、各端末の `telemetry/install_id` で確かめ、自分のものだけ `telemetry.my_installs` に書く。登録した後に `feedback list --cloud --all --by others` を見る
+- **再開条件**: ユーザーが、ほかの端末の `install_id` を確かめたとき
+
 ## 報告事項
+
+- `just skill-tool-impact` が、`workflow/agentflow-workflows/logs/` の中にある、開けない `SKILL.md` のせいで落ちる（このプランの変更とは無関係）。下流は grep で確かめた。
 
 ## 完了記録

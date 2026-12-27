@@ -142,7 +142,7 @@ projects:
   record: false
 ```
 
-`telemetry`（`enabled`・`user`・`endpoint`・`fetch_feedback`・`my_installs`）は、利用記録を収集 API へ送るかどうかと、付けるユーザー名・送信先、`feedback list` で届いたフィードバックも読むかどうかと、そのうち自分のものとみなす端末です。**既定では送らず**、`enabled: true` を書いたときだけ送ります。送る内容・止め方・環境変数は [telemetry.md](telemetry.md)。`config show` が `telemetry.enabled: false (default)` のように値と根拠を出します。旧版が止まらないよう、`config init` はこのキーを書き出しません。
+`telemetry`（`enabled`・`user`・`endpoint`・`fetch_feedback`・`my_installs`）は、利用記録を収集 API へ送るかどうかと、付けるユーザー名・送信先、`feedback list` で届いたフィードバックも読むかどうかと、そのうち自分のものとみなす端末です。**既定では送らず**、`enabled: true` を書いたときだけ送ります。`user` を書かないと、フィードバックには Git の名前が付きます（`user: ""` で匿名）。送る内容・止め方・環境変数は [telemetry.md](telemetry.md)。`config show` が `telemetry.enabled: false (default)` のように値と根拠を出します。旧版が止まらないよう、`config init` はこのキーを書き出しません。
 
 ```yaml
 telemetry:

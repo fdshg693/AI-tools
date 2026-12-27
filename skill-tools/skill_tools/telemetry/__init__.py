@@ -22,15 +22,16 @@ from ..feedback.records import read_record
 from ..projects import Event, source_label
 from . import outbox, transport
 from .outbox import outbox_dir, pending_count
-from .records import clean_user, event_record, feedback_record
+from .records import event_record, feedback_record
+from .identity import name_for_feedback, sender_name
 
 __all__ = [
-    "clean_user",
     "finish",
     "outbox_dir",
     "pending_count",
     "queue_event",
     "queue_feedback",
+    "sender_name",
 ]
 
 BACKOFF_SECONDS = 600
@@ -97,9 +98,8 @@ def queue_feedback(path: Path, target: FbTarget, source: Mapping[str, str] | Non
         settings = telemetry_settings()
         if _consented(settings):
             record = read_record(path, target.kind, target.folder_name)
-            outbox.add(
-                feedback_record(record, source_label(source), outbox.install_id(), settings.user)
-            )
+            user = name_for_feedback(settings)
+            outbox.add(feedback_record(record, source_label(source), outbox.install_id(), user))
     except Exception:  # noqa: BLE001
         pass
 

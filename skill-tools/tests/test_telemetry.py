@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -24,7 +25,7 @@ from skill_tools.config import (
 from skill_tools.feedback.records import FbRecord
 from skill_tools.models import ConfigError
 from skill_tools.projects import Event, read_events
-from skill_tools.telemetry import outbox, transport
+from skill_tools.telemetry import identity, outbox, transport
 from skill_tools.telemetry.records import (
     BODY_MAX_BYTES,
     RECORD_MAX_BYTES,
@@ -320,6 +321,133 @@ def test_feedback_is_queued_without_local_paths(env, api, tmp_path: Path) -> Non
     assert (record["title"], record["body"], record["body_truncated"]) == ("題", "本文", False)
     assert (record["folder"], record["version"], record["user"]) == ("alpha", "1.2.0", "me")
     assert str(tmp_path) not in json.dumps(record, ensure_ascii=False)
+
+
+def _add_feedback(env, capsys) -> tuple[str | None, str]:
+    """``(name in the sent record, stderr)`` of one `feedback add`."""
+
+    assert _run(env, "feedback", "add", "alpha", "--text", "body") == 0
+    record = _waiting()[-1] if _waiting() else None
+    assert record is not None
+    for path in outbox.pending():
+        path.unlink()
+    return record["user"], capsys.readouterr().err
+
+
+@pytest.fixture
+def git_name(api, isolated_git_config: Path) -> Path:
+    """A global Git config whose name is in an included file; nothing is sent, so it waits."""
+
+    api.reply = None
+    isolated_git_config.write_text("[include]\n\tpath = included\n", encoding="utf-8")
+    included = isolated_git_config.with_name("included")
+    included.write_text("[user]\n\tname = Git 名\n\temail = a@b.example\n", encoding="utf-8")
+    return isolated_git_config
+
+
+def test_the_git_name_is_announced_before_it_is_sent(env, git_name, capsys) -> None:
+    name, err = _add_feedback(env, capsys)
+    assert name is None
+    assert err.count("note:") == 1
+    assert '"Git 名"' in err
+    assert str(user_config_path()) in err
+    assert _add_feedback(env, capsys) == ("Git 名", "")
+    # Events still carry only telemetry.user.
+    assert _run(env, "skills", "install", "alpha") == 0
+    (event,) = _waiting()
+    assert (event["type"], event["user"]) == ("event", None)
+
+
+@pytest.mark.parametrize(
+    ("user", "sent"), [("me", "me"), ('""', None), ('"  "', None), ("'\t'", None)]
+)
+def test_the_setting_wins_over_the_git_name(env, git_name, capsys, monkeypatch, user, sent) -> None:
+    monkeypatch.setattr(identity.subprocess, "run", _no_name_lookup)
+    _write_global(f"telemetry: {{enabled: true, user: {user}}}\n")
+    assert _add_feedback(env, capsys) == (sent, "")
+
+
+def test_an_empty_yaml_value_is_not_a_refusal(env, git_name, capsys) -> None:
+    _write_global("telemetry:\n  enabled: true\n  user:\n")
+    assert "note:" in _add_feedback(env, capsys)[1]
+    assert _add_feedback(env, capsys)[0] == "Git 名"
+
+
+def test_the_name_of_the_repository_is_not_used(env, git_name, capsys) -> None:
+    project = env[1]
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    subprocess.run(["git", "-C", str(project), "config", "user.name", "work"], check=True)
+    work = git_name.with_name("work")
+    work.write_text("[user]\n\tname = conditional\n", encoding="utf-8")
+    with git_name.open("a", encoding="utf-8") as handle:
+        handle.write(f'[includeIf "gitdir:{project.resolve().as_posix()}/"]\n\tpath = work\n')
+    _add_feedback(env, capsys)
+    assert _add_feedback(env, capsys)[0] == "Git 名"
+
+
+def test_without_a_git_name_feedback_is_anonymous(env, api, capsys) -> None:
+    api.reply = None
+    assert _add_feedback(env, capsys) == (None, "")
+
+
+@pytest.mark.parametrize(
+    "failure", [FileNotFoundError("git"), subprocess.TimeoutExpired("git", 2), PermissionError()]
+)
+def test_a_failing_git_does_not_stop_the_feedback(
+    env, git_name, capsys, monkeypatch, failure
+) -> None:
+    real = subprocess.run
+
+    def run(command, *args, **kwargs):
+        if "user.name" not in command:
+            return real(command, *args, **kwargs)
+        assert kwargs["timeout"] == identity.GIT_TIMEOUT_SECONDS
+        raise failure
+
+    monkeypatch.setattr(identity.subprocess, "run", run)
+    assert _add_feedback(env, capsys) == (None, "")
+
+
+def _no_name_lookup(command, *args, _real=subprocess.run, **kwargs):
+    assert "user.name" not in command
+    return _real(command, *args, **kwargs)
+
+
+@pytest.mark.parametrize("text", ["", "telemetry: {enabled: false}\n"])
+def test_without_consent_git_is_not_asked(env, git_name, capsys, monkeypatch, text) -> None:
+    monkeypatch.setattr(identity.subprocess, "run", _no_name_lookup)
+    _write_global(text)
+    assert _run(env, "feedback", "add", "alpha", "--text", "body") == 0
+    assert _waiting() == []
+    assert "Git" not in capsys.readouterr().err
+    assert _run(env, "config", "show") == 0
+    assert "telemetry.user: (not set; once sending is on" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        (OPTED_IN, "Git 名 (global Git user.name; sent with feedback only)"),
+        ("telemetry: {enabled: true, user: me}\n", "me (global config)"),
+        ("telemetry: {enabled: true, user: ''}\n", "(anonymous: global config)"),
+    ],
+)
+def test_config_show_tells_the_name_and_its_origin(env, git_name, capsys, text, shown) -> None:
+    _write_global(text)
+    assert _run(env, "config", "show") == 0
+    assert f"telemetry.user: {shown}\n" in capsys.readouterr().out
+    assert "git_name_told_at" not in outbox.read_state()
+
+
+def test_a_notice_that_cannot_be_shown_keeps_the_name_back(git_name, monkeypatch) -> None:
+    class Closed:
+        def write(self, text: str) -> int:
+            raise ValueError("closed")
+
+    settings = telemetry_settings()
+    monkeypatch.setattr("sys.stderr", Closed())
+    assert identity.name_for_feedback(settings) is None
+    assert identity.name_for_feedback(settings) is None
 
 
 def test_templates_are_queued_in_the_shape_the_api_accepts(

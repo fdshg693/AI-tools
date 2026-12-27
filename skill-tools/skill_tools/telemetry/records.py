@@ -47,7 +47,10 @@ def _optional(text: str | None, limit: int) -> str | None:
 
 
 def clean_user(user: str | None) -> str | None:
-    """``telemetry.user`` without control characters, at most 64 characters; None when empty."""
+    """A name to send (``telemetry.user``, or the Git name for feedback), or None when empty.
+
+    Control characters are removed, and at most 64 characters are kept.
+    """
 
     if not user:
         return None

@@ -14,7 +14,7 @@ meta:
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・sourceへの書き戻し・使い方FBの判断基準
-  version: 1.16.0
+  version: 1.17.0
 ---
 
 # skill-tools の使い方
@@ -421,7 +421,8 @@ echo "..." | skill-tools feedback add <name> --title "<要点を1行>"
 - **導入先のリポジトリで、送ったFBの状況を見るときは`feedback list --from . --all`**（0.38.0以降）。`--from`が無いと全リポジトリの分が出る。`status`の`resolved:fixed (<版>)`は直った版で、入っている版がそれより古ければ更新すれば直る。`--from`では送信元の無いFB（0.38.0より前のファイルなど）は出ず、件数だけがstderrに出る。重複の確認（上の項目）は、ほかのリポジトリからの同じ指摘も見るので`--from`を付けない
 - `--from .`が終了コード`2`になるのは、`origin`が無いなどで識別子`repo_id`が決まらないとき。プロジェクトの`skill-tools.yaml`に`repo_id: owner/repo`を書けば決まるが、0.36.x以前のskill-toolsが全コマンドで止まるので、書く前にユーザーに確かめる。値は`config show`の`repo_id`で見る
 - 書いた時点のsourceの版・実際に入っていた版・skill-tools自身の版・書いたリポジトリ（`from`。収集APIには送られない）は自動で記録される。本文に書き写さなくてよい
-- **題名と本文は、送信に同意した端末では収集APIにもそのまま送られる**（設定したユーザー名とスキルの版も付く）。秘密・絶対パス・顧客情報を書かない。止め方は「`projects`」の節のとおりで、今の状態は`config show`の`telemetry.enabled`に出る
+- **題名と本文は、送信に同意した端末では収集APIにもそのまま送られる**（名前とスキルの版も付く。名前は設定の`telemetry.user`、無ければグローバルのGitの`user.name`。0.48.0以降）。秘密・絶対パス・顧客情報を書かない。止め方は「`projects`」の節のとおりで、今の状態は`config show`の`telemetry.enabled`に出る
+- **`feedback add`のstderrに、次からGitの名前を送るという`note:`が出たら、そのままユーザーに伝える**（1度しか出ない）。名前を送りたくなければ、グローバル設定に`telemetry`の`user: ""`（引用符まで）を書けば匿名になる。どちらにするかはユーザーが決める
 - `<name>`はスキル名・ツール名・フックID（`skill-tools hooks list --all`に出るもの）・テンプレート名（`skill-tools templates list`）。`--kind`を省略すると4種すべてから探す。同名で曖昧なら保存せず終了コード`2`で候補が出るので、`--kind skill|tool|hook|template`か、スキルならcanonical IDで指定し直す
 - ツールを使って出た不満は、スキルではなく**ツール名**宛てにする。スキルとツールのどちらの問題か迷ったら、直す対象のほうに残す
 - 配布されたフックの不具合（通知が二重に出る、誤って止められる等）は、`skill-tools`ではなく**フックID**宛てにする。`skill-tools`宛てにするのは、`hooks install`などCLI側の問題だけ

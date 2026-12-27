@@ -31,7 +31,7 @@ type: Plan Step
 
 - Step 1〜5 が `done` である
 - 定期実行の `skill-tools-live` が、予定された実行で 2 週続けて成功している
-- 最後に挙動を変えた版から 2 週間、互換性を壊す修正が要らなかった（2026-12-28 の時点では 0.47.0 で、早くても 2027-01-11。`plans/skill-tools-feedback-sender.md` の `send-git-name` で挙動を変える版をもう 1 つ出すので、起点はその版になる。その後に挙動を変えた版を出せば数え直す）
+- 最後に挙動を変えた版から 2 週間、互換性を壊す修正が要らなかった（2026-12-28 の時点では 0.48.0 で、早くても 2027-01-11。その後に挙動を変えた版を出せば数え直す）
 - 手元の `feedback list` と、ほかの端末から届いた記録（`infra/skill-tools-telemetry/README.md` の `just export`、または `feedback list --cloud`）に、未対応の不具合が無い
 
 | 決定                                         | 理由                                               |
