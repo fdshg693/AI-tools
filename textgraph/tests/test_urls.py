@@ -12,6 +12,7 @@ from test_scope import commit, git
 
 from textgraph.cli import main
 from textgraph.extract import extract_urls
+from textgraph.fetch import BROKEN, OK, UNVERIFIED, Verdict
 from textgraph.scope import DiffSpec, open_scopes
 from textgraph.urls import LocalRepositories, is_checkable
 
@@ -205,13 +206,6 @@ def test_text_output_counts_each_url_once(
     ]
 
 
-def test_without_dry_run_exits_two(git_repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["--path", str(git_repo), "urls"]) == 2
-    captured = capsys.readouterr()
-    assert captured.out == ""
-    assert "--dry-run" in captured.err
-
-
 GITHUB = "https://github.com/me"
 
 
@@ -316,3 +310,73 @@ def test_a_hooks_index_is_not_used_for_other_repositories(
 
 def test_a_repository_without_a_github_remote_answers_nothing(git_repo: Path) -> None:
     assert local(git_repo).has(f"{GITHUB}/lib/blob/main/gone.md") is None
+
+
+@pytest.fixture
+def answers(monkeypatch: pytest.MonkeyPatch) -> dict[str, Verdict]:
+    """Stand in for the network: URLs that are not in here are fine."""
+    known: dict[str, Verdict] = {}
+
+    def check(urls, **_: object) -> dict[str, Verdict]:
+        return {url: known.get(url, Verdict(OK)) for url in urls}
+
+    monkeypatch.setattr("textgraph.urls.check_urls", check)
+    return known
+
+
+def test_reports_broken_and_unverified_urls(
+    git_repo: Path, write, answers: dict[str, Verdict], capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(git_repo, "a.md", "https://ok.dev https://gone.dev\nhttps://busy.dev\n")
+    write(git_repo, "b.md", "https://gone.dev\n")
+    answers["https://gone.dev"] = Verdict(BROKEN, "HTTP 404")
+    answers["https://busy.dev"] = Verdict(UNVERIFIED, "HTTP 429")
+    assert main(["--path", str(git_repo), "urls"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == [
+        "a.md:1: https://gone.dev -> HTTP 404",
+        "b.md:1: https://gone.dev -> HTTP 404",
+        "1 broken URL",
+    ]
+    assert captured.err.splitlines() == [
+        "a.md:2: https://busy.dev -> HTTP 429",
+        "1 URL could not be verified (not counted as broken) - HTTP 429: 1",
+    ]
+    assert main(["--path", str(git_repo), "urls", "--json"]) == 1
+    gone = {"url": "https://gone.dev", "reason": "HTTP 404"}
+    assert json.loads(capsys.readouterr().out) == {
+        "findings": [{"source": "a.md", "line": 1, **gone}, {"source": "b.md", "line": 1, **gone}],
+        "unverified": [
+            {"source": "a.md", "line": 2, "url": "https://busy.dev", "reason": "HTTP 429"}
+        ],
+        "checked": 3,
+    }
+
+
+def test_unverified_urls_alone_exit_zero(
+    git_repo: Path, write, answers: dict[str, Verdict], capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(git_repo, "a.md", "https://busy.dev\n")
+    answers["https://busy.dev"] = Verdict(UNVERIFIED, "offline")
+    assert main(["--path", str(git_repo), "urls"]) == 0
+    assert capsys.readouterr().out == "0 broken URLs\n"
+
+
+def test_a_missing_file_is_broken_only_for_its_own_repository(
+    family: Path, write, answers: dict[str, Verdict], capsys: pytest.CaptureFixture[str]
+) -> None:
+    url = f"{GITHUB}/lib/blob/main/gone.md"
+    write(family, "b.md", f"{url}\n")
+    write(family / "lib", "b.md", f"{url}\n")
+    assert main(["--path", str(family), "urls", "--recurse-submodules"]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        f"lib/b.md:1: {url} -> no such file in this repository",
+        "1 broken URL",
+    ]
+
+
+@pytest.mark.parametrize("limit", ["0", "-1", "nan", "soon"])
+def test_rejects_a_bad_time_limit(git_repo: Path, limit: str) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--path", str(git_repo), "urls", f"--time-limit={limit}"])
+    assert exit_info.value.code == 2

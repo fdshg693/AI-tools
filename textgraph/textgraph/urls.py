@@ -14,6 +14,7 @@ from urllib.parse import unquote, urlsplit
 
 from .config import Config
 from .extract import extract_urls
+from .fetch import BROKEN, OK, UNVERIFIED, Verdict, check_urls
 from .scan import document_paths, is_under
 from .scope import Scope
 from .snapshot import GitError, GitTree, Snapshot, abs_path, is_checked_out, run_git, split_nul
@@ -57,6 +58,46 @@ def find_urls(scope: Scope, config: Config, under: Sequence[str] = ("",)) -> lis
         known = {place.url for place in before}
         places = [place for place in places if place.url not in known]
     return places
+
+
+def judge(
+    found: Sequence[tuple[Scope, Config, Sequence[UrlPlace]]], *, deadline: float | None = None
+) -> list[tuple[UrlPlace, Verdict]]:
+    """Each place, with its path from the first repository, and what its URL leads to."""
+    judged: list[tuple[UrlPlace, Verdict | None]] = []
+    for scope, config, places in found:
+        repositories = LocalRepositories(scope.after, config.url_default_branch)
+        # Per repository: a missing file is only broken for the repository itself.
+        known = {url: _verdict_from(repositories, url) for url in {place.url for place in places}}
+        judged += [(with_prefix(place, scope.prefix), known[place.url]) for place in places]
+    asked = check_urls(
+        [place.url for place, verdict in judged if verdict is None],
+        may_follow=is_checkable,
+        deadline=deadline,
+    )
+    return [(place, verdict or asked[place.url]) for place, verdict in judged]
+
+
+def _verdict_from(repositories: LocalRepositories, url: str) -> Verdict | None:
+    exists = repositories.has(url)
+    if exists is None:
+        return None
+    return Verdict(OK) if exists else Verdict(BROKEN, "no such file in this repository")
+
+
+def judged_to_json(judged: Sequence[tuple[UrlPlace, Verdict]]) -> dict[str, object]:
+    def rows(status: str) -> list[dict[str, object]]:
+        return [
+            {"source": place.source, "line": place.line, "url": place.url, "reason": verdict.reason}
+            for place, verdict in judged
+            if verdict.status == status
+        ]
+
+    return {
+        "findings": rows(BROKEN),
+        "unverified": rows(UNVERIFIED),
+        "checked": len({place.url for place, _ in judged}),
+    }
 
 
 def is_checkable(url: str) -> bool:
