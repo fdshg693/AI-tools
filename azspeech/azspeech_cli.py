@@ -127,7 +127,7 @@ def _document_from_file(args: argparse.Namespace) -> tuple[str, str]:
         )
     try:
         document = Path(args.ssml).read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise config.ConfigError(f"SSML ファイル {args.ssml} を読めません: {exc}") from exc
     found = _SSML_VOICE_RE.search(document)
     voice = found.group(1) if found else DEFAULT_VOICE
@@ -193,7 +193,7 @@ def _read_script(source: str) -> script.Script:
     else:
         try:
             text = Path(source).read_text(encoding="utf-8")
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             raise config.ConfigError(f"台本 {source} を読めません: {exc}") from exc
         name = source
     try:

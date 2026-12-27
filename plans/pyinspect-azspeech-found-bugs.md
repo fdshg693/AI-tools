@@ -3,7 +3,7 @@ type: Plan
 status: implementing-in-progress
 steps: # 上から実行順
   pyinspect-staging: done # pyinspect の後始末
-  azspeech-decoding: todo # azspeech の 3 か所の読み込み
+  azspeech-decoding: done # azspeech の 3 か所の読み込み
   wrap-up: todo
 ---
 
