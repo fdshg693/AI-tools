@@ -90,6 +90,15 @@ def test_bare_link_stays_relative_to_its_file(git_repo: Path, write) -> None:
     assert read(git_repo, "docs/a.md") == "[b](sub/c.md)\n"
 
 
+def test_extensionless_link_of_a_moved_file_to_a_page_that_stayed(git_repo: Path, write) -> None:
+    write(git_repo, "docs/a.md", "[b](b) and a longer text so that git can tell it apart\n")
+    write(git_repo, "docs/b.md", "b\n")
+    commit(git_repo)
+    move(git_repo, "docs/a.md", "docs/deep/a.md")
+    assert main(["--path", str(git_repo), "fix", "--changed", "--apply"]) == 0
+    assert read(git_repo, "docs/deep/a.md").startswith("[b](../b) ")
+
+
 def test_same_named_files_do_not_confuse_the_move(git_repo: Path, write) -> None:
     write(git_repo, "README.md", "[a](a/SKILL.md) [a](a/SKILL.md#x)\n")
     write(git_repo, "a/SKILL.md", "# X\nskill a\n")

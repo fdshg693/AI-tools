@@ -1,9 +1,9 @@
 ---
 type: Plan
-status: ready
+status: implementing-in-progress
 steps: # 上から実行順
-  add-tests: todo
-  wrap-up: todo
+  add-tests: done
+  wrap-up: paused # 報告済み。プランを削除してよいかの返事待ち
 ---
 
 # textgraph のリンク解決のテストの追加 実装プラン
@@ -65,4 +65,10 @@ steps: # 上から実行順
 
 ## 報告事項
 
+- `_outside_reason` が `disk_outside` を `top` でなく `tree` から読む変更には、テストを足していない。一緒に調べるリポジトリの `disk_outside` は、`scope.py` の `_recorded`・`_pointer` と `snapshot.py` の `_open_submodule` が親に合わせるので、`top` と `tree` で値が違う状況に届かない。後続の作業は無い。
+
 ## 完了記録
+
+- 足したテストは 5 件（`test_scope.py` に 4 件、`test_moves.py` に 1 件）。`_climb` などに届くよう、`check` は `--staged --recurse-submodules` で実行する（作業ツリーでは、先にディスクで見つかって終わる）。
+- 検証: 写しの中で表の「気づかなかった所」を 1 つずつ壊し、`disk_outside` 以外の 8 通りで、足したテストが落ちることを確かめた。`textgraph` のテストは全件通った。
+- 計画との差分: `test_check.py` は変えていない。入れ子のサブモジュールを作るフィクスチャを使うため、`test_scope.py` にまとめた。
