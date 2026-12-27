@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import stat
 import sys
@@ -22,7 +23,7 @@ import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -30,11 +31,18 @@ import yaml
 
 from ..catalog import _parse_skill_document
 from ..feedback import is_safe_name
-from ..feedback.records import STATUS_OPEN, default_title, render, utc_text
+from ..feedback.records import (
+    STATUS_OPEN,
+    STATUS_RESOLVED,
+    default_title,
+    render,
+    replace_file,
+    utc_text,
+)
 from ..fs_links import is_link_like
 from ..install.policy import BundlePolicy
 from ..install.unmanaged import directory_files
-from ..models import CatalogError, SkillRecord, SkillToolsError
+from ..models import CatalogError, ConfigError, SkillRecord, SkillToolsError
 from ..skill_md import FRONTMATTER
 
 PROPOSALS_DIR = "proposals"
@@ -42,6 +50,8 @@ RECORD_NAME = "proposal.md"
 FILES_DIR = "files"
 MAX_FILES = 200
 MAX_BYTES = 10_000_000
+RESOLUTIONS = ("registered", "declined", "duplicate")
+_FOLDER_RE = re.compile(r"\d{8}-\d{6}(?:-\d+)?")
 _REQUIRED_KEYS = frozenset({"id", "status", "name", "created", "files"})
 
 
@@ -169,6 +179,9 @@ class Proposal:
         value = self.frontmatter.get("from")
         return str(value).lower() if value else None
 
+    def to_json(self) -> dict[str, Any]:
+        return {**self.frontmatter, "reason": self.reason, "path": str(self.path)}
+
 
 def read_proposal(folder: Path) -> Proposal:
     record = folder / RECORD_NAME
@@ -185,6 +198,10 @@ def read_proposal(folder: Path) -> Proposal:
         raise SkillToolsError(f"not a proposal record: {record}")
     if not isinstance(data["files"], dict):
         raise SkillToolsError(f"not a proposal record: {record}: files must be a mapping")
+    # A hand-edited, unquoted time is read as a date.
+    data = {
+        key: value.isoformat() if isinstance(value, date) else value for key, value in data.items()
+    }
     return Proposal(folder, data, text[match.end() :])
 
 
@@ -200,6 +217,46 @@ def iter_proposals(root: Path) -> Iterator[Proposal]:
                 yield read_proposal(folder)
             except SkillToolsError as exc:
                 print(f"warning: {exc}", file=sys.stderr)
+
+
+def locate_proposal(root: Path, raw: str, cwd: Path) -> Path:
+    """The proposal folder named by ``raw`` (the folder, or its ``proposal.md``) below ``root``."""
+
+    path = Path(os.path.abspath(cwd / Path(raw).expanduser()))
+    if path.name == RECORD_NAME:
+        path = path.parent
+    base = Path(os.path.abspath(root)) / PROPOSALS_DIR
+    parts = path.relative_to(base).parts if path.is_relative_to(base) else ()
+    if len(parts) != 2 or not _FOLDER_RE.fullmatch(parts[1]):
+        raise ConfigError(f"not a proposal ({base}{os.sep}<skill name>{os.sep}<UTC time>): {raw}")
+    for item in (base, path.parent, path, path / RECORD_NAME):
+        if is_link_like(item):
+            raise ConfigError(f"refusing a proposal path through a link: {item}")
+    if not (path / RECORD_NAME).is_file():
+        raise ConfigError(f"no such proposal: {raw}")
+    return path
+
+
+def resolve_proposal(
+    proposal: Proposal,
+    *,
+    resolution: str,
+    canonical_id: str | None,
+    note: str | None,
+    now: datetime,
+) -> None:
+    """Write the outcome into ``proposal.md``; the reason and the copy are not changed."""
+
+    frontmatter = {
+        **proposal.frontmatter,
+        "status": STATUS_RESOLVED,
+        "resolution": resolution,
+        "canonical_id": canonical_id,
+        "note": note,
+        "resolved_at": utc_text(now),
+    }
+    replace_file(proposal.path / RECORD_NAME, render(frontmatter, proposal.reason))
+    proposal.frontmatter = frontmatter
 
 
 def _folders(parent: Path) -> list[Path]:

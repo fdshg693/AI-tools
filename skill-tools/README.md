@@ -80,7 +80,7 @@ index:
 | `config`      | `show` `explain` `init`                                                         | 解決済みの設定                                                            |
 | `self-update` | （単独）                                                                        | skill-tools 自身の更新                                                    |
 | `feedback`    | `add` `list` `resolve`                                                          | スキル・ツール・フック・テンプレートへのフィードバック                    |
-| `proposals`   | `add`                                                                           | 新しいスキルの登録の申請                                                  |
+| `proposals`   | `add` `list` `resolve`                                                          | 新しいスキルの登録の申請                                                  |
 
 ```powershell
 skill-tools skills install alpha

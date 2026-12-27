@@ -236,7 +236,7 @@ def _since(value: str | None) -> str | None:
         raise ConfigError(f"--since must be YYYY-MM-DD: {value!r}") from None
 
 
-def _sender(value: str | None, config, cwd: Path) -> str | None:
+def sender_filter(value: str | None, config, cwd: Path) -> str | None:
     """The ``repo_id`` that ``--from`` asks for; ``.`` must not fall back to everything."""
 
     if value is None:
@@ -266,7 +266,7 @@ def _source_versions(config) -> SourceVersions:
 def _command_feedback_list(args: argparse.Namespace, cwd: Path) -> int:
     since = _since(args.since)
     config = _load_runtime_config(args, cwd)
-    sender = _sender(args.sender, config, cwd)
+    sender = sender_filter(args.sender, config, cwd)
     records: list[FbRecord] = []
     without_sender = 0
     use_cloud = fetch_feedback_enabled() if args.cloud is None else args.cloud

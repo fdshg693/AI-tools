@@ -199,8 +199,9 @@ _REDACTED_OPTIONS = {
 _REDACTED_OUTPUT = {
     ("index", "search"): "[search output redacted]\n",
     ("feedback", "list"): "[feedback list output redacted]\n",
+    ("proposals", "list"): "[proposals list output redacted]\n",
 }
-"""Commands whose stdout quotes documents or feedback bodies."""
+"""Commands whose stdout quotes documents, feedback bodies, or the reasons of proposals."""
 
 
 def _redact_feedback_text(argv: Sequence[str]) -> list[str]:
@@ -228,7 +229,7 @@ def _redact_feedback_text(argv: Sequence[str]) -> list[str]:
 
 
 def _redacted_stdout(raw: Sequence[str], stdout: str) -> str:
-    """`index search` and `feedback list` print text taken from documents or feedback."""
+    """Replace the output of the commands in ``_REDACTED_OUTPUT``."""
 
     if not stdout:
         return stdout

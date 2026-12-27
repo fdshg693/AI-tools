@@ -28,7 +28,7 @@
 
 ## 終了コード
 
-終了コードは `0`（成功）、`2`（catalog / configuration / index、`skills install` で必須のフックを登録するエージェントが決まらない、プロジェクト台帳・イベント記録が読めない・不正、`projects forget` の対象が台帳に無い、`feedback resolve` の対象が FB ルートと、クラウドから取得した FB のフォルダ（`feedback-cloud/`）の外・FB ファイルの形でない・リンクを経由する、`feedback list` の `--since` の書式誤りと、`--from` の書式誤り・`--from .` で `repo_id` が決まらない、`feedback add` の名前不一致・曖昧・使用法エラー、および `proposals add` で申請できないフォルダ（`SKILL.md` が無い・不正、リンクを含む、上限を超える）・カタログにある名前・空の理由）、`3`（source）、`4`（install: skill・フック・テンプレートの配置と drift・tool install コマンド。`templates install` / `update` は、衝突が残るとほかのファイルを取り込んだうえで `4` を返します。`--dry-run` でも同じです）、`1`（`index build` での埋め込み API の失敗、`feedback add` の空本文、`feedback list --cloud` でクラウドの FB を読めない、FB ファイルの書き込み失敗などその他）です。`5` は `status --exit-code` と `doctor --exit-code` だけが返します。`status` では、要対応の entry（最新でない・drift・欠落など）があることを表します（[cli-reference.md](cli-reference.md#skill-tools-status)）。`doctor --exit-code` も同じ `5` を返し、必須の設定が足りない・確かめられない、または source に `device-setup.yaml` が無いことを表します（[doctor.md](doctor.md)）。導入コマンドの最後に出る設定不足の警告は、終了コードを変えません。`--all-projects` を付けた変更系コマンドは、全スコープを処理し終えてから、失敗したスコープの終了コードのうち最大の値で終わります（[projects.md](projects.md#全スコープへの操作--all-projects)）。
+終了コードは `0`（成功）、`2`（catalog / configuration / index、`skills install` で必須のフックを登録するエージェントが決まらない、プロジェクト台帳・イベント記録が読めない・不正、`projects forget` の対象が台帳に無い、`feedback resolve` の対象が FB ルートと、クラウドから取得した FB のフォルダ（`feedback-cloud/`）の外・FB ファイルの形でない・リンクを経由する、`feedback list` の `--since` の書式誤りと、`--from` の書式誤り・`--from .` で `repo_id` が決まらない、`feedback add` の名前不一致・曖昧・使用法エラー、および `proposals add` で申請できないフォルダ（`SKILL.md` が無い・不正、リンクを含む、上限を超える）・カタログにある名前・空の理由、`proposals list` の `--from` の誤り、`proposals resolve` の対象が申請でない・リンクを経由する・`--id` の過不足）、`3`（source）、`4`（install: skill・フック・テンプレートの配置と drift・tool install コマンド。`templates install` / `update` は、衝突が残るとほかのファイルを取り込んだうえで `4` を返します。`--dry-run` でも同じです）、`1`（`index build` での埋め込み API の失敗、`feedback add` の空本文、`feedback list --cloud` でクラウドの FB を読めない、FB ファイルの書き込み失敗などその他）です。`5` は `status --exit-code` と `doctor --exit-code` だけが返します。`status` では、要対応の entry（最新でない・drift・欠落など）があることを表します（[cli-reference.md](cli-reference.md#skill-tools-status)）。`doctor --exit-code` も同じ `5` を返し、必須の設定が足りない・確かめられない、または source に `device-setup.yaml` が無いことを表します（[doctor.md](doctor.md)）。導入コマンドの最後に出る設定不足の警告は、終了コードを変えません。`--all-projects` を付けた変更系コマンドは、全スコープを処理し終えてから、失敗したスコープの終了コードのうち最大の値で終わります（[projects.md](projects.md#全スコープへの操作--all-projects)）。
 
 ## Run logs
 
@@ -44,7 +44,7 @@ logs/
 - 入力と出力は別ファイルに分かれ、同じ連番（`0001.log` 同士）と各アイテムの `run` マーカーで紐づきます。通常は `logs/input/` だけを眺めれば十分で、対応する出力が必要なときだけ同じ番号の `logs/output/` を開きます。
 - `index search`結果のstdoutはライブ表示しますが、本文snippetを保存しないようrun logでは`[search output redacted]`に置き換えます。
 - `feedback add` も実行ログの対象です。`feedback add` の `--text`・`--title` と `feedback resolve` の `--note` の値は input ログでは `[feedback text redacted]` に置き換えます。`feedback list` の stdout は題名（本文の先頭行）を含むので、output ログでは `[feedback list output redacted]` に置き換えます。標準入力で渡した本文は引数に出ません。保存パス（stdout）は通常どおり残します。本文の正本は FB ファイルです。
-- `proposals add` の `--reason` の値も、input ログでは `[proposals text redacted]` に置き換えます。写したファイルの名前（stdout）は残します。
+- `proposals add` の `--reason` と `proposals resolve` の `--note` の値も、input ログでは `[proposals text redacted]` に置き換えます。写したファイルの名前（stdout）は残します。`proposals list` の stdout は題名（理由の先頭行）を含むので、output ログでは `[proposals list output redacted]` に置き換えます。
 - ローテーションはサイズのみで判定し、アイテム（1 回の実行）の途中では切りません。閾値を超える大きなアイテムは 1 件だけそのまま書き切ります。
 - ログの書き込みに失敗してもコマンドの結果や終了コードには影響しません。
 

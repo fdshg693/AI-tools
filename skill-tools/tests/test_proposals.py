@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -194,3 +195,128 @@ def test_proposals_are_not_listed_as_feedback(env, capsys) -> None:
     _add(env, capsys)
     assert main(["feedback", "list", "--config", str(env[2])], cwd=env[1]) == 0
     assert capsys.readouterr().out == "(no feedback)\n"
+
+
+ALPHA_ID = "plugins/one/skills/alpha/SKILL.md"
+
+
+def test_list_shows_open_proposals_and_filters_by_repository(env, capsys, tmp_path: Path) -> None:
+    mine = _add(env, capsys)
+    elsewhere = tmp_path / "plain"
+    elsewhere.mkdir()
+    assert _run(env, "add", str(env[3]), "--reason", "no repo", cwd=elsewhere) == 0
+    capsys.readouterr()
+
+    assert _run(env, "list") == 0
+    header, *rows = capsys.readouterr().out.splitlines()
+    assert header.split() == ["created", "name", "status", "from", "files", "title", "path"]
+    assert len(rows) == 2
+
+    assert _run(env, "list", "--from", ".", "--json") == 0
+    captured = capsys.readouterr()
+    (item,) = json.loads(captured.out)
+    assert "1 more without a recorded repository" in captured.err
+    assert (item["path"], item["from"]) == (str(mine), "me/app")
+    assert item["reason"] == "Any uv repo\n\nmore\n"
+
+    assert _run(env, "list", "--from", "other/repo") == 0
+    assert capsys.readouterr().out == "(no proposals)\n"
+    assert _run(env, "list", "--from", ".", cwd=elsewhere) == 2
+
+
+def test_list_goes_on_past_a_broken_record(env, capsys) -> None:
+    good = _add(env, capsys)
+    broken = _add(env, capsys)
+    (broken / "proposal.md").write_text("---\nid: [\n---\n", encoding="utf-8")
+    assert _run(env, "list") == 0
+    captured = capsys.readouterr()
+    assert str(good) in captured.out and str(broken) not in captured.out
+    assert "broken frontmatter" in captured.err
+
+
+def test_resolve_records_the_outcome_and_keeps_the_rest(env, capsys) -> None:
+    folder = _add(env, capsys)
+    before = read_proposal(folder)
+    copy = (folder / "files" / "SKILL.md").read_bytes()
+
+    argv = ["--as", "registered", "--id", ALPHA_ID, "--note", "renamed"]
+    assert _run(env, "resolve", str(folder / "proposal.md"), *argv) == 0
+
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == (f"{folder}\n", "")
+    after = read_proposal(folder)
+    assert after.reason == before.reason
+    assert (folder / "files" / "SKILL.md").read_bytes() == copy
+    assert (
+        after.frontmatter.items()
+        >= {
+            **before.frontmatter,
+            "status": "resolved",
+            "resolution": "registered",
+            "canonical_id": ALPHA_ID,
+            "note": "renamed",
+        }.items()
+    )
+    assert _run(env, "list") == 0
+    assert capsys.readouterr().out == "(no proposals)\n"
+    assert _run(env, "list", "--all") == 0
+    assert f"resolved:registered ({ALPHA_ID})" in capsys.readouterr().out
+
+
+def test_resolve_warns_about_an_id_outside_the_catalog(env, capsys) -> None:
+    folder = _add(env, capsys)
+    assert _run(env, "resolve", str(folder), "--as", "registered", "--id", "gamma") == 0
+    assert "gamma is not in the catalog" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("argv", [["--as", "registered"], ["--as", "declined", "--id", ALPHA_ID]])
+def test_resolve_refuses_a_wrong_use_of_id(env, capsys, argv: list[str]) -> None:
+    folder = _add(env, capsys)
+    assert _run(env, "resolve", str(folder), *argv) == 2
+    assert read_proposal(folder).status == "open"
+
+
+def test_resolve_refuses_paths_that_are_not_proposals(env, capsys, tmp_path: Path) -> None:
+    folder = _add(env, capsys)
+    outside = tmp_path / folder.name
+    outside.mkdir()
+    (outside / "proposal.md").write_bytes((folder / "proposal.md").read_bytes())
+    for path in (outside, folder.parent, folder / "files", folder.with_name("20000101-000000")):
+        assert _run(env, "resolve", str(path), "--as", "declined") == 2
+    if os.name != "nt":
+        link = folder.with_name("20000101-000000")
+        link.symlink_to(outside, target_is_directory=True)
+        assert _run(env, "resolve", str(link), "--as", "declined") == 2
+        assert "link" in capsys.readouterr().err.splitlines()[-1]
+
+
+def _install(env, *argv: str) -> int:
+    return main(["skills", *argv, "--config", str(env[2])], cwd=env[1])
+
+
+def test_a_proposal_registered_by_hand_can_be_adopted_where_it_was_made(env, capsys) -> None:
+    source, _, _, skill = env
+    folder = _add(env, capsys)
+    # What the maintainer does by hand after reading the copy.
+    registered = source / "plugins" / "one" / "skills" / "gamma"
+    (folder / "files").rename(registered)
+    canonical_id = "plugins/one/skills/gamma/SKILL.md"
+    assert _run(env, "resolve", str(folder), "--as", "registered", "--id", canonical_id) == 0
+    assert capsys.readouterr().err == ""
+
+    assert _install(env, "adopt", "gamma") == 0
+    assert canonical_id in capsys.readouterr().out
+    # A name that is registered now is refused.
+    assert _run(env, "add", str(skill), "--reason", "again") == 2
+
+
+def test_a_proposal_changed_before_registration_is_installed_over_the_original(env, capsys) -> None:
+    source, _, _, skill = env
+    folder = _add(env, capsys)
+    registered = source / "plugins" / "one" / "skills" / "gamma"
+    (folder / "files").rename(registered)
+    with (registered / "SKILL.md").open("a", encoding="utf-8") as stream:
+        stream.write("general\n")
+    assert _install(env, "adopt", "gamma") == 4
+    assert _install(env, "install", "--overwrite", "gamma") == 0
+    assert (skill / "SKILL.md").read_bytes() == (registered / "SKILL.md").read_bytes()
