@@ -82,8 +82,8 @@ type: Plan Step
 
 - [x] `notes list`・`notes show`
 - [x] `docs/repo-notes.md` と使い方スキル
-- [ ] `skills/plans/` のプランを書く
-- [ ] アンブレラの `plans/` のプランを書く
+- [x] `skills/plans/` のプランを書く
+- [x] アンブレラの `plans/` のプランを書く
 
 ## 進め方
 
@@ -94,3 +94,4 @@ type: Plan Step
 
 - 基準の文書だけを渡した判定（8 件）で、メモにすべきでない 5 件はすべて外れ、すべき 2 件は残った。1 件（公式文書の内容）は表の順番の矛盾で「本文」にもなったので、行を入れ替えた。一般論とリポジトリ固有の部分を分ける決まりと、案内の無いスキルには書かない決まりも足した。直した後の再判定はしていない。
 - `docs/repo-notes.md` に合わせ、`docs/safety.md`・`configuration.md`・`link-mode-and-store.md`・`upstream.md` にも 1 文ずつ足した。
+- 書いたプラン: `skills/plans/repo-notes-trial.md`（`7c13d0e`）と、アンブレラの `plans/skill-changelog-and-notes-upkeep.md`（`af58634`）。レビューは各 1 回受け、指摘を反映した。

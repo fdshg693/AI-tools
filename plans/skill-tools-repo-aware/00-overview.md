@@ -9,7 +9,7 @@ steps: # 上から実行順
   02-update-changes: done
   03-skill-proposals: done
   04-repo-notes-delivery: done
-  05-repo-notes-usage: in-progress
+  05-repo-notes-usage: done
   99-wrap-up: todo
 ---
 
