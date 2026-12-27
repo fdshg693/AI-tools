@@ -1,16 +1,13 @@
 ---
 type: Plan
 status: implementing-in-progress
-order: 1/2
-blocks:
-  - ../skill-tools-1-0/00-overview.md # Step 6（1.0.0 にする）は、本プランの完了後に着手する
 steps: # 上から実行順
   01-feedback-sender: done
   02-update-changes: done
   03-skill-proposals: done
   04-repo-notes-delivery: done
   05-repo-notes-usage: done
-  99-wrap-up: todo
+  99-wrap-up: paused # 削除してよいかの返事を待つ
 ---
 
 # skill-tools を導入先のリポジトリから使いやすくする 実装プラン - 概要

@@ -30,9 +30,8 @@ type: Plan Step
 次をすべて満たしたときだけ 1.0.0 にする。
 
 - Step 1〜5 が `done` である
-- [skill-tools-repo-aware](../skill-tools-repo-aware/00-overview.md) が完了している
 - 定期実行の `skill-tools-live` が、予定された実行で 2 週続けて成功している
-- 最後に挙動を変えた版から 2 週間、互換性を壊す修正が要らなかった
+- 最後に挙動を変えた版から 2 週間、互換性を壊す修正が要らなかった（2026-12-28 の時点では 0.46.0 で、早くても 2027-01-11。その後に挙動を変えた版を出せば数え直す）
 - 手元の `feedback list` と、ほかの端末から届いた記録（`infra/skill-tools-telemetry/README.md` の `just export`、または `feedback list --cloud`）に、未対応の不具合が無い
 
 | 決定                                         | 理由                                               |

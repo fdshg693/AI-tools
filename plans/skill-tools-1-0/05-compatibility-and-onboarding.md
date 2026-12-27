@@ -29,6 +29,7 @@ type: Plan Step
 - 新規: `tools/skill-tools/tests/test_compatibility.py`、`tests/fixtures/compat/` — 今の版と過去の版が書いたファイルの見本
 - 変更: `tools/skill-tools/skill_tools/config/parse.py` とそのテスト（下の未決定の結果による）
 - 変更: `tools/skill-tools/skill_tools/repo_tools/load.py`・`hooks/catalog.py` とそのテスト — 知らないキーの扱い
+- 変更（直すと決めた場合）: `tools/skill-tools/skill_tools/cli/feedback_cmd.py`・`cli/proposals_cmd.py`・`repo_identity.py`、`install/changes.py` と更新の処理、そのテスト
 - 変更: `maintenance/docs/skill-tools-contract.md` — source 側のファイルを変えるときの規則
 - 変更: `tools/skill-tools/README.md`・`AGENTS.md`・`CHANGELOG.md`・`pyproject.toml`、トップレベルと試験的なグループの `--help`（`skill_tools/cli/`）
 
@@ -44,8 +45,11 @@ type: Plan Step
 | 機能ごとに「安定」「試験的」を付け、約束は「安定」だけにする                                                | 新しい機能を直す余地を残す                                                                                                    |
 | 壊す変更は、少なくとも 1 つ前のマイナーで警告してから、メジャーで行う                                       | 利用者が直す時間を取れる                                                                                                      |
 
-- 「試験的」の候補は、導入から日が浅い `upstream`・`templates` の `bundle`・`needs`・`projects report`・`feedback list --cloud`（0.35.0。設定 `telemetry.fetch_feedback` と `--json` の `origin` を含む）と、[skill-tools-repo-aware](../skill-tools-repo-aware/00-overview.md) で足す機能（設定 `repo_id`・`repo_notes` を含む）。分類の案を作り、ユーザーに確認してから文書にする。
+- 「試験的」の候補は、導入から日が浅い `upstream`・`templates` の `bundle`・`needs`・`projects report`・`feedback list --cloud`（0.35.0。設定 `telemetry.fetch_feedback` と `--json` の `origin` を含む）と、0.37.0〜0.46.0 で足した導入先のリポジトリ向けの機能（設定 `repo_id`・`repo_notes`、`feedback list --from` と FB の `from`、更新時の変更点の表示と `skills diff`、`proposals`、`repo-notes/` の配布と書き戻し、`notes`）。分類の案を作り、ユーザーに確認してから文書にする。
 - 未決定: 知らない設定キーの扱い。（利用者の `skill-tools.yaml`）今は、新しいキーを足した設定を古い版で読むと全コマンドが止まる。警告にすると、`enabled` などの打ち間違いに気づきにくくなる。`telemetry` のように止める意図を含むキーはエラーのままにし、ほかを警告にする案を軸に決める。
+- 未決定: サブフォルダで実行したときの FB と申請の送信元（`from`）。`skill-tools.yaml` を読まないので、設定した `repo_id` ではなく `origin` の値になり、別名で隠した本当の名前が手元のファイルに残る（収集 API には送らない）。メモでは、読まれない設定に `repo_id` があれば「無し」として扱う（`repo_notes.py`）。FB と申請も同じにするかを、分類と一緒にユーザーに確認する。
+- 未決定: link で入れたスキルの変更点の表示。ほかのプロジェクトの更新や `store update` でストアが先に新しくなると、自分のプロジェクトの `skills update` は `unchanged` になり、変更点を出さずに版の記録だけを進める。記録した版から今の版までの CHANGELOG を出すかを、同じときに確認する。
+- 上の 2 件を直すなら挙動が変わるので、Step 6 の 2 週間の待ちより前に済ませる。
 - 見本のファイルは、今の版のコードで作ったものを固定する。テストの中で毎回作ると、形式を変えても気づけない。過去の版の見本は git の履歴の版で作る。
 - `getting-started.md` は GitHub source で始める（clone もキーも要らない）。`tools install` と `upstream` には local source が要ることを最後に書く。
 
@@ -56,6 +60,7 @@ type: Plan Step
 ## 作業単位
 
 - [ ] 安定・試験的の分類と、利用者の設定の知らないキーの扱いをユーザーに確認し、`compatibility.md` を書く
+- [ ] FB と申請の送信元、link の変更点の表示をどうするかをユーザーに確認し、直すと決めたものを直す
 - [ ] source 側のファイルの知らないキーを警告にし、`skill-tools-contract.md` に変更の規則を書く
 - [ ] 利用者の設定の知らないキーの扱いを、決めたとおりに直す
 - [ ] 見本のファイルと、それを読む互換性のテストを足す
