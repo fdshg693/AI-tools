@@ -443,7 +443,7 @@ def test_global_copilot_entry_uses_absolute_path_without_cwd(tmp_path) -> None:
 # --- a hook that cannot start ---------------------------------------------------
 
 # agent-hook-kit builds the same commands for its `snippet` and cannot import this package.
-# KIT/tests/test_cli.py holds the same values: change both.
+# KIT/tests/test_registration.py holds the same values: change both.
 GUARD = (
     "import os,sys;p=sys.argv[1];del sys.argv[0];sys.path[0]=os.path.dirname(p);"
     "os.path.isfile(p) or sys.exit('hook file not found: '+p);"
