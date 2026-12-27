@@ -11,7 +11,16 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from .check import AMBIGUOUS, MOVED, SUGGESTED, Finding, posix_relpath
-from .resolve import EXACT, UNRESOLVED, FileIndex, _join, _parent, _split_target, resolve_link
+from .resolve import (
+    EXACT,
+    IMPLIED_SUFFIX,
+    UNRESOLVED,
+    FileIndex,
+    _join,
+    _parent,
+    _split_target,
+    resolve_link,
+)
 from .scope import Scope
 
 # Written into a Markdown link as it is, any of these would end the target.
@@ -88,7 +97,7 @@ def _old_target(scope: Scope, path_part: str, origin: str) -> _Target | None:
 
 
 def _hits(path: str, files: FileIndex) -> bool:
-    return path in files or path in files.dirs or f"{path}.md" in files
+    return path in files or path in files.dirs or f"{path}{IMPLIED_SUFFIX}" in files
 
 
 def _new_path(scope: Scope, old: str, destinations: Mapping[str, str]) -> str | None:
@@ -97,9 +106,10 @@ def _new_path(scope: Scope, old: str, destinations: Mapping[str, str]) -> str | 
     before, after = scope.before.files, scope.after.files
     if old in before:
         return old if old in after else destinations.get(old)
-    if f"{old}.md" in before:
-        new = f"{old}.md" if f"{old}.md" in after else destinations.get(f"{old}.md")
-        return None if new is None else new.removesuffix(".md")
+    page = f"{old}{IMPLIED_SUFFIX}"
+    if page in before:
+        new = page if page in after else destinations.get(page)
+        return None if new is None else new.removesuffix(IMPLIED_SUFFIX)
     if old not in before.dirs or old in after.dirs:
         return old
     # A directory moved when everything that was moved out of it kept its

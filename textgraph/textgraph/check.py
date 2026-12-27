@@ -12,6 +12,7 @@ from .resolve import (
     EXACT,
     GIT_RENAME,
     GIT_RENAME_BASENAME,
+    IMPLIED_SUFFIX,
     UNIQUE_BASENAME,
     UNIQUE_SUFFIX,
     UNRESOLVED,
@@ -290,7 +291,7 @@ def find_elsewhere(tree: Snapshot, link: Link) -> tuple[Snapshot, str] | None:
 def _places(tree: Snapshot, link: Link) -> tuple[list[tuple[Snapshot, str]], str | None]:
     """Where the written path may lead: repositories, and paths inside them.
 
-    Source-relative first, then root-relative, each also with ``.md`` appended.
+    Source-relative first, then root-relative, each also with ``IMPLIED_SUFFIX`` appended.
     The second value is set when one of them cannot be looked up from here: it
     is the reason to call the link external if the others do not have it.
     """
@@ -302,7 +303,7 @@ def _places(tree: Snapshot, link: Link) -> tuple[list[tuple[Snapshot, str]], str
         return [], _outside_reason(tree, top, link)
     variants = [path_part]
     if not PurePosixPath(path_part).suffix:
-        variants.append(f"{path_part.rstrip('/')}.md")
+        variants.append(f"{path_part.rstrip('/')}{IMPLIED_SUFFIX}")
     places: list[tuple[Snapshot, str]] = []
     reason: str | None = None
     for start, start_dir in ((top, base), (tree, "")):
