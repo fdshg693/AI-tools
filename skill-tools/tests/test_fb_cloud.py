@@ -10,10 +10,18 @@ from subprocess import CompletedProcess, TimeoutExpired
 
 import pytest
 
-from skill_tools.config import cloud_feedback_dir
+from skill_tools.cli import main
+from skill_tools.config import (
+    cloud_feedback_dir,
+    fetch_feedback_enabled,
+    load_config,
+    telemetry_dir,
+    user_config_path,
+)
 from skill_tools.feedback import cloud
 from skill_tools.feedback.cloud import CloudFeedbackError, fetch_feedback, without_local_copies
 from skill_tools.feedback.records import FbRecord, iter_records, read_record, resolve_record
+from skill_tools.models import ConfigError
 
 INSTALL_ID = "11111111-1111-4111-8111-111111111111"
 OTHER_INSTALL = "22222222-2222-4222-8222-222222222222"
@@ -262,3 +270,182 @@ def test_a_stored_file_can_be_read_again(aws, root) -> None:
     [record] = fetch_feedback(root).records
     again = read_record(record.path, record.kind, record.folder)
     assert again == record
+
+
+# --- feedback list / resolve ------------------------------------------------
+
+
+@pytest.fixture
+def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_repo, write_config):
+    source = make_repo(tmp_path / "source")
+    config = write_config(tmp_path / "cfg.yaml", source, tmp_path / "index.json")
+    monkeypatch.setenv("SKILL_TOOLS_FB_DIR", str(tmp_path / "fb"))
+
+    def run(*args: str) -> int:
+        return main(["feedback", *args, "--config", str(config)], cwd=tmp_path)
+
+    return run
+
+
+def _write_global(text: str) -> None:
+    path = user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+FETCH = "telemetry: {fetch_feedback: true}\n"
+FAILED = CompletedProcess([], 253, b"", b"NoCredentials")
+
+
+@pytest.mark.parametrize(
+    ("config", "flags", "reads"),
+    [
+        (None, [], False),
+        ("telemetry: {enabled: true}\n", [], False),
+        (None, ["--no-cloud"], False),
+        (FETCH, ["--no-cloud"], False),
+        (FETCH, [], True),
+        (None, ["--cloud"], True),
+        ("telemetry: {fetch_feedback: false}\n", ["--cloud"], True),
+    ],
+)
+def test_the_table_is_read_only_when_asked(env, aws, capsys, config, flags, reads) -> None:
+    if config:
+        _write_global(config)
+    aws.items = [_item()]
+    assert env("add", "alpha", "--text", "mine") == 0
+    capsys.readouterr()
+    assert env("list", *flags) == 0
+    out = capsys.readouterr().out
+    assert len(aws.calls) == (1 if reads else 0)
+    assert "mine" in out
+    assert ("題名" in out) is reads
+    assert ("origin" in out.splitlines()[0]) is reads
+
+
+def test_ci_and_the_telemetry_switch_do_not_stop_reading(env, aws, monkeypatch) -> None:
+    monkeypatch.setenv("CI", "true")
+    _write_global(FETCH)  # SKILL_TOOLS_TELEMETRY_DISABLE is set for every test
+    assert env("list") == 0
+    assert len(aws.calls) == 1
+
+
+def test_a_failed_read_with_the_option_lists_nothing(env, aws, capsys) -> None:
+    _write_global(FETCH)
+    env("add", "alpha", "--text", "mine")
+    capsys.readouterr()
+    aws.result = FAILED
+    assert env("list", "--cloud") == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "NoCredentials" in captured.err
+    assert "aws login" in captured.err
+
+
+def test_a_failed_read_with_the_config_lists_local_feedback(env, aws, capsys) -> None:
+    _write_global(FETCH)
+    aws.items = [_item()]
+    env("add", "alpha", "--text", "mine")
+    env("list")
+    capsys.readouterr()
+    aws.result = FAILED
+    assert env("list") == 0
+    captured = capsys.readouterr()
+    assert "mine" in captured.out
+    assert "題名" not in captured.out  # stored by the run before, but maybe outdated
+    assert captured.err.count("warning:") == 1
+
+
+def test_filters_apply_to_cloud_feedback(env, aws, capsys) -> None:
+    aws.items = [_item(1), _item(2, kind="hook", folder="notify", target="notify", title="hook fb")]
+
+    def titles(*args: str) -> list[str]:
+        assert env("list", "--cloud", "--json", *args) == 0
+        return [item["title"] for item in json.loads(capsys.readouterr().out)]
+
+    assert sorted(titles()) == ["hook fb", "題名"]
+    assert titles("--kind", "hook") == ["hook fb"]
+    assert titles("alpha") == ["題名"]
+    assert titles("--since", "2026-09-22") == []
+
+
+def test_json_tells_where_feedback_comes_from(env, aws, capsys) -> None:
+    aws.items = [_item(user="me")]
+    env("add", "alpha", "--text", "mine")
+    capsys.readouterr()
+    assert env("list", "--cloud", "--json") == 0
+    items = {item["origin"]: item for item in json.loads(capsys.readouterr().out)}
+    assert set(items) == {"local", "cloud"}
+    assert (items["cloud"]["user"], items["cloud"]["install_id"]) == ("me", OTHER_INSTALL)
+    assert "install_id" not in items["local"]
+
+
+def test_a_sent_copy_stays_hidden_after_its_file_is_resolved(env, aws, capsys) -> None:
+    env("add", "alpha", "--text", "mine")
+    path = Path(capsys.readouterr().out.strip())
+    file_id = read_record(path, "skill", "alpha").frontmatter["id"]
+    aws.items = [_item(id=file_id, title="mine", body="mine")]
+    # The kind filter must not hide the local file the copy is matched with.
+    assert env("list", "--cloud", "--kind", "skill", "--json") == 0
+    assert [i["origin"] for i in json.loads(capsys.readouterr().out)] == ["local"]
+    assert env("resolve", str(path), "--as", "wontfix") == 0
+    capsys.readouterr()
+    assert env("list", "--cloud") == 0
+    assert capsys.readouterr().out == "(no feedback)\n"
+
+
+def test_an_older_copy_is_matched_without_creating_an_install_id(env, aws, capsys) -> None:
+    env("add", "alpha", "--text", "mine")
+    target = json.loads((env("list", "--json"), capsys.readouterr().out)[1].split("\n", 1)[1])[0]
+    aws.items = [_item(target=target["target"], body="mine", install_id=INSTALL_ID)]
+    assert env("list", "--cloud", "--json") == 0
+    assert len(json.loads(capsys.readouterr().out)) == 2
+    id_file = telemetry_dir() / "install_id"
+    assert not id_file.exists()
+    id_file.parent.mkdir(parents=True, exist_ok=True)
+    id_file.write_text(INSTALL_ID, encoding="utf-8")
+    assert env("list", "--cloud", "--json") == 0
+    assert [i["origin"] for i in json.loads(capsys.readouterr().out)] == ["local"]
+
+
+def test_cloud_feedback_can_be_resolved(env, aws, capsys, root) -> None:
+    aws.items = [_item()]
+    env("list", "--cloud", "--json")
+    path = json.loads(capsys.readouterr().out)[0]["path"]
+    assert env("resolve", path, "--as", "fixed", "--fixed-in", "1.3.0") == 0
+    capsys.readouterr()
+    env("list", "--cloud")
+    assert capsys.readouterr().out == "(no feedback)\n"
+    env("list", "--cloud", "--all")
+    assert "resolved:fixed" in capsys.readouterr().out
+    outside = root.parent / "skills" / "alpha" / Path(path).name
+    outside.parent.mkdir(parents=True)
+    outside.write_text("x", encoding="utf-8")
+    assert env("resolve", str(outside), "--as", "invalid") == 2
+
+
+def test_skipped_records_are_counted_not_quoted(env, aws, capsys) -> None:
+    aws.items = [_item(folder="../secret"), _item(2)]
+    assert env("list", "--cloud") == 0
+    err = capsys.readouterr().err
+    assert "skipped 1 unusable" in err
+    assert "secret" not in err
+
+
+def test_the_setting_is_global_only_and_checked(tmp_path: Path) -> None:
+    assert fetch_feedback_enabled() is False
+    _write_global("telemetry: {fetch_feedback: 'yes'}\n")
+    with pytest.raises(ConfigError, match="fetch_feedback"):
+        load_config(cwd=tmp_path)
+    _write_global("{}\n")
+    (tmp_path / "skill-tools.yaml").write_text(FETCH, encoding="utf-8")
+    load_config(cwd=tmp_path)
+    assert fetch_feedback_enabled() is False
+
+
+def test_config_show_prints_the_setting_and_the_folder(env, tmp_path, capsys, root) -> None:
+    _write_global(FETCH)
+    assert main(["config", "show", "--config", str(tmp_path / "cfg.yaml")], cwd=tmp_path) == 0
+    out = capsys.readouterr().out
+    assert "telemetry.fetch_feedback: true" in out
+    assert f"telemetry.cloud_feedback: {root}" in out

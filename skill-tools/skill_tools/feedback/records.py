@@ -15,7 +15,7 @@ import re
 import sys
 import tempfile
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -110,12 +110,19 @@ class FbRecord:
         value = self.frontmatter.get("version")
         return None if value is None else str(value)
 
+    @property
+    def origin(self) -> str:
+        """``cloud`` for feedback fetched from the maintainer's table, else ``local``."""
+
+        return "cloud" if self.frontmatter.get("origin") == "cloud" else "local"
+
     def to_json(self) -> dict[str, Any]:
         payload = {key: _plain(self.frontmatter.get(key)) for key in FRONTMATTER_KEYS}
         payload["kind"] = self.kind
         payload["target"] = self.target
         payload["status"] = self.status
-        for key in ("resolution", "fixed_in", "note", "resolved_at"):
+        payload["origin"] = self.origin
+        for key in ("resolution", "fixed_in", "note", "resolved_at", "user", "install_id"):
             if key in self.frontmatter:
                 payload[key] = _plain(self.frontmatter[key])
         payload["current_version"] = self.current_version
@@ -207,19 +214,19 @@ def iter_records(root: Path, kind: str | None = None) -> Iterator[FbRecord]:
                     print(f"warning: could not read feedback file {path}: {exc}", file=sys.stderr)
 
 
-def locate(root: Path, raw: str, cwd: Path) -> tuple[Path, str, str]:
-    """Validate a path given to `feedback resolve`: ``(path, kind, folder)`` inside the FB root."""
+def locate(roots: Sequence[Path], raw: str, cwd: Path) -> tuple[Path, str, str]:
+    """Validate a path given to `feedback resolve`: ``(path, kind, folder)`` inside one of ``roots``."""
 
     candidate = Path(raw).expanduser()
     if not candidate.is_absolute():
         candidate = cwd / candidate
     candidate = Path(os.path.abspath(candidate))
-    base = Path(os.path.abspath(root))
-    try:
-        relative = candidate.relative_to(base)
-    except ValueError:
-        raise ConfigError(f"not inside the feedback root {base}: {raw}") from None
-    parts = relative.parts
+    bases = [Path(os.path.abspath(root)) for root in roots]
+    base = next((base for base in bases if candidate.is_relative_to(base)), None)
+    if base is None:
+        places = " or ".join(map(str, bases))
+        raise ConfigError(f"not inside the feedback root {places}: {raw}")
+    parts = candidate.relative_to(base).parts
     if len(parts) != 3 or parts[0] not in _DIR_KINDS or not FB_FILE_RE.match(parts[2]):
         raise ConfigError(
             f"not a feedback file (<root>/{'|'.join(_DIR_KINDS)}/<name>/<stamp>-fb.md): {raw}"

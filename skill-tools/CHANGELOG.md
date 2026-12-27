@@ -8,6 +8,14 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.35.0 - 2026-12-27
+
+### Added
+
+- `feedback list --cloud` で、収集 API に届いたフィードバックも手元の分と合わせて一覧できる。グローバル設定に `telemetry: {fetch_feedback: true}` を書くと毎回読む（`--no-cloud` でその回だけ止める）。AWS CLI のログインと、保存先のテーブルを読む権限が要る。既定では今までどおり手元の分だけを出し、通信しない。**`fetch_feedback` を書いたグローバル設定では、0.34.x 以前の skill-tools は全コマンドが終了コード 2 になる。** [docs/telemetry.md](docs/telemetry.md)
+- `feedback list --json` の各項目に `origin`（`local` / `cloud`）を足した。
+- `feedback resolve` が、取得したクラウドのフィードバックのファイルも受け付ける（印が付くのはこの端末だけ）。
+
 ## 0.34.3 - 2026-12-27
 
 ### Changed

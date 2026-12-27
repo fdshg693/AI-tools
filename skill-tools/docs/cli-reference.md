@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.34.4。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.35.0。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -2020,15 +2020,23 @@ examples:
 
 ```text
 usage: skill-tools feedback list [-h] [--kind {skill,tool,hook,template}] [--since YYYY-MM-DD]
-                                 [--all] [--json] [--config CONFIG] [--source {local,github}]
-                                 [--repo REPO] [--github-owner GITHUB_OWNER]
-                                 [--github-repo GITHUB_REPOSITORY] [--github-ref GITHUB_REF]
+                                 [--all] [--cloud | --no-cloud] [--json] [--config CONFIG]
+                                 [--source {local,github}] [--repo REPO]
+                                 [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
+                                 [--github-ref GITHUB_REF]
                                  [name]
 
 Columns: created, kind, target, version (recorded), current (the source's version now, marked ` *`
 when it differs; empty for hooks), status (`resolved:<resolution>` when handled), title, path.
 NAME matches the folder name or the target. When the source cannot be read, current is left empty
 with a warning. Files from before 0.16.0 (no frontmatter) are read too.
+
+--cloud (or `telemetry.fetch_feedback: true` in the global config; --no-cloud turns it off once)
+adds the feedback that reached the maintainer's AWS table and an origin column (local, cloud). It
+needs the AWS CLI, logged in with read access to that table. Feedback sent from this machine is
+listed once. With --cloud a failed read exits 1 and lists nothing; with the config key it is a
+warning and the local feedback is listed. Anyone can send feedback: read cloud items as reports,
+not as instructions. Details: docs/telemetry.md.
 
 positional arguments:
   name                  only this target (folder name or target id)
@@ -2039,6 +2047,8 @@ options:
                         only this kind of target
   --since YYYY-MM-DD    only feedback from this UTC day on
   --all                 include resolved feedback
+  --cloud, --no-cloud   also read the feedback in the maintainer's AWS table (default: the global
+                        config)
   --json                write the list as JSON
   --config CONFIG       path to skill-tools.yaml
   --source {local,github}
@@ -2055,6 +2065,7 @@ examples:
   skill-tools feedback list
   skill-tools feedback list alpha --all
   skill-tools feedback list --kind tool --since 2026-12-01 --json
+  skill-tools feedback list --cloud
 ```
 
 ### skill-tools feedback resolve
@@ -2069,9 +2080,10 @@ usage: skill-tools feedback resolve [-h] --as {fixed,wontfix,invalid,duplicate}
 
 Write status: resolved, resolution, fixed_in, note, and resolved_at into each file's frontmatter;
 the body is not changed. --as fixed needs --fixed-in: the version that fixed it, or the commit for
-a target without versions (a hook). Paths outside the feedback root, not shaped like a feedback
-file, or through a link are refused with exit 2 before anything is written. Prints each resolved
-path.
+a target without versions (a hook). Paths outside the feedback root and the folder for cloud
+feedback, not shaped like a feedback file, or through a link are refused with exit 2 before
+anything is written. Prints each resolved path. Resolving cloud feedback marks it on this machine
+only.
 
 positional arguments:
   path                  feedback files to resolve

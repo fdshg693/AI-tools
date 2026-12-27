@@ -161,6 +161,20 @@ def projects_recording_enabled() -> tuple[bool, str]:
     return record, "global config"
 
 
+def fetch_feedback_enabled() -> bool:
+    """``telemetry.fetch_feedback`` of the global config file; False when that is unreadable.
+
+    What turns sending off (``telemetry.enabled``, ``CI``, the environment) has no effect here.
+    """
+
+    path = user_config_path()
+    try:
+        data = _load_yaml(path) if path.is_file() else {}
+        return _parse_telemetry(data.get("telemetry")).fetch_feedback
+    except (ConfigError, OSError):
+        return False
+
+
 def telemetry_settings() -> TelemetrySettings:
     """Whether usage records are sent, and the user, endpoint, and key they are sent with.
 

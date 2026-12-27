@@ -117,6 +117,7 @@ hooks:
 # telemetry:
 #   enabled: true
 #   user: your-name
+#   fetch_feedback: true   # `feedback list` also reads the maintainer's AWS table (0.35.0; needs access)
 
 # What `skill-tools doctor` checks on this device. Read only from the global config file;
 # skill-tools 0.20.x and older stop on this key, so update skill-tools first.

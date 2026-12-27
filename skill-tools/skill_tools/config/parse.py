@@ -338,7 +338,7 @@ def _parse_telemetry(data: object) -> TelemetryConfig:
         return TelemetryConfig()
     if not isinstance(data, dict):
         raise ConfigError("telemetry must be a mapping")
-    unknown = set(data) - {"enabled", "user", "endpoint"}
+    unknown = set(data) - {"enabled", "user", "endpoint", "fetch_feedback"}
     if unknown:
         names = ", ".join(sorted(map(str, unknown)))
         raise ConfigError(f"telemetry contains unknown keys: {names}")
@@ -348,12 +348,15 @@ def _parse_telemetry(data: object) -> TelemetryConfig:
     user = data.get("user")
     if user is not None and not isinstance(user, str):
         raise ConfigError("telemetry.user must be a string")
+    fetch = data.get("fetch_feedback", False)
+    if not isinstance(fetch, bool):
+        raise ConfigError("telemetry.fetch_feedback must be true or false")
     endpoint = data.get("endpoint")
     if endpoint is None:
-        return TelemetryConfig(enabled, user)
+        return TelemetryConfig(enabled, user, fetch_feedback=fetch)
     if not isinstance(endpoint, str) or not is_http_url(endpoint):
         raise ConfigError("telemetry.endpoint must be an http(s) URL")
-    return TelemetryConfig(enabled, user, endpoint)
+    return TelemetryConfig(enabled, user, endpoint, fetch)
 
 
 def _parse_doctor(data: object) -> DoctorConfig:

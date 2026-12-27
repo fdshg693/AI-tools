@@ -10,6 +10,8 @@ from pathlib import Path
 
 from ..config import (
     FB_DIR_ENV,
+    cloud_feedback_dir,
+    fetch_feedback_enabled,
     LAYER_LABELS,
     create_source,
     doctor_settings,
@@ -209,6 +211,8 @@ def _command_config_show(args: argparse.Namespace, cwd: Path, scope: InstallScop
     print(f"telemetry.user: {clean_user(telemetry.user) or '(not set)'}")
     print(f"telemetry.endpoint: {telemetry.endpoint}")
     print(f"telemetry.outbox: {pending_count()} waiting in {outbox_dir()}")
+    print(f"telemetry.fetch_feedback: {'true' if fetch_feedback_enabled() else 'false'}")
+    print(f"telemetry.cloud_feedback: {cloud_feedback_dir()}")
     doctor = doctor_settings()
     print(f"doctor.profile: {doctor.profile or '(not set)'}")
     print(f"doctor.skip: {', '.join(doctor.skip) or '(none)'}")

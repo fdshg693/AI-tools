@@ -67,8 +67,7 @@ type: Plan Step
 
 ## 作業単位
 
-- [ ] `resolve` が `feedback-cloud/` も受け付けるようにする（`--help`・`safety.md`・版・CHANGELOG を含む）
-- [ ] 設定・オプション・一覧への統合と、その文書（版と CHANGELOG を含む）
+- [x] 設定・オプション・一覧への統合と `resolve` の対応、その文書（0.35.0。`resolve` だけ先に出しても使い道が無いので、1 つにまとめた）
 - [ ] 使い方スキル（`tools/`）
 - [ ] アンブレラの文書（ポインタの更新と一緒にコミットする）
 
@@ -77,4 +76,4 @@ type: Plan Step
 - **実行主体**: メイン。
 - 検証（自動）: `uv run --package skill-tools pytest skill-tools/tests`。上の表の全マス、`--cloud` と設定の優先順位、既定で `aws` を呼ばないこと、プロジェクトの設定に書いても無視されることをテストする。
 - 検証（実物）: ログインした端末で `skill-tools feedback list --cloud --all` を実行し、`infra/skill-tools-telemetry` の `just export` の FB と件数を突き合わせる（重複と飛ばした分を除く）。日本語の本文が読めることも見る。続けて、認証情報を外した状態で上の表の失敗時の動作を確かめる。
-- `just export` は共有の state に接続するので、実行の前にユーザーに伝える。
+- 実物での結果（2026-12-27）: テーブルの FB 35 件をすべて保存し、17 件を `cloud` として表示した。除いた 18 件には、どれも同じ対象の手元のファイルがある。件数は `just export` ではなく、テーブルの件数の取得（`--select COUNT`）と突き合わせた（共有の state に接続しないため）。認証情報を外すと、`--cloud` は終了コード 1、設定だけのときは警告と手元の分になった。

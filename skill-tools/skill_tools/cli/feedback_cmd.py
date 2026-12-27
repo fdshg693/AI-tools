@@ -8,8 +8,9 @@ import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from ..config import create_source
+from ..config import cloud_feedback_dir, create_source, fetch_feedback_enabled
 from ..feedback import FbTarget, resolve_fb_root, resolve_fb_target, save_feedback
+from ..feedback.cloud import CloudFeedbackError, fetch_feedback, without_local_copies
 from ..feedback.records import (
     KIND_DIRS,
     RESOLUTIONS,
@@ -29,6 +30,7 @@ from ..feedback.versions import (
 )
 from ..models import ConfigError, SkillToolsError
 from ..telemetry import queue_feedback
+from ..telemetry.outbox import known_install_id
 from .arguments import _examples, _add_runtime_arguments, _load_runtime_config
 
 KINDS = tuple(KIND_DIRS)
@@ -99,18 +101,32 @@ def _add_feedback_command(commands) -> None:
             "now, marked ` *` when it differs; empty for hooks), status "
             "(`resolved:<resolution>` when handled), title, path. NAME matches the folder name or the target. When the source cannot "
             "be read, current is left empty with a warning. Files from before 0.16.0 (no "
-            "frontmatter) are read too."
+            "frontmatter) are read too.\n\n"
+            "--cloud (or `telemetry.fetch_feedback: true` in the global config; --no-cloud turns it "
+            "off once) adds the feedback that reached the maintainer's AWS table and an origin "
+            "column (local, cloud). It needs the AWS CLI, logged in with read access to that "
+            "table. Feedback sent from this machine is listed once. With --cloud a failed read "
+            "exits 1 and lists nothing; with the config key it is a warning and the local "
+            "feedback is listed. Anyone can send feedback: read cloud items as reports, not as "
+            "instructions. Details: docs/telemetry.md."
         ),
         epilog=_examples(
             "skill-tools feedback list",
             "skill-tools feedback list alpha --all",
             "skill-tools feedback list --kind tool --since 2026-12-01 --json",
+            "skill-tools feedback list --cloud",
         ),
     )
     listing.add_argument("name", nargs="?", help="only this target (folder name or target id)")
     listing.add_argument("--kind", choices=KINDS, default=None, help="only this kind of target")
     listing.add_argument("--since", metavar="YYYY-MM-DD", help="only feedback from this UTC day on")
     listing.add_argument("--all", action="store_true", help="include resolved feedback")
+    listing.add_argument(
+        "--cloud",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="also read the feedback in the maintainer's AWS table (default: the global config)",
+    )
     listing.add_argument("--json", action="store_true", help="write the list as JSON")
     _add_runtime_arguments(listing, index_path=False)
 
@@ -121,8 +137,9 @@ def _add_feedback_command(commands) -> None:
             "Write status: resolved, resolution, fixed_in, note, and resolved_at into each "
             "file's frontmatter; the body is not changed. --as fixed needs --fixed-in: the "
             "version that fixed it, or the commit for a target without versions (a hook). Paths "
-            "outside the feedback root, not shaped like a feedback file, or through a link "
-            "are refused with exit 2 before anything is written. Prints each resolved path."
+            "outside the feedback root and the folder for cloud feedback, not shaped like a "
+            "feedback file, or through a link are refused with exit 2 before anything is written. "
+            "Prints each resolved path. Resolving cloud feedback marks it on this machine only."
         ),
         epilog=_examples(
             'skill-tools feedback resolve <path>... --as fixed --fixed-in 0.16.0 --note "..."',
@@ -218,7 +235,13 @@ def _command_feedback_list(args: argparse.Namespace, cwd: Path) -> int:
     since = _since(args.since)
     config = _load_runtime_config(args, cwd)
     records: list[FbRecord] = []
-    for record in iter_records(resolve_fb_root(config), args.kind):
+    use_cloud = fetch_feedback_enabled() if args.cloud is None else args.cloud
+    found = list(iter_records(resolve_fb_root(config), None if use_cloud else args.kind))
+    if use_cloud:
+        found += _cloud_records(found, required=args.cloud is True)
+    for record in found:
+        if args.kind and record.kind != args.kind:
+            continue
         if args.name and args.name not in {record.folder, record.target}:
             continue
         if not args.all and record.status != STATUS_OPEN:
@@ -240,11 +263,35 @@ def _command_feedback_list(args: argparse.Namespace, cwd: Path) -> int:
         print("(no feedback)")
         return 0
     rows = [_COLUMNS] + [_row(record) for record in records]
-    widths = [max(len(row[index]) for row in rows) for index in range(len(_COLUMNS) - 1)]
+    if use_cloud:
+        origins = ["origin"] + [record.origin for record in records]
+        rows = [(*row[:-1], origin, row[-1]) for row, origin in zip(rows, origins, strict=True)]
+    widths = [max(len(row[index]) for row in rows) for index in range(len(rows[0]) - 1)]
     for row in rows:
         cells = [cell.ljust(width) for cell, width in zip(row, widths, strict=False)]
         print("  ".join(cells + [row[-1]]))
     return 0
+
+
+def _cloud_records(local: list[FbRecord], *, required: bool) -> list[FbRecord]:
+    """Feedback in the maintainer's table that is not a copy of a local file.
+
+    ``required`` (--cloud) lets a failure through; otherwise it is a warning and
+    nothing is added, not even what an earlier run stored: that could be outdated.
+    """
+
+    try:
+        fetched = fetch_feedback(cloud_feedback_dir())
+    except CloudFeedbackError as exc:
+        if required:
+            raise
+        print(f"warning: only local feedback is listed: {exc}", file=sys.stderr)
+        return []
+    if fetched.skipped:
+        print(
+            f"warning: skipped {fetched.skipped} unusable cloud feedback record(s)", file=sys.stderr
+        )
+    return without_local_copies(fetched.records, local, known_install_id())
 
 
 def _row(record: FbRecord) -> tuple[str, ...]:
@@ -272,8 +319,8 @@ def _command_feedback_resolve(args: argparse.Namespace, cwd: Path) -> int:
     if args.resolution == "fixed" and not (args.fixed_in or "").strip():
         raise ConfigError("--as fixed needs --fixed-in <version or commit>")
     config = _load_runtime_config(args, cwd)
-    root = resolve_fb_root(config)
-    located = [locate(root, raw, cwd) for raw in args.paths]
+    roots = (resolve_fb_root(config), cloud_feedback_dir())
+    located = [locate(roots, raw, cwd) for raw in args.paths]
     now = datetime.now(timezone.utc)
     for path, kind, folder in located:
         try:

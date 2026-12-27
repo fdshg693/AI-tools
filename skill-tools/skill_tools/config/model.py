@@ -69,6 +69,8 @@ class TelemetryConfig:
     enabled: bool = False
     user: str | None = None
     endpoint: str = DEFAULT_TELEMETRY_ENDPOINT
+    fetch_feedback: bool = False
+    """``feedback list`` also reads the maintainer's table. Independent of ``enabled`` (sending)."""
 
 
 DOCTOR_PROFILES = ("owner",)
