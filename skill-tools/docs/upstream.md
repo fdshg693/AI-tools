@@ -37,7 +37,7 @@ manifest に記録したファイルごとに、配置先のファイル・sourc
   - フォルダの直下の Markdown 以外のファイル。`.env` などは名前も出しません。
   - link 方式と `--global` のスキルにあるメモ。1 つのコピーを複数のリポジトリで使うので、source のスキルのフォルダに直接書きます。
   - 自分の `repo_id` が決まらないとき（[repo_notes](configuration.md#repo_notes)）のすべてのメモ。
-- **書き戻したメモは source の一部になり、push すれば source を読める全員に見えます。** フォルダ名になるリポジトリ名も同じです。秘密や、公開できない名前を書きません。名前を出せないリポジトリでは、`repo_id` に別名を付けます。
+- **書き戻したメモは source の一部になり、push すれば source を読める全員に見えます。** フォルダ名になるリポジトリ名も同じです。秘密や、公開できない名前を書きません。名前を出せないリポジトリでは、`repo_id` に別名を付けます。メモにしてよい内容かは、先に [repo-notes.md](repo-notes.md) の基準で確かめます。
 - 書き戻せるのは、設定中の local source から入れた entry だけです。別の source から入れた entry、GitHub source の entry は終了コード `3` で、`--patch` を案内します。
 - 書き戻した後は manifest のハッシュを付け直すので、その配置先は「source と同じ」状態として管理下に残り、次の `skills update` は drift で止まりません。
 - **リンク方式（`--mode link`）のスキル**は、編集が入っているのはストアのコピーです。ストアのコピーを source へ書き戻し、ストアの記録を付け直します（プロジェクトの entry は変わりません）。同じストアを指すすべてのプロジェクトが drift から外れます（[link-mode-and-store.md](link-mode-and-store.md)）。

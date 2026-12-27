@@ -182,7 +182,7 @@ repo_id: example/my-app
 
 ## repo_notes
 
-スキルのフォルダの `repo-notes/<repo_id>/` には、そのリポジトリで使って分かったこと（リポジトリごとのメモ）が Markdown で入っていることがあります。`skills install` などは、既定では自分の [`repo_id`](#repo_id) の分だけを入れます。ほかのリポジトリの分も入れるときに `repo_notes.include` を書きます。試験的な機能です。
+スキルのフォルダの `repo-notes/<repo_id>/` には、そのリポジトリで使って分かったこと（リポジトリごとのメモ）が Markdown で入っていることがあります。`skills install` などは、既定では自分の [`repo_id`](#repo_id) の分だけを入れます。ほかのリポジトリの分も入れるときに `repo_notes.include` を書きます。メモを使ってよい場面と書き方は [repo-notes.md](repo-notes.md)。試験的な機能です。
 
 ```yaml
 repo_notes:

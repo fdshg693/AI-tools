@@ -104,6 +104,7 @@ skill-tools skills sync --help
 - [docs/safety.md](docs/safety.md) — transaction・journal・manifest schema・終了コード・Run logs
 - [docs/upstream.md](docs/upstream.md) — 配置先で直したスキル・フックを source へ書き戻す `upstream`（3 者比較・衝突・`--patch`）と、ツールを source で直接直す流れ（`tools reinstall`）
 - [docs/proposals.md](docs/proposals.md) — 導入先で作ったスキルの登録の申請（`proposals`）と、登録する側・申請元の手順
+- [docs/repo-notes.md](docs/repo-notes.md) — リポジトリごとのメモ（`repo-notes/`・`notes`）を使ってよい場面・書き方・棚卸し
 - [docs/lockfile.md](docs/lockfile.md) — コミットできる lockfile `skill-tools.lock`・`skills sync --locked`・`skills installed --check-lock`
 - [docs/templates.md](docs/templates.md) — テンプレートの導入・更新・衝突の解決と、その記録 `skill-tools.templates.lock`
 - [docs/projects.md](docs/projects.md) — プロジェクト台帳（どのプロジェクトに入れたか）・操作の記録・`projects` サブコマンド・インストール数の集計（`projects report`）
