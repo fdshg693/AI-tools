@@ -7,7 +7,7 @@ import {
   ConfigError,
   readPackageVersion,
 } from './config.js';
-import { tryExpandPrompt, AtError } from './at-path.js';
+import { tryExpandPrompt, AtError, type PromptExpansionResult } from './at-path.js';
 import { parseFullContentNames } from './files.js';
 import { runPrompt, RunnerError } from './runner.js';
 import { normalizeError, AimError } from './errors.js';
@@ -43,7 +43,34 @@ export interface CliOptions {
   'session-id'?: string;
   'thread-id'?: string;
   'full-content-names'?: string;
+  'no-expand'?: boolean;
   positionals: string[];
+}
+
+const CLI_OPTIONS = {
+  help: { type: 'boolean', short: 'h' },
+  version: { type: 'boolean', short: 'v' },
+  'list-models': { type: 'boolean' },
+  'ai-help': { type: 'boolean' },
+  cost: { type: 'boolean' },
+  model: { type: 'string', short: 'm' },
+  prompt: { type: 'string', short: 'p', multiple: true },
+  parallel: { type: 'boolean' },
+  jobs: { type: 'string' },
+  format: { type: 'string' },
+  'trace-tool': { type: 'string' },
+  'session-id': { type: 'string' },
+  'thread-id': { type: 'string' },
+  'full-content-names': { type: 'string' },
+  'no-expand': { type: 'boolean' },
+} as const;
+
+/**
+ * オプションの書き方（`--name`・`--name=値`・`-m`・`--`）をした引数か。
+ * `- 項目` や `-5` のような、`-` で始まるだけの本文は含めない。
+ */
+function looksLikeOption(arg: string): boolean {
+  return arg === '--' || /^--?[A-Za-z][\w-]*(=|$)/.test(arg);
 }
 
 /**
@@ -53,26 +80,66 @@ export interface CliOptions {
 export function preprocessArgv(argv: string[]): {
   cleanedArgv: string[];
 } {
-  // --prompt / -p 直後の複数引数（ハイフンで始まらないもの）を展開
   const cleaned: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    if (arg === '--') {
+      // 以降はすべて位置引数
+      cleaned.push(...argv.slice(i));
+      break;
+    }
+    cleaned.push(arg);
     if (arg === '--prompt' || arg === '-p') {
-      cleaned.push(arg);
-      // 1 つ目のプロンプト引数
+      // 1 つ目の値。オプションに見える値は validateOptionTokens が拒否する
       if (i + 1 < argv.length) {
         cleaned.push(argv[++i]);
       }
-      // 2 つ目以降の連続する非オプション引数を --prompt <val> として追加
-      while (i + 1 < argv.length && !argv[i + 1].startsWith('-')) {
+      // 2 つ目以降の連続する本文を --prompt <val> として追加
+      while (i + 1 < argv.length && !looksLikeOption(argv[i + 1])) {
         cleaned.push('--prompt', argv[++i]);
       }
-    } else {
-      cleaned.push(arg);
     }
   }
 
   return { cleanedArgv: cleaned };
+}
+
+type ArgToken = NonNullable<ReturnType<typeof parseArgs>['tokens']>[number];
+
+/**
+ * 知らないオプションと、値の過不足をエラーにする。
+ *
+ * parseArgs の strict は `-` で始まる値（箇条書きのプロンプトなど）も一律に拒否するため、
+ * 使わずにここで検査する。
+ */
+function validateOptionTokens(tokens: ArgToken[]): void {
+  for (const token of tokens) {
+    if (token.kind !== 'option') {
+      continue;
+    }
+    if (!Object.hasOwn(CLI_OPTIONS, token.name)) {
+      throw new AimError(
+        `知らないオプションです: ${token.rawName}\n使えるオプションは --help で確認してください。"-" で始まるプロンプトは --prompt か標準入力で渡してください`,
+        { code: 'CONFIG_ERROR' }
+      );
+    }
+
+    const { type } = CLI_OPTIONS[token.name as keyof typeof CLI_OPTIONS];
+    if (type === 'boolean') {
+      if (token.value !== undefined) {
+        throw new AimError(`${token.rawName} に値は指定できません: ${token.value}`, {
+          code: 'CONFIG_ERROR',
+        });
+      }
+    } else if (token.value === undefined) {
+      throw new AimError(`${token.rawName} の値がありません`, { code: 'CONFIG_ERROR' });
+    } else if (!token.inlineValue && looksLikeOption(token.value)) {
+      throw new AimError(
+        `${token.rawName} の値がありません（次の引数はオプションです: ${token.value}）\nこの文字列を値として渡すときは --${token.name}=${token.value} と書いてください`,
+        { code: 'CONFIG_ERROR' }
+      );
+    }
+  }
 }
 
 /**
@@ -81,29 +148,14 @@ export function preprocessArgv(argv: string[]): {
 export function parseCliArgs(argv = process.argv.slice(2)): CliOptions {
   const { cleanedArgv } = preprocessArgv(argv);
 
-  const options = {
-    help: { type: 'boolean', short: 'h' },
-    version: { type: 'boolean', short: 'v' },
-    'list-models': { type: 'boolean' },
-    'ai-help': { type: 'boolean' },
-    cost: { type: 'boolean' },
-    model: { type: 'string', short: 'm' },
-    prompt: { type: 'string', short: 'p', multiple: true },
-    parallel: { type: 'boolean' },
-    jobs: { type: 'string' },
-    format: { type: 'string' },
-    'trace-tool': { type: 'string' },
-    'session-id': { type: 'string' },
-    'thread-id': { type: 'string' },
-    'full-content-names': { type: 'string' },
-  } as const;
-
   const parsed = parseArgs({
     args: cleanedArgv,
-    options,
+    options: CLI_OPTIONS,
     allowPositionals: true,
     strict: false,
+    tokens: true,
   });
+  validateOptionTokens(parsed.tokens);
 
   // jobs バリデーション
   let jobs: number | undefined = undefined;
@@ -176,6 +228,7 @@ export function parseCliArgs(argv = process.argv.slice(2)): CliOptions {
       typeof parsed.values['full-content-names'] === 'string'
         ? parsed.values['full-content-names']
         : undefined,
+    'no-expand': Boolean(parsed.values['no-expand']),
     positionals: parsed.positionals,
   };
 }
@@ -203,6 +256,7 @@ export function printHelp(): void {
   --list-models                  利用可能なモデル略記とプロバイダ一覧を表示
   --ai-help                      エージェント向けに使い方・モデル一覧・説明を表示
   --full-content-names <names>   ディレクトリ @path で全内容を含めるファイル名のカンマ区切り
+  --no-expand                    @path を展開せず、プロンプトを書かれたまま送る（標準入力・--parallel でも有効）
   -v, --version                  バージョン情報を表示
   -h, --help                     このヘルプを表示
 
@@ -215,6 +269,10 @@ export function printHelp(): void {
   aim2 --parallel --prompt "質問A" "質問B"
   aim2 --parallel --format json --prompt "@a.py 要約" "@b.py 要約"
   echo "コードをリファクタリングして" | aim2 -m claude-haiku-5-5
+  echo "@src/foo.ts という書き方の意味は？" | aim2 --no-expand
+
+"-" で始まるプロンプトも --prompt "- 項目" のように渡せる。
+"--web" のようにオプションと区別できない本文は --prompt=--web と書く。
 `);
 }
 
@@ -382,6 +440,10 @@ export async function main(): Promise<void> {
   const cwd = process.cwd();
   const fullContentNames = parseFullContentNames(options['full-content-names']);
   const traceTool = options['trace-tool'] || 'aim2-cli';
+  const expandPrompt = (prompt: string): PromptExpansionResult =>
+    options['no-expand']
+      ? { expanded: prompt, error: null, refs: [] }
+      : tryExpandPrompt(prompt, cwd, fullContentNames);
 
   if (options.parallel) {
     // ==========================================
@@ -392,7 +454,7 @@ export async function main(): Promise<void> {
 
     for (let i = 0; i < rawPrompts.length; i++) {
       const original = rawPrompts[i];
-      const expandedResult = tryExpandPrompt(original, cwd, fullContentNames);
+      const expandedResult = expandPrompt(original);
 
       if (rawPrompts.length === 1 && expandedResult.refs.length >= 2) {
         console.error(
@@ -446,7 +508,7 @@ export async function main(): Promise<void> {
     // 単発実行パス
     // ==========================================
     const original = rawPrompts[0];
-    const expandedResult = tryExpandPrompt(original, cwd, fullContentNames);
+    const expandedResult = expandPrompt(original);
 
     if (expandedResult.error !== null || expandedResult.expanded === null) {
       console.error(`エラー: ${expandedResult.error || 'プロンプトの展開に失敗しました'}`);

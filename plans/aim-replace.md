@@ -1,8 +1,8 @@
 ---
 type: Plan
-status: ready
+status: implementing-in-progress
 steps: # 上から実行順
-  prepare: todo # aim2 のまま、入れ替えに足りない所を直す
+  prepare: done # aim2 のまま、入れ替えに足りない所を直す
   swap: todo # aim を消し、aim2 を aim にする。使い方スキルも同じコミットで
   wrap-up: todo
 ---
@@ -70,7 +70,7 @@ Python 製の `llm/aim` を消し、Node 製の `llm/aim2` を `llm/aim`・コ�
 | 旧 aim のライブラリの代わりは作らない                        | 使っていたのは `recommend_skills` だけで、CLI を呼ぶ形に変える（agent-compat のプラン） |
 | `--thread-id` と、`thread_id` の旧ログを読む処理は残す       | 名前の変更とは別の話                                                                    |
 
-- `parseArgs` を厳密にすると、`-` で始まるプロンプト（箇条書きなど）が「値があいまい」と拒否される。`preprocessArgv` で `--prompt=<値>` の形にして渡し、テストを足す。`--model` など、値を取るほかのオプションに値が無いときの動きも確かめる。
+- `parseArgs` の `strict` は使わない。`-` で始まるプロンプト（箇条書きなど）まで拒否し、文言も英語になる。代わりに `cli.ts` の `validateOptionTokens` で、知らないオプションと値の過不足を検査する。
 - `tests/` には `aim2-cli` を期待値に持つものがある。実装と一緒に直す。
 - `git rm` の後も、`llm/aim/` には管理外の `__pycache__/`・`*.egg-info/` が残る。残したまま `git mv` すると `llm/aim/aim2/` になる。中身がそれだけであることを見て、フォルダごと消してから移す。
 - `llm/aim2/` の `node_modules/`・`dist/`・`logs/` は一緒に移る。`dist/` は古い名前のままなので、`pnpm install` と `pnpm build` をやり直す。`logs/` はテストの記録なら消す。
@@ -88,6 +88,13 @@ Python 製の `llm/aim` を消し、Node 製の `llm/aim2` を `llm/aim`・コ�
 
 - **実行主体**: メインエージェント。`prepare` は先に単独でコミットしてよい。`swap` は、アンブレラの変更と続けて行う。
 
+## 計画との差分
+
+- `prepare`: `--prompt=<値>` の形にして `strict` に渡す予定だったが、`parseArgs` の `tokens` を自前で検査する形にした。値を取るすべてのオプションを同じ規則で扱え、`- 項目` のような本文と `--web` のような書き方を区別できるため。
+
 ## 報告事項
+
+- [ ] `--prompt` と位置引数・標準入力を同時に渡すと、`--prompt` だけを使い、残りを黙って捨てる。前からの動きで、変えていない（prepare）
+- [ ] `aim2-cli` スキルに `--no-expand` の説明は無い。オプションの正本は `--ai-help` なので、足すかは swap で決める（prepare）
 
 ## 完了記録
