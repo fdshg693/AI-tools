@@ -103,7 +103,7 @@ def _add_reinstall_tools_command(sub) -> None:
             "(exit 4)."
         ),
         epilog=_examples(
-            "skill-tools tools reinstall aim2",
+            "skill-tools tools reinstall aim",
             "skill-tools tools reinstall skill-tools --force",
         ),
     )

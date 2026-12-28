@@ -1,9 +1,7 @@
+node_modules/
+dist/
 .env
-
 logs/
-
-__pycache__/
-*.pyc[od]
-*.egg-info/
-
+fb/
+*.tsbuildinfo
 models.json

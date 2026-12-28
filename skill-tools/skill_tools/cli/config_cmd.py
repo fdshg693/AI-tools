@@ -10,12 +10,17 @@ from pathlib import Path
 
 from ..config import (
     FB_DIR_ENV,
+    cloud_feedback_dir,
+    fetch_feedback_enabled,
     LAYER_LABELS,
+    TelemetrySettings,
     create_source,
     doctor_settings,
     initialize_user_config,
+    my_installs,
     projects_recording_enabled,
     source_identity,
+    telemetry_dir,
     telemetry_settings,
 )
 from ..index.build import read_index
@@ -23,7 +28,9 @@ from ..install.scope import InstallScope
 from ..locations import package_dir, pyproject_path, readme_path
 from ..install.state import load_project_manifest
 from ..models import ConfigError, IndexError, InstallError
-from ..telemetry import clean_user, outbox_dir, pending_count
+from ..repo_identity import resolve_repo_identity
+from ..telemetry import outbox_dir, pending_count, sender_name
+from ..telemetry.outbox import known_install_id
 from .arguments import (
     _examples,
     _add_runtime_arguments,
@@ -55,7 +62,8 @@ def _add_config_command(commands) -> None:
         description=(
             "Print the config files used (global, the current directory's, the project's "
             "with found/missing), the source, the index path, the feedback path, the "
-            "resolved self_skill, and whether telemetry is on (and why). source.* is where the skill catalog comes from, not where "
+            "resolved self_skill, the repo_id of the project's repository (from the config or "
+            "its origin remote), whether telemetry is on (and why), and the first 8 digits of this machine's install_id. source.* is where the skill catalog comes from, not where "
             "this CLI is; the CLI's own files are package.pyproject / package.readme (or "
             "package.dir for an install without pyproject.toml). source.fingerprint is shown "
             "only when an index of the same source exists. API keys are never printed."
@@ -184,6 +192,20 @@ def _print_package_paths() -> None:
         print(f"package.dir: {package_dir()}")
 
 
+def _telemetry_user(settings: TelemetrySettings) -> str:
+    """The name that is sent, and where it comes from. Git is read only when sending is on."""
+
+    if settings.user is None and not settings.enabled:
+        return "(not set; once sending is on, feedback carries the global Git user.name)"
+    sender = sender_name(settings)
+    if sender.from_git:
+        return f"{sender.name} (global Git user.name; sent with feedback only)"
+    if sender.name:
+        return f"{sender.name} (global config)"
+    reason = "no global Git user.name" if settings.user is None else "global config"
+    return f"(anonymous: {reason})"
+
+
 def _command_config_show(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> int:
     config = _load_runtime_config(args, cwd, scope=scope)
     identity = source_identity(config)
@@ -197,6 +219,12 @@ def _command_config_show(args: argparse.Namespace, cwd: Path, scope: InstallScop
     if override:
         print(f"fb.path: {Path(override).expanduser().resolve()} ({FB_DIR_ENV})")
     print(f"self_skill: {config.self_skill}")
+    if scope.is_global:
+        print("repo_id: (none: --global)")
+    else:
+        repository = resolve_repo_identity(config, scope.root)
+        print(f"repo_id: {repository.repo_id or '(none)'} ({repository.reason})")
+    print(f"repo_notes.include: {', '.join(config.repo_notes_include) or '(none)'}")
     print(f"install_mode: {config.install_mode}")
     print(f"lockfile: {str(config.lockfile).lower()}")
     print(f"sync.update: {str(config.sync_update).lower()}")
@@ -206,9 +234,16 @@ def _command_config_show(args: argparse.Namespace, cwd: Path, scope: InstallScop
     print(f"projects.record: {'true' if recording else 'false'} ({reason})")
     telemetry = telemetry_settings()
     print(f"telemetry.enabled: {'true' if telemetry.enabled else 'false'} ({telemetry.reason})")
-    print(f"telemetry.user: {clean_user(telemetry.user) or '(not set)'}")
+    print(f"telemetry.user: {_telemetry_user(telemetry)}")
+    # The output is logged and pasted into chats; the whole id would let others pose as this device.
+    install_id = known_install_id()
+    shown = f"{install_id[:8]}... (whole id" if install_id else "(not created yet"
+    print(f"telemetry.install_id: {shown} in {telemetry_dir() / 'install_id'})")
+    print(f"telemetry.my_installs: {len(my_installs())} registered")
     print(f"telemetry.endpoint: {telemetry.endpoint}")
     print(f"telemetry.outbox: {pending_count()} waiting in {outbox_dir()}")
+    print(f"telemetry.fetch_feedback: {'true' if fetch_feedback_enabled() else 'false'}")
+    print(f"telemetry.cloud_feedback: {cloud_feedback_dir()}")
     doctor = doctor_settings()
     print(f"doctor.profile: {doctor.profile or '(not set)'}")
     print(f"doctor.skip: {', '.join(doctor.skip) or '(none)'}")

@@ -11,15 +11,7 @@ from pathlib import Path
 
 from ..feedback.versions import cli_version
 from ..install.scope import resolve_scope
-from ..models import (
-    CatalogError,
-    ConfigError,
-    EmbeddingError,
-    IndexError,
-    InstallError,
-    SkillToolsError,
-    SourceError,
-)
+from ..models import SkillToolsError
 from ..projects.fleet import exit_code_for
 from ..runlog import SessionLog, timestamp
 from ..telemetry import finish as finish_telemetry
@@ -46,7 +38,9 @@ from .hooks_upstream import (
 )
 from .index_cmd import _add_index_command, _command_build_index, _command_search
 from .lock_cmd import _add_lock_command, _command_lock
+from .notes_cmd import NOTES_COMMANDS, _add_notes_command
 from .projects_cmd import PROJECTS_COMMANDS, _add_projects_command
+from .proposals_cmd import PROPOSALS_COMMANDS, _add_proposals_command
 from .scoped import run_scoped
 from .self_update_cmd import _add_self_update_command, _command_self_update
 from .skills_cmd import SKILLS_LIST_COMMANDS, SKILLS_SCOPED_COMMANDS, _add_skills_command
@@ -71,9 +65,9 @@ def maybe_print_version(argv: Sequence[str] | None, command_name: str) -> bool:
 
 COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("install & manage", ("skills", "hooks", "templates", "lock", "store")),
-    ("browse the source", ("tools", "index")),
+    ("browse the source", ("tools", "index", "notes")),
     ("state & setup", ("status", "doctor", "projects", "config", "self-update")),
-    ("feedback", ("feedback",)),
+    ("feedback & proposals", ("feedback", "proposals")),
 )
 """Display groups for `skill-tools --help`. A new command goes into one of these;
 any command left out is still listed, after the groups."""
@@ -110,7 +104,7 @@ def build_parser(*, prog: str = "skill-tools") -> argparse.ArgumentParser:
             "repo-tools.yaml, install and update the templates in repo-templates.yaml, and "
             "search all of them. "
             "Commands are `skill-tools <group> <verb>`: a group is a plural noun for things "
-            "you can count (skills, hooks, tools, templates, projects) or a singular one "
+            "you can count (skills, hooks, tools, templates, notes, projects, proposals) or a singular one "
             "(config, store, index, feedback), and the same verb means the same thing in "
             "every group (list: the catalog; installed: what is managed here; install / "
             "update / sync / remove). Only commands that span groups stand alone: status, "
@@ -125,12 +119,14 @@ def build_parser(*, prog: str = "skill-tools") -> argparse.ArgumentParser:
     _add_tools_command(commands)
     _add_templates_command(commands)
     _add_index_command(commands)
+    _add_notes_command(commands)
     _add_status_command(commands)
     _add_doctor_command(commands)
     _add_projects_command(commands)
     _add_config_command(commands)
     _add_self_update_command(commands)
     _add_feedback_command(commands)
+    _add_proposals_command(commands)
     return parser
 
 
@@ -154,9 +150,11 @@ _PLAIN_COMMANDS = {
     ("hooks", "list"): _command_hooks_list,
     **{("tools", name): handler for name, handler in TOOLS_COMMANDS.items()},
     **{("templates", name): handler for name, handler in TEMPLATES_COMMANDS.items()},
+    **{("notes", name): handler for name, handler in NOTES_COMMANDS.items()},
     **{("store", name): handler for name, handler in STORE_COMMANDS.items()},
     **{("projects", name): handler for name, handler in PROJECTS_COMMANDS.items()},
     **{("feedback", name): handler for name, handler in FEEDBACK_COMMANDS.items()},
+    **{("proposals", name): handler for name, handler in PROPOSALS_COMMANDS.items()},
     ("status", None): _command_status,
     ("doctor", None): _command_doctor,
     ("self-update", None): _command_self_update,
@@ -195,42 +193,46 @@ def run(
     raise SkillToolsError(f"unknown command: {' '.join(part for part in key if part)}")
 
 
-_REDACTED_OPTIONS = ("--text", "--title", "--note")
-"""`feedback add --text/--title` and `feedback resolve --note` carry feedback text."""
+_REDACTED_OPTIONS = {
+    "feedback": ("--text", "--title", "--note"),
+    "proposals": ("--reason", "--note"),
+}
+"""Options that carry text written by a person, by command group."""
 
 _REDACTED_OUTPUT = {
     ("index", "search"): "[search output redacted]\n",
     ("feedback", "list"): "[feedback list output redacted]\n",
+    ("proposals", "list"): "[proposals list output redacted]\n",
 }
-"""Commands whose stdout quotes documents or feedback bodies."""
+"""Commands whose stdout quotes documents, feedback bodies, or the reasons of proposals."""
 
 
 def _redact_feedback_text(argv: Sequence[str]) -> list[str]:
-    """Hide feedback text in the copy of a `feedback ...` command line written to the run log."""
+    """Hide the text a person wrote in the copy of a command line written to the run log."""
 
-    if not argv or argv[0] != "feedback":
+    options = _REDACTED_OPTIONS.get(argv[0]) if argv else None
+    if options is None:
         return list(argv)
+    placeholder = f"[{argv[0]} text redacted]"
     redacted: list[str] = []
     hide_next = False
     for arg in argv:
         if hide_next:
-            redacted.append("[feedback text redacted]")
+            redacted.append(placeholder)
             hide_next = False
             continue
-        if arg in _REDACTED_OPTIONS:
-            redacted.append(arg)
-            hide_next = True
-            continue
-        option = next((name for name in _REDACTED_OPTIONS if arg.startswith(f"{name}=")), None)
-        if option is not None:
-            redacted.append(f"{option}=[feedback text redacted]")
+        name, separator, _ = arg.partition("=")
+        # argparse also accepts a shortened option (--rea).
+        if len(name) > 2 and any(option.startswith(name) for option in options):
+            redacted.append(f"{name}={placeholder}" if separator else arg)
+            hide_next = not separator
             continue
         redacted.append(arg)
     return redacted
 
 
 def _redacted_stdout(raw: Sequence[str], stdout: str) -> str:
-    """`index search` and `feedback list` print text taken from documents or feedback."""
+    """Replace the output of the commands in ``_REDACTED_OUTPUT``."""
 
     if not stdout:
         return stdout
@@ -248,19 +250,9 @@ def _dispatch(
     args = parser.parse_args(argv)
     try:
         return run(args, cwd=cwd, embedder=embedder)
-    except (
-        CatalogError,
-        ConfigError,
-        IndexError,
-        SourceError,
-        InstallError,
-        EmbeddingError,
-    ) as exc:
-        print(f"{prog}: {exc}", file=sys.stderr)
-        return exit_code_for(exc)
     except SkillToolsError as exc:
         print(f"{prog}: {exc}", file=sys.stderr)
-        return 1
+        return exit_code_for(exc)
 
 
 class _Tee:

@@ -12,6 +12,7 @@ import yaml
 from ..install.policy import BundlePolicy, load_bundle_policy
 from ..models import CatalogError, SkillBundle, SkillNeeds, SkillRecord, SourceError
 from ..registry import registry_file
+from ..repo_notes import NOTES_DIRECTORY, is_note_path, note_owner
 from ..skill_md import FRONTMATTER
 from ..source import CatalogSource, LocalSource, display_skill_path
 
@@ -247,13 +248,24 @@ def _skill_entries(
     registry: tuple[_RegistryEntry, ...],
     excluded_skills: set[str],
 ) -> dict[PurePosixPath, _RegistryEntry]:
-    """Map each SKILL.md under a registered root to the entry that registers it."""
+    """Map each SKILL.md under a registered root to the entry that registers it.
+
+    One in a skill's ``repo-notes/`` is a note, not a skill.
+    """
+
+    directories = {path.parent for path in files if path.name == "SKILL.md"}
+
+    def is_note(path: PurePosixPath) -> bool:
+        return any(
+            parent.name == NOTES_DIRECTORY and parent.parent in directories
+            for parent in path.parent.parents
+        )
 
     skill_entries: dict[PurePosixPath, _RegistryEntry] = {}
     for entry in registry:
         for path in files:
             if path.name == "SKILL.md" and path.is_relative_to(entry.root):
-                if path.as_posix() in excluded_skills:
+                if path.as_posix() in excluded_skills or is_note(path):
                     continue
                 if path in skill_entries:
                     raise CatalogError(f"skill is registered more than once: {path}")
@@ -304,7 +316,7 @@ def _skill_record(
     """Read one SKILL.md and combine it with its bundle files into a record."""
 
     skill_dir = skill_path.parent
-    bundled_files = tuple(sorted(files))
+    bundled_files = tuple(sorted(path for path in files if not is_note_path(path)))
     if PurePosixPath("SKILL.md") not in bundled_files:
         raise CatalogError(f"{skill_path} did not include its SKILL.md")
     name, description, status, meta, body = _parse_skill_document(
@@ -316,6 +328,7 @@ def _skill_record(
         directory=skill_dir,
         files=bundled_files,
         version=_skill_version(meta),
+        notes=tuple(sorted(path for path in files if note_owner(path) is not None)),
     )
     return SkillRecord(
         bundle=bundle,

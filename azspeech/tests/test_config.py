@@ -71,6 +71,15 @@ def test_unknown_key_and_wrong_type(isolated):
         config.load_settings()
 
 
+def test_non_utf8_config_names_the_file(isolated):
+    _, home = isolated
+    path = home / "config.toml"
+    path.write_bytes('region = "東日本"\n'.encode("cp932"))
+    with pytest.raises(config.ConfigError, match="を読めません") as exc:
+        config.load_settings()
+    assert str(path) in str(exc.value)
+
+
 def test_describe_hides_key(isolated):
     _, home = isolated
     (home / "config.toml").write_text('key = "supersecret"\nregion = "r"\n', encoding="utf-8")

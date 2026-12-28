@@ -8,10 +8,13 @@ from pathlib import Path, PurePosixPath
 
 from .anchors import anchors_of, has_anchor, is_markdown, names_heading, similar_anchors
 from .config import Config
+from .frontmatter import is_safe_replacement
 from .resolve import (
     EXACT,
+    FRONTMATTER,
     GIT_RENAME,
     GIT_RENAME_BASENAME,
+    IMPLIED_SUFFIX,
     UNIQUE_BASENAME,
     UNIQUE_SUFFIX,
     UNRESOLVED,
@@ -23,6 +26,7 @@ from .resolve import (
     fallback_candidates,
     narrow_candidates,
     written_bases,
+    written_from,
     written_variants,
 )
 from .scan import Link, document_paths, is_script_file, is_under, scan_links, script_paths
@@ -130,14 +134,14 @@ def split_new(
     links = _broken_links(before, config, sorted(set(origins.values())))
     verdicts = _verdicts(before, links)
     remaining = Counter(
-        (link.source, link.raw)
+        (link.source, link.raw, link.kind == FRONTMATTER)
         for link in links
         if link not in verdicts or verdicts[link][0] != EXTERNAL
     )
     new: list[Finding] = []
     old: list[Finding] = []
     for finding in findings:
-        key = (origins.get(finding.source, ""), finding.raw)
+        key = (origins.get(finding.source, ""), finding.raw, finding.kind == FRONTMATTER)
         if remaining[key] > 0:
             remaining[key] -= 1
             old.append(finding)
@@ -164,7 +168,7 @@ def _broken_links(tree: Snapshot, config: Config, sources: Sequence[str]) -> lis
     """
     unintended: list[Link] = []
     anchored: list[Link] = []
-    for link in scan_links(tree, sources):
+    for link in scan_links(tree, config, sources):
         if config.ignores_target(_split_target(link.raw)[0]):
             continue
         if is_script_file(link.source) and is_script_noise(link.raw):
@@ -241,7 +245,9 @@ def _verdicts(tree: Snapshot, links: Sequence[Link]) -> dict[Link, tuple[str, st
         if link.confidence == MISSING_ANCHOR:
             verdicts[link] = (MISSING_ANCHOR, MISSING_ANCHOR)
             continue
-        if tree.reads_disk and _exists_on_disk(tree.root, link.raw, link.source):
+        if tree.reads_disk and _exists_on_disk(
+            tree.root, link.raw, written_from(link.source, link.kind)
+        ):
             verdicts[link] = (EXTERNAL, ON_DISK)
             continue
         places, reason = _places(tree, link)
@@ -290,26 +296,19 @@ def find_elsewhere(tree: Snapshot, link: Link) -> tuple[Snapshot, str] | None:
 def _places(tree: Snapshot, link: Link) -> tuple[list[tuple[Snapshot, str]], str | None]:
     """Where the written path may lead: repositories, and paths inside them.
 
-    Source-relative first, then root-relative, each also with ``.md`` appended.
+    Source-relative first, then root-relative, each also with ``IMPLIED_SUFFIX`` appended.
     The second value is set when one of them cannot be looked up from here: it
     is the reason to call the link external if the others do not have it.
     """
     path_part, _anchor = _split_target(link.raw)
     if not path_part:
         return [], None
-    top, base = tree, _parent(link.source)
-    while _join(base, path_part) is None and top.parent is not None:
-        base = f"{top.prefix}/{base}" if base else top.prefix
-        top = top.parent
+    top, base = _climb(tree, _parent(written_from(link.source, link.kind)), path_part)
     if _join(base, path_part) is None:
-        if not top.disk_outside:
-            return [], OUTSIDE
-        if _exists_on_disk(tree.root, link.raw, link.source):
-            return [], ON_DISK
-        return [], None if top.has_superproject else OUTSIDE
+        return [], _outside_reason(tree, top, link)
     variants = [path_part]
     if not PurePosixPath(path_part).suffix:
-        variants.append(f"{path_part.rstrip('/')}.md")
+        variants.append(f"{path_part.rstrip('/')}{IMPLIED_SUFFIX}")
     places: list[tuple[Snapshot, str]] = []
     reason: str | None = None
     for start, start_dir in ((top, base), (tree, "")):
@@ -323,6 +322,31 @@ def _places(tree: Snapshot, link: Link) -> tuple[list[tuple[Snapshot, str]], str
             else:
                 places.append(place)
     return places, reason
+
+
+def _climb(tree: Snapshot, source_dir: str, path_part: str) -> tuple[Snapshot, str]:
+    """Go up to parent repositories until the written path stays inside the root.
+
+    Returns the repository reached and the link's source directory as seen from
+    it. With no parent left, the path may still lead outside.
+    """
+    top, base = tree, source_dir
+    while _join(base, path_part) is None and top.parent is not None:
+        base = f"{top.prefix}/{base}" if base else top.prefix
+        top = top.parent
+    return top, base
+
+
+def _outside_reason(tree: Snapshot, top: Snapshot, link: Link) -> str | None:
+    """Why a path leading outside every known repository is called external.
+
+    ``None`` means there is no such reason.
+    """
+    if not top.disk_outside:
+        return OUTSIDE
+    if _exists_on_disk(tree.root, link.raw, written_from(link.source, link.kind)):
+        return ON_DISK
+    return None if top.has_superproject else OUTSIDE
 
 
 def _descend(origin: Snapshot, tree: Snapshot, path: str) -> tuple[Snapshot, str] | None:
@@ -565,7 +589,8 @@ def _rename_destinations(
 ) -> RenameDestinations:
     path_part, _anchor = _split_target(link.raw)
     basename = PurePosixPath(path_part).name if path_part else ""
-    old_path = _join(_parent(link.source), path_part) if path_part else None
+    source_dir = _parent(written_from(link.source, link.kind))
+    old_path = _join(source_dir, path_part) if path_part else None
     if old_path:
         return renames.lookup(basename=basename, old_path=old_path)
     if has_candidates:
@@ -592,7 +617,9 @@ def _finding(
 ) -> Finding:
     replacement = None
     if len(suggested) == 1:
-        replacement = rewrite_raw(link.raw, suggested[0], link.source)
+        replacement = rewrite_raw(link.raw, suggested[0], written_from(link.source, link.kind))
+        if link.kind == FRONTMATTER and not is_safe_replacement(link.raw, replacement):
+            replacement = None
     return Finding(
         source=link.source,
         raw=link.raw,

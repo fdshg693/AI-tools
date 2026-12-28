@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import json
 import os
 import shutil
@@ -10,7 +9,6 @@ import shutil
 import pytest
 
 import skill_tools.install.transaction as transaction
-from skill_tools.source import GitHubSource
 from skill_tools.templates.lock import TEMPLATE_LOCK_NAME
 
 
@@ -263,7 +261,7 @@ def test_an_interrupted_install_is_rolled_back_by_the_next_command(
     assert not (project.root / TEMPLATE_LOCK_NAME).exists()
 
 
-def test_github_source_installs_the_same_files(template_project, monkeypatch) -> None:
+def test_github_source_installs_the_same_files(template_project, fake_github) -> None:
     project = template_project
     project.write_source("core/plans/{topic}/{name}.md", "placeholder\n")
     files = {
@@ -271,31 +269,16 @@ def test_github_source_installs_the_same_files(template_project, monkeypatch) ->
         for path in project.source.rglob("*")
         if path.is_file()
     }
-    ids = {f"{index:040x}": path for index, path in enumerate(files, 1)}
-    requested = []
-
-    def fake_request(self, url: str):
-        requested.append(url)
-        if "/commits/" in url:
-            return {"sha": "a" * 40, "commit": {"tree": {"sha": "b" * 40}}}
-        if "/git/trees/" in url:
-            tree = [
-                {"path": path, "type": "blob", "mode": "100644", "sha": sha}
-                for sha, path in ids.items()
-            ]
-            return {"truncated": False, "tree": tree}
-        content = files[ids[url.rsplit("/", 1)[1]]]
-        return {"encoding": "base64", "content": base64.b64encode(content).decode()}
-
-    monkeypatch.setattr(GitHubSource, "_request_json", fake_request)
+    fake_github.add("o/r", files)
     github = ("--source", "github", "--github-owner", "o", "--github-repo", "r")
     assert project.templates("install", "plans", *github)[0] == 0
     assert project.read("plans/{topic}/{name}.md") == "placeholder\n"
     lock = (project.root / TEMPLATE_LOCK_NAME).read_bytes()
 
-    requested.clear()
+    fake_github.clear()
     assert project.states(*github)["plans"]["state"] == "up-to-date"
-    assert sum("/git/blobs/" in url for url in requested) == 3  # registry and declarations only
+    assert fake_github.blobs == []
+    assert len(fake_github.archives) == 1
     assert project.states()["plans"]["state"] == "up-to-date"  # the local source agrees
     assert project.templates("update")[0] == 0
     assert (project.root / TEMPLATE_LOCK_NAME).read_bytes() == lock

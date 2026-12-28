@@ -66,9 +66,13 @@ class StoreConfig:
 class TelemetryConfig:
     """``telemetry:`` settings as written in the global config file."""
 
-    enabled: bool = True
+    enabled: bool = False
     user: str | None = None
     endpoint: str = DEFAULT_TELEMETRY_ENDPOINT
+    fetch_feedback: bool = False
+    """``feedback list`` also reads the maintainer's table. Independent of ``enabled`` (sending)."""
+    my_installs: tuple[str, ...] = ()
+    """``install_id`` of the user's other devices: their cloud feedback is listed as ``me``."""
 
 
 DOCTOR_PROFILES = ("owner",)
@@ -93,6 +97,8 @@ class TelemetrySettings:
     user: str | None = None
     endpoint: str = DEFAULT_TELEMETRY_ENDPOINT
     key: str = DEFAULT_TELEMETRY_KEY
+    undecided: bool = False
+    """Off only because the readable global config does not say ``telemetry.enabled``."""
 
 
 def _default_fb_config() -> FbConfig:
@@ -210,6 +216,10 @@ class SkillToolsConfig:
     """``skills sync`` / ``hooks sync`` also update kept entries by default (``sync.update``)."""
     needs_skip: dict[str, str] = field(default_factory=dict)
     """Needed skill name or hook id -> why it is done without here (``needs.skip``)."""
+    repo_id: str | None = None
+    """What this project's repository is called (``repo_id``); None: ask its ``origin``."""
+    repo_notes_include: tuple[str, ...] = ()
+    """Other repositories whose repo notes are installed too (``repo_notes.include``)."""
     config_path: Path | None = None
     global_config_path: Path | None = None
     cwd_config_path: Path | None = None

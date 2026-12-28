@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from skill_tools.cli import main
 from skill_tools.runlog import SessionLog
 
@@ -156,3 +158,46 @@ def test_cli_redacts_fb_text_from_runlog(
 
     assert "secret feedback body" not in input_text
     assert "[feedback text redacted]" in input_text
+
+
+@pytest.mark.parametrize(
+    "option", [["--reason", "secret words"], ["--reason=secret words"], ["--rea", "secret words"]]
+)
+def test_cli_redacts_the_reason_of_a_proposal_from_runlog(
+    tmp_path: Path, monkeypatch, make_repo, option: list[str]
+) -> None:
+    log_dir = tmp_path / "cli-logs"
+    monkeypatch.setenv("SKILL_TOOLS_LOG_DIR", str(log_dir))
+    source = make_repo(tmp_path / "source")
+    argv = ["proposals", "add", "missing", *option, "--source", "local", "--repo", str(source)]
+    assert main(argv, cwd=tmp_path) == 2
+
+    input_text = (log_dir / "input" / "0001.log").read_text(encoding="utf-8")
+    assert "secret words" not in input_text
+    assert "[proposals text redacted]" in input_text
+    assert "missing" in input_text
+
+
+def test_cli_redacts_the_list_and_the_note_of_proposals_from_runlog(
+    tmp_path: Path, monkeypatch, capsys, make_repo, write_config
+) -> None:
+    log_dir = tmp_path / "cli-logs"
+    monkeypatch.setenv("SKILL_TOOLS_LOG_DIR", str(log_dir))
+    monkeypatch.setenv("SKILL_TOOLS_FB_DIR", str(tmp_path / "fb"))
+    source = make_repo(tmp_path / "source")
+    config = write_config(tmp_path / "cfg.yaml", source, tmp_path / "index.json")
+    skill = tmp_path / "gamma"
+    skill.mkdir()
+    (skill / "SKILL.md").write_text("---\nname: gamma\ndescription: d\n---\n", encoding="utf-8")
+
+    def run(*argv: str) -> str:
+        assert main(["proposals", *argv, "--config", str(config)], cwd=tmp_path) == 0
+        return capsys.readouterr().out
+
+    folder = run("add", "gamma", "--reason", "secret words").splitlines()[-1]
+    assert "secret words" in run("list")
+    run("resolve", folder, "--as", "declined", "--note", "secret words")
+
+    logs = "".join(path.read_text(encoding="utf-8") for path in log_dir.rglob("*.log"))
+    assert "secret words" not in logs
+    assert "[proposals list output redacted]" in logs

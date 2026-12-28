@@ -32,7 +32,7 @@
 
 ## プライバシー
 
-台帳とイベントはプロジェクトの**絶対パス**を含みます。どちらもこの PC のローカルファイルで、skill-tools がファイルを外へ送ることはありません。共有・公開するときは中身を確認してください。ただし同じ操作の記録を、絶対パスを除いた別の形で、既定で収集 API へ送ります（内容と止め方は [telemetry.md](telemetry.md)）。`projects.record: false` では送信は止まりません。複数 PC の集計はしません。
+台帳とイベントはプロジェクトの**絶対パス**を含みます。どちらもこの PC のローカルファイルで、skill-tools がファイルを外へ送ることはありません。共有・公開するときは中身を確認してください。`telemetry.enabled: true` を設定した端末だけは、同じ操作の記録を、絶対パスを除いた別の形で収集 API へ送ります（内容と止め方は [telemetry.md](telemetry.md)）。その送信は `projects.record: false` では止まりません。複数 PC の集計はしません。
 
 ## `projects` サブコマンド
 
@@ -66,7 +66,7 @@
 
 台帳のスコープのうち、ディレクトリが無い（`missing`）・manifest が無い（`no-manifest`）・manifest が読めない（`unreadable`）・ホームやその祖先（`home`）のものは数えず、外した件数を stderr に `warning:` で出します。`events.jsonl` の壊れた行も飛ばして件数を stderr に出し、集計は止めません。管理外のコピーの照合に失敗したスコープ（source が読めないなど）も、件数と理由を stderr に出して続けます。台帳や `events.jsonl` 自体が読めないときは終了コード `2`、カタログの source が読めないときは `3` です。
 
-`--json` は ID ごとの数だけでパスを含まないので、複数の PC の出力を手で足し合わせられます。skill-tools が集計の結果を外へ送ることはありません（操作ごとの記録は送ります。[telemetry.md](telemetry.md)）。
+`--json` は ID ごとの数だけでパスを含まないので、複数の PC の出力を手で足し合わせられます。skill-tools が集計の結果を外へ送ることはありません（操作ごとの記録は、同意した端末だけが送ります。[telemetry.md](telemetry.md)）。
 
 `skills list --with-counts` は、一覧の末尾に `current` の合計を足します（`index search` の並び順は変えません）。
 

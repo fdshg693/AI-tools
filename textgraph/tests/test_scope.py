@@ -382,3 +382,80 @@ def test_recurse_limits_paths_across_repositories(family: Path, write, check) ->
     assert found("sub/docs") == {b}
     assert found("sub") == {b, old}
     assert found(".") == {a, b, old}
+
+
+@pytest.fixture
+def reasons(capsys: pytest.CaptureFixture[str]):
+    """Run ``check --staged --recurse-submodules --external`` from ``root``.
+
+    Returns {(source, raw): (status, confidence)}. Only the index is read, so a
+    link is followed through the repositories instead of being found on disk.
+    """
+
+    def run(root: Path) -> dict[tuple[str, str], tuple[str, str]]:
+        capsys.readouterr()
+        main(
+            ["--path", str(root), "check", "--staged", "--recurse-submodules", "--external"]
+            + ["--json"]
+        )
+        findings = json.loads(capsys.readouterr().out)["findings"]
+        return {(f["source"], f["raw"]): (f["status"], f["confidence"]) for f in findings}
+
+    return run
+
+
+@pytest.fixture
+def nested(family: Path, write) -> Path:
+    """``family`` with one more submodule, ``sub/inner``."""
+    origin = family.parent / "inner-origin"
+    origin.mkdir()
+    git(origin, "init", "-q")
+    write(origin, "page.md", "i\n")
+    commit(origin)
+    git(family / "sub", "submodule", "--quiet", "add", str(origin), "inner")
+    commit(family / "sub")
+    commit(family)
+    return family
+
+
+def test_link_from_a_folder_of_a_submodule_reaches_the_parent(family: Path, write, reasons) -> None:
+    write(family, "sub/docs/deep.md", "[p](../../parent.md) [gone](../../gone.md)\n")
+    git(family / "sub", "add", "-A")
+    found = reasons(family)
+    assert found["sub/docs/deep.md", "../../parent.md"] == ("external", "other-repository")
+    assert found["sub/docs/deep.md", "../../gone.md"] == ("unresolved", "unresolved")
+
+
+def test_link_from_a_nested_submodule_reaches_the_outermost_repository(
+    nested: Path, write, reasons
+) -> None:
+    write(nested, "sub/inner/up.md", "[p](../../parent.md) [new](../../new.md)\n")
+    git(nested / "sub" / "inner", "add", "-A")
+    write(nested, "new.md", "not added\n")
+    found = reasons(nested)
+    assert found["sub/inner/up.md", "../../parent.md"] == ("external", "other-repository")
+    assert found["sub/inner/up.md", "../../new.md"] == ("untracked", "untracked")
+
+
+def test_link_from_a_nested_submodule_out_of_every_repository(nested: Path, write, reasons) -> None:
+    write(nested.parent, "outside.md", "o\n")
+    write(nested, "sub/inner/up.md", "[o](../../../outside.md) [n](../../../nowhere.md)\n")
+    git(nested / "sub" / "inner", "add", "-A")
+    found = reasons(nested)
+    # Nothing contains the outermost repository, so a missing file is no proof.
+    assert found["sub/inner/up.md", "../../../outside.md"] == ("external", "on-disk")
+    assert found["sub/inner/up.md", "../../../nowhere.md"] == ("external", "outside-root")
+
+
+def test_extensionless_link_into_a_submodule(family: Path, write, reasons) -> None:
+    # Only the full name, with ".md", matches the submodule's ignore rule.
+    write(family, "sub/.gitignore", "gen/\nmade.md\n")
+    write(family, "new.md", "[g](sub/guide) [g](sub/guide/) [m](sub/made) [m](sub/made/)\n")
+    git(family, "add", "new.md")
+    found = reasons(family)
+    assert {raw: result for (source, raw), result in found.items() if source == "new.md"} == {
+        "sub/guide": ("external", "other-repository"),
+        "sub/guide/": ("external", "other-repository"),
+        "sub/made": ("external", "ignored"),
+        "sub/made/": ("external", "ignored"),
+    }

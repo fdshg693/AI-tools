@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -380,3 +381,37 @@ def _add_tool(source: Path, name: str) -> None:
         + f'  {name}:\n    path: tools/{name}\n    install: "echo {name}"\n',
         encoding="utf-8",
     )
+
+
+def test_unfetched_submodule_stops_add_and_leaves_versions_blank_in_list(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+    make_repo,
+    make_hook_repo,
+    write_config,
+    fake_github,
+) -> None:
+    source, config, fb_dir = _prepare(tmp_path, monkeypatch, make_repo, write_config)
+    make_hook_repo(source)
+    github = fake_github.add_directory(source, ["plugins", "hooks", "tools"])
+
+    def run(*argv: str) -> tuple[int, str, str]:
+        code = main(["feedback", *argv, "--config", str(config), *github], cwd=tmp_path)
+        captured = capsys.readouterr()
+        return code, captured.out, captured.err
+
+    # A hook of the same name may exist, so the skill is not taken for the only match.
+    fake_github.limited_trees.add("o/hooks")
+    code, _, err = run("add", "alpha", "--text", "body")
+    assert code == 3
+    assert "could not read submodule hooks" in err
+    assert not fb_dir.exists()
+
+    assert run("add", "alpha", "--kind", "skill", "--text", "body")[0] == 0
+    assert run("add", "alpha-tool", "--kind", "tool", "--text", "body")[0] == 0
+    fake_github.limited_trees |= {"o/plugins", "o/tools"}
+    code, out, err = run("list", "--json")
+    assert code == 0
+    assert [record["current_version"] for record in json.loads(out)] == [None, None]
+    assert err.count("current versions are left blank") == 1

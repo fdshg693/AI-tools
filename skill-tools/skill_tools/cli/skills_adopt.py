@@ -45,6 +45,7 @@ from ..projects.fleet import (
     SourceCache,
     exit_code_for,
 )
+from ..repo_notes import project_records
 from .arguments import (
     _load_runtime_config,
     _source_description,
@@ -83,7 +84,8 @@ class _UnmanagedScanner:
         self.cwd = cwd
         self.sources = SourceCache()
         self.policies: dict[str, object] = {}
-        self.hashes: dict[tuple[str, str], dict[str, str]] = {}
+        # The files are part of the key: projects differ in the repo notes they get.
+        self.hashes: dict[tuple, dict[str, str]] = {}
 
     def scope(self, scope: InstallScope, label: str) -> _UnmanagedReport:
         report = _UnmanagedReport(label, scope.kind, None if scope.is_global else scope.root)
@@ -101,13 +103,14 @@ class _UnmanagedScanner:
         if needs_source and not self.args.offline:
             source = self.sources.source(config)
             records = self.sources.catalog(config, "skills", discover_catalog)
+            records = project_records(records, config, scope)
             key = SourceCache.key(config)
             if key not in self.policies:
                 self.policies[key] = load_bundle_policy(source)
             policy = self.policies[key]
 
             def hashes(record, key=key, source=source):
-                cache_key = (key, record.canonical_id)
+                cache_key = (key, record.canonical_id, record.files)
                 if cache_key not in self.hashes:
                     self.hashes[cache_key] = bundle_file_hashes(source, record.bundle)
                 return self.hashes[cache_key]
@@ -244,7 +247,7 @@ def _command_adopt(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> 
         print("(no unmanaged skills)")
         return 0
     source = create_source(config)
-    records = discover_catalog(source)
+    records = project_records(discover_catalog(source), config, scope)
     by_id = {record.canonical_id: record for record in records}
     policy = load_bundle_policy(source)
     hashes: dict[str, dict[str, str]] = {}

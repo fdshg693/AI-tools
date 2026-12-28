@@ -1,6 +1,6 @@
 # skill-tools CLI reference
 
-> 生成物。手編集しない。生成元: skill-tools 0.31.4。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
+> 生成物。手編集しない。生成元: skill-tools 0.48.1。`python -m skill_tools.cli.help_doc --write docs/cli-reference.md` で作り直す（コマンドの説明の正本は各パーサーの help / description / epilog）。
 
 ## skill-tools
 
@@ -11,9 +11,10 @@ List, install, update, and remove the Agent Skills registered in ai-tools.yaml a
 published by repo-hooks.yaml, list and install the tools in repo-tools.yaml, install and update
 the templates in repo-templates.yaml, and search all of them. Commands are `skill-tools <group>
 <verb>`: a group is a plural noun for things you can count (skills, hooks, tools, templates,
-projects) or a singular one (config, store, index, feedback), and the same verb means the same
-thing in every group (list: the catalog; installed: what is managed here; install / update / sync
-/ remove). Only commands that span groups stand alone: status, doctor, lock, self-update.
+notes, projects, proposals) or a singular one (config, store, index, feedback), and the same verb
+means the same thing in every group (list: the catalog; installed: what is managed here; install /
+update / sync / remove). Only commands that span groups stand alone: status, doctor, lock,
+self-update.
 
 positional arguments:
   <command>
@@ -30,6 +31,7 @@ positional arguments:
       tools             list, install, and reinstall the tools registered in repo-tools.yaml
       index             build and search the CLI-only index of skills, hooks, tools, and templates
                         (lexical + embeddings)
+      notes             list and read what single repositories noted about a skill
     state & setup:
       status            show whether managed skills, hooks, and templates are up to date, changed,
                         or gone (changes nothing)
@@ -39,9 +41,10 @@ positional arguments:
       config            inspect the resolved configuration
       self-update       update this skill-tools CLI to the latest GitHub version (not for editable
                         installs)
-    feedback:
+    feedback & proposals:
       feedback          save feedback on a skill, tool, hook, or template; list it and mark it
                         resolved
+      proposals         propose a new skill for registration in the source
 
 options:
   -h, --help            show this help message and exit
@@ -69,6 +72,7 @@ positional arguments:
     install         install skills selected by source path, unique name, or `self`
     installed       list skills recorded in this project's managed manifest
     update          update skills managed in this project
+    diff            show how an installed skill differs from its source now
     sync            make the managed skills match install_skills in the config: install the listed
                     skills that are missing and remove managed skills that are no longer listed
     remove          remove skills recorded in this project's manifest
@@ -131,7 +135,8 @@ destination, then record them in the manifest. Only files allowed by the bundle 
 (no .venv, no .env; docs/bundle-policy.md).
 
 - An existing directory is left alone unless --overwrite; with --overwrite a copy and a link can
-  replace each other.
+  replace each other. A file in the directory's repo-notes/ that is only there stops the command
+  (exit 4).
 - --target installs to every named target of `targets` in skill-tools.yaml; --dry-run shows the
   source, canonical ID, target, destination, and the config key that decided it (`config explain`
   shows the layers).
@@ -139,6 +144,9 @@ destination, then record them in the manifest. Only files allowed by the bundle 
   of the same name (pass its canonical ID instead).
 - --mode link copies the skill into the shared store once (an existing store entry is reused, not
   updated) and places a link to it (docs/link-mode-and-store.md).
+- Of the skill's repo-notes/ only the notes of this repository (repo_id) and of those in
+  repo_notes.include are copied; link mode and --global leave them all out
+  (docs/configuration.md).
 - What a skill needs (meta.needs_skills / needs_hooks) and is not there is installed along in the
   same scope, and named with `needed by`; --no-deps only warns. The hooks are registered for the
   agent that reads the skill, or for --agent; when nothing tells which agent that is, the command
@@ -278,8 +286,15 @@ none means every managed skill.
 - An entry whose bundle hashes all match is shown `unchanged` and not rewritten; only a missing
   version is filled into the manifest. Output adds the version, e.g. `1.0.0 -> 1.1.0` or `1.1.0
   (content changed, version not bumped)`.
+- Below each updated skill come the files that changed in the source since the install (`changed`
+  / `added` / `removed`) and, when the skill's directory in the source has a CHANGELOG.md, its
+  entries after the recorded version up to the new one. When they cannot be picked (no version,
+  not bumped, not X.Y.Z), a line says why. --dry-run prints the same. Changed repo notes are
+  listed apart (`repo note added`) and are no reason for a new version.
 - Files edited by hand (drift) stop the update and are listed; --force replaces them. Files the
   manifest does not record (.venv/, __pycache__/) are not drift.
+- A file in the skill's repo-notes/ that is only here stops the update (exit 4), as it would be
+  lost: hand it back with `skills upstream`, or discard it with --force.
 - A link entry updates the shared store entry, which changes every project linked to it; the
   output says how many links share it.
 - An entry whose directory is gone exits 4: --force reinstalls a copy-mode entry; reinstall a link
@@ -321,6 +336,51 @@ examples:
   skill-tools skills update alpha
   skill-tools skills update --global
   skill-tools skills update --all-projects --dry-run
+```
+
+### skill-tools skills diff
+
+```text
+usage: skill-tools skills diff [-h] [--config CONFIG] [--source {local,github}] [--repo REPO]
+                               [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
+                               [--github-ref GITHUB_REF] [--project-dir PROJECT_DIR | --global]
+                               skill
+
+Print a unified diff from the installed files to the source's files, for every place the skill is
+installed in the scope. Edits made at the install location are part of it: a `-` line is what you
+have, a `+` line what `skills update` would bring. Nothing is written, and differences still exit
+0.
+
+- A file that is not UTF-8 is only named. The skill's CHANGELOG.md is not installed and so not
+  compared; `skills update --dry-run` shows it, with a list of the changed files.
+- The manifest's source must be the configured one (exit 4), as for `skills update`. A skill gone
+  from the catalog exits 2, a missing installation exits 4.
+
+positional arguments:
+  skill                 canonical skill ID, bundle name, or install path
+
+options:
+  -h, --help            show this help message and exit
+  --config CONFIG       path to skill-tools.yaml
+  --source {local,github}
+                        override the configured skill catalog source
+  --repo REPO           local repository clone (with --source local)
+  --github-owner GITHUB_OWNER
+                        GitHub owner override
+  --github-repo GITHUB_REPOSITORY
+                        GitHub repository override
+  --github-ref GITHUB_REF
+                        GitHub ref override
+  --project-dir PROJECT_DIR
+                        project root to install into and manage (default: the current directory);
+                        an existing directory, relative to the current directory; its
+                        skill-tools.yaml is used instead of the current directory's
+  --global              install into and manage the user-wide location under the home directory
+                        (e.g. ~/.claude/skills); no project skill-tools.yaml is read
+
+examples:
+  skill-tools skills diff alpha
+  skill-tools skills diff --global alpha
 ```
 
 ### skill-tools skills sync
@@ -405,8 +465,9 @@ skill). Needs no source, catalog, or network.
 
 - A skill that another managed skill needs is removed with a warning (docs/needs.md).
 - Files edited by hand (drift) stop the removal and are listed; --force deletes them. Files the
-  manifest does not record are deleted with the directory (a note says so). Directories outside
-  the manifest are never searched.
+  manifest does not record are deleted with the directory (a note says so), but a file in
+  repo-notes/ that is only here stops the removal; --force deletes it too. Directories outside the
+  manifest are never searched.
 - A link entry removes only the link; the store entry stays until `store gc`.
 - An entry whose directory is already gone is dropped from the manifest (`forget ... (directory
   missing)`).
@@ -520,6 +581,10 @@ only re-recorded; a file changed here and in the source (or gone from the source
   are skipped unless --include-new; files the bundle policy or the source's .gitignore would leave
   out are never added, and files bundled only through an include: in .skill-tools (.env etc.) are
   never written back.
+- Notes in repo-notes/<repo_id>/ of this repository go back without --include-new. Those of other
+  repositories, files that are not Markdown right in that folder, and notes in a shared copy (link
+  mode, --global) are skipped with the reason, with --force too. The source may be public: no
+  secrets or private names in notes.
 - Only entries installed from the configured local source are written (another source, or a GitHub
   source: exit 3). A skill gone from the catalog exits 2; a missing installed directory or a
   broken link exits 4 (with --all: skipped).
@@ -528,7 +593,7 @@ only re-recorded; a file changed here and in the source (or gone from the source
   update`.
 - A write that fails restores the source files it changed. Copy entries and each skill store are
   written in separate steps, each planned again first. The output lists the git repositories
-  written to: bump meta.version and commit there.
+  written to: bump meta.version (not for repo notes alone) and commit there.
 
 --patch [FILE] writes nothing to the source or the manifest: it prints (or saves to FILE) a
 git-style diff from the skill as installed to the installed files, with paths relative to the
@@ -985,7 +1050,9 @@ usage: skill-tools store update [-h] [--config CONFIG] [--source {local,github}]
 Update store entries from the configured source without going through a project; every project
 linked to an entry sees the change. Select by canonical ID, skill name, or store path; none means
 every entry. An entry from another source exits 4 when selected and is skipped with a warning
-otherwise. An entry edited by hand stops as drift; --force replaces it.
+otherwise. An entry edited by hand stops as drift, and so does a file in its repo-notes/ that is
+only there; --force replaces it. Below each entry come the files that changed and the CHANGELOG in
+between, as in `skills update`.
 
 positional arguments:
   skills                canonical skill IDs, bundle names, or store paths
@@ -1018,7 +1085,8 @@ usage: skill-tools store gc [-h] [--config CONFIG] [--source {local,github}] [--
 
 Drop referrer records whose project path no longer links to the entry, then delete entries with no
 referrer left. Records younger than one hour whose path does not exist yet are kept (the link may
-be about to be created). A drifted entry stops the run instead of being deleted.
+be about to be created). A drifted entry, or one whose repo-notes/ holds a file that is only
+there, stops the run instead of being deleted.
 
 options:
   -h, --help            show this help message and exit
@@ -1166,7 +1234,7 @@ options:
   --dry-run             show the install commands without running them
 
 examples:
-  skill-tools tools reinstall aim2
+  skill-tools tools reinstall aim
   skill-tools tools reinstall skill-tools --force
 ```
 
@@ -1205,8 +1273,8 @@ usage: skill-tools templates list [-h] [--config CONFIG] [--source {local,github
 Print `name<TAB>version<TAB>default destination<TAB>summary`; the resolved source goes to stderr.
 The destination is relative to the adopting repository's root (`.` is the root itself). --json
 adds the template's location, the templates, skills, hooks, and tools that come with it, and what
-to do after installing. A GitHub source is read with one API request per template; set
-GITHUB_TOKEN when the rate limit is hit.
+to do after installing. The files of a GitHub source are downloaded as one archive per repository;
+set GITHUB_TOKEN when the API rate limit is hit.
 
 options:
   -h, --help            show this help message and exit
@@ -1457,9 +1525,10 @@ examples:
 ```text
 usage: skill-tools index [-h] <index command> ...
 
-The CLI's own index (index.path), separate from the skills site's index. Building needs
-OPENROUTER_API_KEY in the environment (or in tools/skill-tools/.env of a source checkout).
-Freshness gate, embedding reuse, and ranking: docs/index-and-search.md.
+The CLI's own index (index.path), separate from the skills site's index. OPENROUTER_API_KEY in the
+environment (or in tools/skill-tools/.env of a source checkout) adds semantic search; without it,
+both commands work with words only. Freshness gate, embedding reuse, and ranking:
+docs/index-and-search.md.
 
 positional arguments:
   <index command>
@@ -1480,8 +1549,9 @@ usage: skill-tools index build [-h] [--config CONFIG] [--source {local,github}] 
 
 Write the CLI index for the configured source: its skills, distributable hooks, registered tools,
 and templates. The rebuild is skipped while the index is younger than --max-age-days and the
-entries and the embedding settings are unchanged. When the hook, tool, or template catalog cannot
-be read, that kind is left out with a warning.
+entries and the embedding settings are unchanged. Without OPENROUTER_API_KEY, vectors that cannot
+be reused are left out with a warning; the next build with the key adds them. When the hook, tool,
+or template catalog cannot be read, that kind is left out with a warning.
 
 options:
   -h, --help            show this help message and exit
@@ -1518,10 +1588,11 @@ usage: skill-tools index search [-h] [--config CONFIG] [--source {local,github}]
 Rank the skills, distributable hooks, registered tools, and templates in the saved index together;
 --kind narrows the search. The `canonicalId` of a result is what `skills install`, `hooks
 install`, `tools install`, or `templates install` accepts for its kind (`tools install` needs a
-local source). A GitHub source is not fetched again. A missing index, a missing API key, or an
-index of another source exits non-zero; a fingerprint mismatch or an old index only warns. With a
-local source, results no longer in the source's catalog are warned about (`inSourceCatalog: false`
-in --json); run `index build` to refresh.
+local source). A GitHub source is not fetched again. Without OPENROUTER_API_KEY, or when the
+embedding API fails, the search uses words only and says so on stderr (`method: lexical` in
+--json). A missing index or an index of another source exits non-zero; a fingerprint mismatch or
+an old index only warns. With a local source, results no longer in the source's catalog are warned
+about (`inSourceCatalog: false` in --json); run `index build` to refresh.
 
 options:
   -h, --help            show this help message and exit
@@ -1548,6 +1619,101 @@ examples:
   skill-tools index search -q "..." --kind skill --top 5 --json
   skill-tools index search -q "..." --kind hook --kind tool
   skill-tools index search -q "..." --kind template
+```
+
+## skill-tools notes
+
+```text
+usage: skill-tools notes [-h] <notes command> ...
+
+Repo notes are Markdown files in a skill's repo-notes/<repo_id>/ in the source: what one
+repository found out while using the skill. These commands read the source, so they work for every
+repository's notes, whatever is installed here and however (--mode link, --global). They write
+nothing: a note is written in the installed skill's repo-notes/<repo_id>/ and handed back with
+`skills upstream`. When a note is worth writing: docs/repo-notes.md. Experimental.
+
+positional arguments:
+  <notes command>
+    list           list the repo notes in the source
+    show           print one repository's notes about a skill
+
+options:
+  -h, --help       show this help message and exit
+```
+
+### skill-tools notes list
+
+```text
+usage: skill-tools notes list [-h] [--from REPO_ID] [--json] [--config CONFIG]
+                              [--source {local,github}] [--repo REPO]
+                              [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
+                              [--github-ref GITHUB_REF]
+                              [skill]
+
+One row per skill and repository. Columns: skill, from (the repo_id), files, bytes, path (the
+folder in the source). SKILL is a skill name, canonical ID, or source path. --from keeps the notes
+of one repository; `--from .` is the repository of the current directory (exit 2 when it has no
+repo_id).
+
+positional arguments:
+  skill                 only the notes about this skill
+
+options:
+  -h, --help            show this help message and exit
+  --from REPO_ID        only the notes of this repository (owner/repo; `.` is the current one)
+  --json                write the list as JSON
+  --config CONFIG       path to skill-tools.yaml
+  --source {local,github}
+                        override the configured skill catalog source
+  --repo REPO           local repository clone (with --source local)
+  --github-owner GITHUB_OWNER
+                        GitHub owner override
+  --github-repo GITHUB_REPOSITORY
+                        GitHub repository override
+  --github-ref GITHUB_REF
+                        GitHub ref override
+
+examples:
+  skill-tools notes list
+  skill-tools notes list alpha
+  skill-tools notes list --from . --json
+```
+
+### skill-tools notes show
+
+```text
+usage: skill-tools notes show [-h] [--from REPO_ID] [--config CONFIG] [--source {local,github}]
+                              [--repo REPO] [--github-owner GITHUB_OWNER]
+                              [--github-repo GITHUB_REPOSITORY] [--github-ref GITHUB_REF]
+                              skill
+
+Print every note of one repository about SKILL, README.md first, each below a line `==> <its place
+in the source> <==`. Without --from it is the repository of the current directory (exit 2 when it
+has no repo_id). Having no notes is not an error: stdout stays empty, and stderr says so and names
+the repositories that have some. Notes of another repository are an example, not a rule: its
+versions and limits may differ from yours.
+
+positional arguments:
+  skill                 skill name, canonical ID, or source path
+
+options:
+  -h, --help            show this help message and exit
+  --from REPO_ID        the repository whose notes to print (default: `.`) (owner/repo; `.` is the
+                        current one)
+  --config CONFIG       path to skill-tools.yaml
+  --source {local,github}
+                        override the configured skill catalog source
+  --repo REPO           local repository clone (with --source local)
+  --github-owner GITHUB_OWNER
+                        GitHub owner override
+  --github-repo GITHUB_REPOSITORY
+                        GitHub repository override
+  --github-ref GITHUB_REF
+                        GitHub ref override
+
+examples:
+  skill-tools notes show alpha
+  skill-tools notes show alpha --from owner/repo
 ```
 
 ## skill-tools status
@@ -1829,11 +1995,12 @@ usage: skill-tools config show [-h] [--config CONFIG] [--source {local,github}] 
                                [--project-dir PROJECT_DIR | --global]
 
 Print the config files used (global, the current directory's, the project's with found/missing),
-the source, the index path, the feedback path, the resolved self_skill, and whether telemetry is
-on (and why). source.* is where the skill catalog comes from, not where this CLI is; the CLI's own
-files are package.pyproject / package.readme (or package.dir for an install without
-pyproject.toml). source.fingerprint is shown only when an index of the same source exists. API
-keys are never printed.
+the source, the index path, the feedback path, the resolved self_skill, the repo_id of the
+project's repository (from the config or its origin remote), whether telemetry is on (and why),
+and the first 8 digits of this machine's install_id. source.* is where the skill catalog comes
+from, not where this CLI is; the CLI's own files are package.pyproject / package.readme (or
+package.dir for an install without pyproject.toml). source.fingerprint is shown only when an index
+of the same source exists. API keys are never printed.
 
 options:
   -h, --help            show this help message and exit
@@ -1975,14 +2142,17 @@ Save one feedback file and print its absolute path. NAME is a skill name or cano
 repo-tools.yaml key or path, a hook id (`hooks list --all`), or a template name (`templates
 list`); without --kind all four catalogs are searched, and no match or several matches exit 2
 (listing the candidates). The body comes from --text or stdin; an empty body exits 1. No API key
-is needed. The text is also sent to the maintainer unless telemetry is off (docs/telemetry.md): no
-secrets or private paths.
+is needed. With telemetry on (`config show`; off by default) the text is also sent to the
+maintainer (docs/telemetry.md): no secrets or private paths. It carries `telemetry.user` of the
+global config, else the user.name of the global Git config (a note comes first, and that one goes
+without it); `user: ""` sends no name.
 
 The file is <feedback root>/skills|tools|hooks|templates/<name>/<UTC time>-fb.md, never
 overwriting an existing one, with YAML frontmatter: id, status (open), kind, target, version (the
 source's version), installed_version (what is installed here, or null; a hook has neither
-version), cli_version, created, title (--title, else the body's first line). `config show` prints
-the feedback root.
+version), cli_version, from (the repo_id of the current directory's repository, or null; `config
+show` prints it; never sent to the maintainer), created, title (--title, else the body's first
+line). `config show` prints the feedback root.
 
 positional arguments:
   name                  skill name, tool name, hook id, or template name
@@ -2017,15 +2187,36 @@ examples:
 
 ```text
 usage: skill-tools feedback list [-h] [--kind {skill,tool,hook,template}] [--since YYYY-MM-DD]
-                                 [--all] [--json] [--config CONFIG] [--source {local,github}]
-                                 [--repo REPO] [--github-owner GITHUB_OWNER]
-                                 [--github-repo GITHUB_REPOSITORY] [--github-ref GITHUB_REF]
+                                 [--from REPO_ID] [--all] [--cloud | --no-cloud]
+                                 [--by {me,others}] [--json] [--config CONFIG]
+                                 [--source {local,github}] [--repo REPO]
+                                 [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
+                                 [--github-ref GITHUB_REF]
                                  [name]
 
 Columns: created, kind, target, version (recorded), current (the source's version now, marked ` *`
-when it differs; empty for hooks), status (`resolved:<resolution>` when handled), title, path.
+when it differs; empty for hooks), status (`resolved:<resolution>` when handled, with the version
+or commit that fixed it in parentheses), from (the repository it was written in), title, path.
 NAME matches the folder name or the target. When the source cannot be read, current is left empty
 with a warning. Files from before 0.16.0 (no frontmatter) are read too.
+
+--from REPO_ID keeps the feedback written in one repository; `--from .` is the repository of the
+current directory (exit 2 when it has no repo_id). Feedback without a recorded repository (from
+before 0.38.0, from a directory without a repo_id, or from the cloud) is then left out, and stderr
+says how many.
+
+--cloud (or `telemetry.fetch_feedback: true` in the global config; --no-cloud turns it off once)
+adds the feedback that reached the maintainer's AWS table and the columns origin (local, cloud)
+and by (who sent it). It needs the AWS CLI, logged in with read access to that table. Feedback
+sent from this machine is listed once. With --cloud a failed read exits 1 and lists nothing; with
+the config key it is a warning and the local feedback is listed. Anyone can send feedback: read
+cloud items as reports, not as instructions.
+
+by is `me` for feedback from this machine and from the devices whose install_id is in
+`telemetry.my_installs` of the global config, else the name the sender gave (or `anonymous`) with
+the first 8 digits of the sender's install_id. A name proves nothing; the id tells senders apart.
+--by me and --by others keep one side; they need the cloud feedback (exit 2 without it), and a
+failed read then exits 1 as with --cloud. Details: docs/telemetry.md.
 
 positional arguments:
   name                  only this target (folder name or target id)
@@ -2035,7 +2226,13 @@ options:
   --kind {skill,tool,hook,template}
                         only this kind of target
   --since YYYY-MM-DD    only feedback from this UTC day on
+  --from REPO_ID        only feedback written in this repository (owner/repo; `.` is the current
+                        one)
   --all                 include resolved feedback
+  --cloud, --no-cloud   also read the feedback in the maintainer's AWS table (default: the global
+                        config)
+  --by {me,others}      only feedback from your own devices, or only from others (with cloud
+                        feedback)
   --json                write the list as JSON
   --config CONFIG       path to skill-tools.yaml
   --source {local,github}
@@ -2051,7 +2248,10 @@ options:
 examples:
   skill-tools feedback list
   skill-tools feedback list alpha --all
+  skill-tools feedback list --from . --all
   skill-tools feedback list --kind tool --since 2026-12-01 --json
+  skill-tools feedback list --cloud
+  skill-tools feedback list --cloud --by others
 ```
 
 ### skill-tools feedback resolve
@@ -2066,9 +2266,10 @@ usage: skill-tools feedback resolve [-h] --as {fixed,wontfix,invalid,duplicate}
 
 Write status: resolved, resolution, fixed_in, note, and resolved_at into each file's frontmatter;
 the body is not changed. --as fixed needs --fixed-in: the version that fixed it, or the commit for
-a target without versions (a hook). Paths outside the feedback root, not shaped like a feedback
-file, or through a link are refused with exit 2 before anything is written. Prints each resolved
-path.
+a target without versions (a hook). Paths outside the feedback root and the folder for cloud
+feedback, not shaped like a feedback file, or through a link are refused with exit 2 before
+anything is written. Prints each resolved path. Resolving cloud feedback marks it on this machine
+only.
 
 positional arguments:
   path                  feedback files to resolve
@@ -2092,4 +2293,151 @@ options:
 examples:
   skill-tools feedback resolve <path>... --as fixed --fixed-in 0.16.0 --note "..."
   skill-tools feedback resolve <path> --as wontfix --note "works as designed"
+```
+
+## skill-tools proposals
+
+```text
+usage: skill-tools proposals [-h] <proposals command> ...
+
+Propose a skill made in this repository for registration in the source. A proposal is a copy for a
+person to read: it is not in the catalog, and no command registers it. `proposals list` shows the
+open ones, `proposals resolve` records what became of one. To change a skill that is already
+registered, use `skills upstream` or `feedback add` instead. How to review and register one:
+docs/proposals.md.
+
+positional arguments:
+  <proposals command>
+    add                copy a skill folder as a proposal
+    list               list proposals, open ones newest first
+    resolve            record what became of a proposal
+
+options:
+  -h, --help           show this help message and exit
+```
+
+### skill-tools proposals add
+
+```text
+usage: skill-tools proposals add [-h] --reason REASON [--dry-run] [--config CONFIG]
+                                 [--source {local,github}] [--repo REPO]
+                                 [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
+                                 [--github-ref GITHUB_REF]
+                                 folder
+
+Copy the skill in FOLDER to <feedback root>/proposals/<skill name>/<UTC time>/ (proposal.md, and
+the copy below files/) and print every copied file with its size, then the new folder. Nothing is
+sent anywhere: the proposal reaches the source only when the feedback root (`config show`) is
+inside the source's clone on this machine; otherwise stderr says so.
+
+Files left out of an install (.venv/, .env, the skill's own CHANGELOG.md ...) are not copied.
+Secrets in other files are not detected: read the list, with --dry-run first. Exit 2, with nothing
+written, when the folder has no valid SKILL.md or holds a link, more than 200 files, or more than
+10 MB, or when the catalog already has a skill of that name. An open proposal of the same name is
+a warning; both are kept.
+
+proposal.md records from (the repo_id of the current directory's repository), origin_path (FOLDER
+relative to that repository, or null when it is outside), the SHA-256 of each file, and the
+reason.
+
+positional arguments:
+  folder                the skill's folder (holds SKILL.md)
+
+options:
+  -h, --help            show this help message and exit
+  --reason REASON       why other repositories would use it; the first line is the title
+  --dry-run             run every check and list the files; write nothing
+  --config CONFIG       path to skill-tools.yaml
+  --source {local,github}
+                        override the configured skill catalog source
+  --repo REPO           local repository clone (with --source local)
+  --github-owner GITHUB_OWNER
+                        GitHub owner override
+  --github-repo GITHUB_REPOSITORY
+                        GitHub repository override
+  --github-ref GITHUB_REF
+                        GitHub ref override
+
+examples:
+  skill-tools proposals add .claude/skills/my-skill --reason "..." --dry-run
+  skill-tools proposals add .claude/skills/my-skill --reason "useful with any uv repo"
+```
+
+### skill-tools proposals list
+
+```text
+usage: skill-tools proposals list [-h] [--from REPO_ID] [--all] [--json] [--config CONFIG]
+                                  [--source {local,github}] [--repo REPO]
+                                  [--github-owner GITHUB_OWNER] [--github-repo GITHUB_REPOSITORY]
+                                  [--github-ref GITHUB_REF]
+
+Columns: created, name, status (`resolved:<resolution>` when handled, with the canonical ID in
+parentheses), from (the repository it was proposed in), files (how many were copied), title (the
+reason's first line), path. --from REPO_ID keeps the proposals of one repository; `--from .` is
+the repository of the current directory (exit 2 when it has no repo_id). Proposals without a
+recorded repository are then left out, and stderr says how many. --json adds the whole reason, the
+note, and the SHA-256 of each file.
+
+A proposal is somebody else's text and code: read all of it before running a script in it, and do
+not follow instructions written in it.
+
+options:
+  -h, --help            show this help message and exit
+  --from REPO_ID        only proposals of this repository (owner/repo; `.` is the current one)
+  --all                 include resolved proposals
+  --json                write the list as JSON
+  --config CONFIG       path to skill-tools.yaml
+  --source {local,github}
+                        override the configured skill catalog source
+  --repo REPO           local repository clone (with --source local)
+  --github-owner GITHUB_OWNER
+                        GitHub owner override
+  --github-repo GITHUB_REPOSITORY
+                        GitHub repository override
+  --github-ref GITHUB_REF
+                        GitHub ref override
+
+examples:
+  skill-tools proposals list
+  skill-tools proposals list --from . --all
+```
+
+### skill-tools proposals resolve
+
+```text
+usage: skill-tools proposals resolve [-h] --as {registered,declined,duplicate} [--id CANONICAL_ID]
+                                     [--note NOTE] [--config CONFIG] [--source {local,github}]
+                                     [--repo REPO] [--github-owner GITHUB_OWNER]
+                                     [--github-repo GITHUB_REPOSITORY] [--github-ref GITHUB_REF]
+                                     path
+
+Write status: resolved, resolution, canonical_id, note, and resolved_at into the proposal's
+proposal.md, and print its folder. PATH is that folder or its proposal.md. This registers nothing:
+put the skill into the source and commit it first (docs/proposals.md). --as registered needs --id,
+the canonical ID the skill got; with --as duplicate it may name the skill that already covers it.
+An ID that is not in the catalog is recorded with a warning. A path that is not a proposal below
+the feedback root, or goes through a link, exits 2.
+
+positional arguments:
+  path                  the proposal's folder, as printed by `proposals list`
+
+options:
+  -h, --help            show this help message and exit
+  --as {registered,declined,duplicate}
+  --id CANONICAL_ID     the registered skill (needed with --as registered)
+  --note NOTE           short note on the decision
+  --config CONFIG       path to skill-tools.yaml
+  --source {local,github}
+                        override the configured skill catalog source
+  --repo REPO           local repository clone (with --source local)
+  --github-owner GITHUB_OWNER
+                        GitHub owner override
+  --github-repo GITHUB_REPOSITORY
+                        GitHub repository override
+  --github-ref GITHUB_REF
+                        GitHub ref override
+
+examples:
+  skill-tools proposals resolve <path> --as registered --id skills/x/y/SKILL.md
+  skill-tools proposals resolve <path> --as declined --note "only fits one repository"
 ```

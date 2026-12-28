@@ -5,12 +5,16 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 DIR_INDEX_NAMES = ("README.md", "AGENTS.md", "index.md")
+# Appended to a written path to find the page a link names without it.
+IMPLIED_SUFFIX = ".md"
 EXACT = "exact"
 UNIQUE_BASENAME = "unique-basename"
 UNIQUE_SUFFIX = "unique-suffix"
 GIT_RENAME = "git-rename"
 GIT_RENAME_BASENAME = "git-rename-basename"
 UNRESOLVED = "unresolved"
+# The kind of a link that is a value in the front matter, not link syntax.
+FRONTMATTER = "frontmatter"
 
 
 @dataclass(frozen=True)
@@ -131,7 +135,7 @@ def written_variants(path_part: str) -> list[str]:
     Shared by the resolver and the on-disk check of ``check``.
     """
     if not PurePosixPath(path_part).suffix:
-        return [path_part, f"{path_part}.md"]
+        return [path_part, f"{path_part}{IMPLIED_SUFFIX}"]
     return [path_part]
 
 
@@ -146,6 +150,15 @@ def written_bases(path_part: str, source_dir: str) -> list[str]:
     if path_part.startswith("/"):
         return [""]
     return [source_dir, ""]
+
+
+def written_from(source: str, kind: str) -> str:
+    """The file whose directory the link is relative to; ``""`` is a file at the root.
+
+    A path in the front matter is always written from the root, wherever the
+    document is.
+    """
+    return "" if kind == FRONTMATTER else source
 
 
 def _lookup_cascade(path_part: str, source_dir: str, index: FileIndex) -> str | None:

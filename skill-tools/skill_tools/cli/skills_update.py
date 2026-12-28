@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..catalog import discover_catalog
 from ..config import create_source
+from ..install.changes import file_changes, release_notes
 from ..install.installer import execute_install, record_entry_versions
 from ..install.manifest_entries import bundle_file_hashes
 from ..install.manifest_verify import (
@@ -18,6 +19,7 @@ from ..install.manifest_verify import (
     verify_entry,
     verify_link_entry,
 )
+from ..install.note_guard import PASS_FORCE, refuse_unsaved_notes
 from ..install.plan import InstallPlan
 from ..install.scope import (
     InstallScope,
@@ -33,6 +35,7 @@ from ..models import (
 from ..projects.fleet import (
     SourceCache,
 )
+from ..repo_notes import is_note_path, project_records, without_notes
 from .arguments import (
     _entry_matches_source,
     _load_runtime_config,
@@ -46,7 +49,10 @@ from .skills_common import (
     _select_managed_entries,
     _version_change,
     _version_column,
+    note_omitted_repo_notes,
+    warn_unknown_note_repositories,
 )
+from .templates_cmd import _tolerate_any_text
 
 
 @dataclass
@@ -111,7 +117,10 @@ def _command_update(
         if sources is None
         else sources.catalog(config, "skills", discover_catalog)
     )
-    plan = _plan_update(scope, config, source, catalog, matching, args.force, args.dry_run)
+    warn_unknown_note_repositories(catalog, config, scope)
+    catalog = project_records(catalog, config, scope)
+    shown = None if sources is None else sources.shown_releases
+    plan = _plan_update(scope, config, source, catalog, matching, args.force, args.dry_run, shown)
     if not args.dry_run:
         _apply_update(scope, config, source, plan, args.force)
     matched = {entry["canonicalId"] for entry in matching}
@@ -128,9 +137,17 @@ def _plan_update(
     matching: Sequence[dict],
     force: bool,
     dry_run: bool,
+    shown_releases: set[tuple] | None = None,
 ) -> _UpdatePlan:
-    """Check drift and print the updates of ``matching``; nothing is written."""
+    """Check drift and print the updates of ``matching``; nothing is written.
 
+    ``catalog`` holds the notes of this project (``project_records``); a link entry gets none.
+    ``shown_releases`` is shared by the scopes of ``--all-projects`` so that the
+    same CHANGELOG range is printed once.
+    """
+
+    _tolerate_any_text()
+    shown_releases = set() if shown_releases is None else shown_releases
     root = scope.root
     records = {record.canonical_id: record for record in catalog}
     plan = _UpdatePlan()
@@ -141,6 +158,7 @@ def _plan_update(
         else {}
     )
     action = "would update" if dry_run else "update"
+    link_hashes: dict[str, dict[str, str]] = {}
     for entry in matching:
         record = records.get(entry["canonicalId"])
         if record is None:
@@ -149,6 +167,8 @@ def _plan_update(
                 file=sys.stderr,
             )
             continue
+        bundle = without_notes(record.bundle) if entry["mode"] == "link" else record.bundle
+        hashes = bundle_file_hashes(source, bundle)
         gone = installation_missing(root, entry)
         if gone and (entry["mode"] == "link" or not force):
             what = "link" if entry["mode"] == "link" else "directory"
@@ -158,7 +178,7 @@ def _plan_update(
             )
         if entry["mode"] == "link":
             link = verify_link_entry(root, entry, store_root=store.root, force=force)
-            expected = entry_relative_path(source.descriptor, record.bundle)
+            expected = entry_relative_path(source.descriptor, bundle)
             if expected.casefold() != entry["store"].casefold():
                 raise InstallError(
                     f"managed link {entry['installPath']} points at store entry {entry['store']}, "
@@ -166,9 +186,7 @@ def _plan_update(
                     "`skills install --overwrite`"
                 )
             store_entry = store_entries.get(entry["store"].casefold())
-            if store_entry is not None and _unchanged(
-                source, record.bundle, store.root, store_entry.entry
-            ):
+            if store_entry is not None and _unchanged(hashes, store.root, store_entry.entry):
                 version = record.version
                 print(
                     f"unchanged\t{entry['canonicalId']}\t{scope.display(link)}"
@@ -179,15 +197,20 @@ def _plan_update(
                 if entry.get("version") != version:
                     plan.project_versions[entry["installPath"]] = version
                 continue
+            if store_entry is not None and not force:
+                refuse_unsaved_notes(
+                    store_entry.path, store_entry.entry["files"], hashes, discard=PASS_FORCE
+                )
             # One refresh per store entry, however many links select it.
-            plan.link_bundles.setdefault(entry["store"].casefold(), record.bundle)
+            plan.link_bundles.setdefault(entry["store"].casefold(), bundle)
             plan.link_referrers.append(
                 Referrer(root, entry["installPath"], entry["canonicalId"], entry["store"])
             )
             plan.shown_links.append((entry, link, record.version))
+            link_hashes[entry["store"].casefold()] = hashes
             continue
         target = install_path_of(root, entry) if gone else verify_entry(root, entry, force=force)
-        if not gone and _unchanged(source, record.bundle, root, entry):
+        if not gone and _unchanged(hashes, root, entry):
             print(
                 f"unchanged\t{entry['canonicalId']}\t{scope.display(target)}"
                 f"{_version_column(record.version)}"
@@ -195,9 +218,17 @@ def _plan_update(
             if entry.get("version") != record.version:
                 plan.project_versions[entry["installPath"]] = record.version
             continue
+        if not gone and not force:
+            refuse_unsaved_notes(
+                target,
+                entry["files"],
+                hashes,
+                discard=PASS_FORCE,
+                skill=None if scope.is_global else entry["canonicalId"],
+            )
         plan.plans.append(
             InstallPlan(
-                bundle=record.bundle,
+                bundle=bundle,
                 target=target,
                 target_name=entry["target"],
                 overwrite=True,
@@ -210,20 +241,101 @@ def _plan_update(
             suffix = " (force: modified managed files will be replaced)" if force else ""
         print(
             f"{action}\t{entry['canonicalId']}\t{scope.display(target)}"
-            f"{_version_change(entry.get('version'), record.version)}{suffix}"
+            f"{_changed_version(entry, record.version, entry['files'], hashes)}{suffix}"
+        )
+        print_skill_changes(
+            source, bundle, entry["files"], hashes, entry.get("version"), shown_releases
         )
         if not gone:
-            _print_unmanaged_notice(target, entry, "deleted with the old directory")
+            _print_unmanaged_notice(target, entry, "deleted with the old directory", force=force)
     for entry, link, version in plan.shown_links:
         store_entry = store_entries.get(entry["store"].casefold())
         shared = len(store_entry.referrers) if store_entry is not None else 0
         suffix = " (force: store entry contents may be replaced)" if force else ""
+        hashes = link_hashes[entry["store"].casefold()]
+        recorded = None if store_entry is None else store_entry.entry["files"]
         print(
             f"{action}\t{entry['canonicalId']}\t{scope.display(link)}"
-            f"{_version_change(entry.get('version'), version)}"
+            f"{_changed_version(entry, version, recorded, hashes)}"
             f"\t(shared: store entry {entry['store']} has {shared} link(s)){suffix}"
         )
+        bundle = plan.link_bundles[entry["store"].casefold()]
+        print_skill_changes(source, bundle, recorded, hashes, entry.get("version"), shown_releases)
+    for bundles, link in (
+        ([item.bundle for item in plan.plans], False),
+        (list(plan.link_bundles.values()), True),
+    ):
+        note_omitted_repo_notes(bundles, config, scope, link=link)
     return plan
+
+
+def _changed_version(
+    entry: dict,
+    version: str | None,
+    recorded: Mapping[str, str] | None,
+    hashes: Mapping[str, str],
+) -> str:
+    """The version column. Local edits (--force) and repo notes are no missed version bump."""
+
+    if entry.get("version") == version and (
+        recorded is not None and not file_changes(_skill_files(recorded), _skill_files(hashes))
+    ):
+        return _version_column(version)
+    return _version_change(entry.get("version"), version)
+
+
+def _skill_files(hashes: Mapping[str, str]) -> dict[str, str]:
+    """Without the repo notes, which change without a new version of the skill."""
+
+    return {path: digest for path, digest in hashes.items() if not is_note_path(path)}
+
+
+def print_skill_changes(
+    source,
+    bundle: SkillBundle,
+    recorded: Mapping[str, str] | None,
+    hashes: Mapping[str, str],
+    old_version: str | None,
+    shown_releases: set[tuple],
+) -> None:
+    """Below an update line: the files that differ from the record, and the CHANGELOG in between.
+
+    Everything is indented, so the lines of the skills stay the only ones that
+    start at the margin. ``recorded`` None: the store lost its record.
+    """
+
+    if recorded is None:
+        print("  (no record of the installed files to compare with)")
+    else:
+        changes = file_changes(recorded, hashes)
+        for notes in (False, True):
+            for label, paths in (
+                ("changed", changes.modified),
+                ("added", changes.added),
+                ("removed", changes.removed),
+            ):
+                for path in paths:
+                    if is_note_path(path) == notes:
+                        print(f"  {'repo note ' if notes else ''}{label}: {path}")
+        if not changes:
+            print("  (no files changed in the source)")
+        if old_version == bundle.version and _skill_files(recorded) == _skill_files(hashes):
+            return
+    notes = release_notes(source, bundle, old_version)
+    if notes is None:
+        return
+    if notes.problem:
+        print(f"  CHANGELOG not shown: {notes.problem}")
+        return
+    span = f"{old_version} -> {bundle.version}"
+    key = (*sorted(source.descriptor.items()), bundle.canonical_id, span)
+    if key in shown_releases:
+        print(f"  CHANGELOG {span}: shown above")
+        return
+    shown_releases.add(key)
+    print(f"  CHANGELOG {span}:")
+    for line in "\n\n".join(notes.releases).split("\n"):
+        print(f"    {line}".rstrip())
 
 
 def _apply_update(scope: InstallScope, config, source, plan: _UpdatePlan, force: bool) -> None:
@@ -272,15 +384,15 @@ def _apply_update(scope: InstallScope, config, source, plan: _UpdatePlan, force:
     )
 
 
-def _unchanged(source, bundle: SkillBundle, root: Path, entry: dict) -> bool:
+def _unchanged(hashes: Mapping[str, str], root: Path, entry: dict) -> bool:
     """True when the source bundle equals the recorded copy and the copy has not drifted.
 
-    ``bundle.files`` is the policy-filtered set, so it is compared with the
+    ``hashes`` are those of the policy-filtered bundle, compared with the
     manifest record rather than the raw source directory. A drifted copy (only
     reachable here under --force) is never unchanged: --force must restore it.
     """
 
-    if bundle_file_hashes(source, bundle) != entry["files"]:
+    if hashes != entry["files"]:
         return False
     try:
         verify_entry(root, entry)

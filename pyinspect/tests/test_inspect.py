@@ -428,6 +428,23 @@ def test_runner_error_propagates_and_removes_staging(tmp_path: Path) -> None:
     assert not (tmp_path / "demo" / "1.0.0").exists()
 
 
+def test_keyboard_interrupt_propagates_and_removes_staging(tmp_path: Path) -> None:
+    session, _ = _session_for()
+    staging = staging_dir(tmp_path / "demo" / "1.0.0")
+
+    def runner(_wheel: Path, _module: str) -> ImportResult:
+        assert staging.exists()
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run_inspect(
+            "demo", do_import=True, output_dir=tmp_path, session=session, import_runner=runner
+        )
+
+    assert not staging.exists()
+    assert not (tmp_path / "demo" / "1.0.0").exists()
+
+
 def test_runner_error_survives_already_removed_staging(tmp_path: Path) -> None:
     session, _ = _session_for()
 

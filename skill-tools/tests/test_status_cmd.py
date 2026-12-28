@@ -159,6 +159,53 @@ def test_hook_drift_and_outdated(env, capsys) -> None:
     assert payload["scopes"][0]["hooks"][0]["state"] == "missing"
 
 
+@pytest.mark.parametrize(
+    "content",
+    ['{"hooks": []}', '{"hooks": {"CwdChanged": {}}}', "{not json"],
+    ids=["hooks-not-object", "event-not-array", "not-json"],
+)
+def test_unusable_registration_file_is_drift(env, capsys, content: str) -> None:
+    _, project, config = env
+    assert _cli(config, project, "skills", "install", "alpha") == 0
+    assert _cli(config, project, "hooks", "install", "--agent", "claude", "nested_rules") == 0
+    settings = project / ".claude" / "settings.json"
+    settings.write_text(content, encoding="utf-8")
+
+    code, payload = _status(config, project, capsys=capsys)
+
+    assert code == 0
+    assert _states(payload) == {ALPHA_ID: "up-to-date", "nested_rules:claude": "drifted"}
+    detail = payload["scopes"][0]["hooks"][0]["detail"]
+    assert detail.startswith("registration changed or missing: ")
+    assert "CwdChanged" in detail
+    assert settings.read_text(encoding="utf-8") == content
+
+
+def test_hook_with_some_files_gone_is_drift(env, capsys) -> None:
+    _, project, config = env
+    assert _cli(config, project, "hooks", "install", "--agent", "kilo", "nested_rules") == 0
+    (project / ".kilo" / "plugin" / "nested_rules.py").unlink()
+
+    code, payload = _status(config, project, capsys=capsys)
+
+    hook = payload["scopes"][0]["hooks"][0]
+    assert code == 0
+    assert (hook["state"], hook["detail"]) == ("drifted", "missing: nested_rules.py")
+    assert (hook["modified"], hook["missing"]) == ([], ["nested_rules.py"])
+
+
+def test_offline_hooks_are_judged_from_the_disk(env, capsys) -> None:
+    source, project, config = env
+    assert _cli(config, project, "hooks", "install", "--agent", "claude,kilo", "nested_rules") == 0
+    (source / "hooks" / "generated" / "claude" / "nested_rules.py").write_text("# v2\n", "utf-8")
+    (project / ".kilo" / "plugin" / "nested_rules.py").write_text("edited\n", encoding="utf-8")
+
+    code, payload = _status(config, project, "--offline", capsys=capsys)
+
+    assert code == 0
+    assert _states(payload) == {"nested_rules:claude": "intact", "nested_rules:kilo": "drifted"}
+
+
 def test_offline_checks_only_the_disk(env, capsys) -> None:
     source, project, config = env
     assert _cli(config, project, "skills", "install", "alpha", "beta") == 0

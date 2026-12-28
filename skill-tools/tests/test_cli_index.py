@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from skill_tools.cli import main
+from skill_tools.models import EmbeddingError
 from skill_tools.source import GitHubSource
 
 
@@ -72,7 +73,7 @@ def test_github_search_uses_index_without_resolving_ref(
     assert "https://github.com/owner/repo/blob/abc123/plugins/one/skills/alpha/SKILL.md" in table
 
 
-def test_search_reports_missing_index_and_api_key(
+def test_search_reports_a_missing_index_with_or_without_an_api_key(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -82,9 +83,9 @@ def test_search_reports_missing_index_and_api_key(
 ) -> None:
     source = make_repo(tmp_path / "source")
     config = write_config(tmp_path / "cfg.yaml", source, tmp_path / "missing.json")
-    monkeypatch.setattr("skill_tools.cli.index_cmd.resolve_api_key", lambda: None)
-    assert main(["index", "search", "--config", str(config), "--query", "alpha"]) == 1
-    assert "OPENROUTER_API_KEY" in capsys.readouterr().err
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
+    assert main(["index", "search", "--config", str(config), "--query", "alpha"]) == 2
+    assert "not found" in capsys.readouterr().err
     assert (
         main(["index", "search", "--config", str(config), "--query", "alpha"], embedder=embedder)
         == 2
@@ -544,3 +545,150 @@ def test_search_with_an_old_schema_points_to_index_build(
     )
     assert "skill-tools index build" in capsys.readouterr().err
     assert main(["index", "build", "--config", str(config)], cwd=tmp_path, embedder=embedder) == 0
+
+
+@pytest.fixture
+def built(tmp_path: Path, capsys, make_repo, write_config, embedder):
+    """A built index and a ``--json`` search over it that uses the real API client."""
+
+    config = write_config(
+        tmp_path / "cfg.yaml", make_repo(tmp_path / "source"), tmp_path / "index.json"
+    )
+    assert main(["index", "build", "--config", str(config)], cwd=tmp_path, embedder=embedder) == 0
+    capsys.readouterr()
+
+    def search():
+        argv = ["index", "search", "--config", str(config), "--query", "alpha", "--json"]
+        assert main(argv) == 0
+        captured = capsys.readouterr()
+        return json.loads(captured.out), captured.err
+
+    return SimpleNamespace(config=config, index=tmp_path / "index.json", search=search)
+
+
+def test_search_without_an_api_key_uses_words_only(built, monkeypatch) -> None:
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
+    items, err = built.search()
+    assert items[0]["name"] == "alpha"
+    assert {item["method"] for item in items} == {"lexical"}
+    assert err.count("\n") == 1
+    assert "words only" in err and "OPENROUTER_API_KEY is not set" in err
+
+
+def test_search_falls_back_to_words_when_the_api_fails(built, monkeypatch) -> None:
+    timeouts = []
+
+    def unreachable(request, timeout):
+        timeouts.append(timeout)
+        raise OSError("network is\nunreachable")
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "secret")
+    monkeypatch.setattr("skill_tools.index.search.fetch_embeddings", _with_urlopen(unreachable))
+    items, err = built.search()
+    assert items[0]["name"] == "alpha"
+    assert {item["method"] for item in items} == {"lexical"}
+    assert err.count("\n") == 1
+    assert "network is unreachable" in err
+    assert timeouts == [10]
+
+
+def _with_urlopen(urlopen):
+    from skill_tools.index.embedding import fetch_embeddings
+
+    return lambda texts, **options: fetch_embeddings(texts, urlopen=urlopen, **options)
+
+
+def test_search_says_when_the_index_has_no_embeddings(built, monkeypatch) -> None:
+    index = json.loads(built.index.read_text(encoding="utf-8"))
+    index["schemaVersion"] = 4
+    for row in index["entries"]:
+        row["embedding"] = None
+    built.index.write_text(json.dumps(index), encoding="utf-8")
+
+    def fail(*args, **kwargs):
+        raise AssertionError("nothing to compare the query with")
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "secret")
+    monkeypatch.setattr("skill_tools.index.search.fetch_embeddings", fail)
+    items, err = built.search()
+    assert {item["method"] for item in items} == {"lexical"}
+    assert "the index has no embeddings" in err and "index build" in err
+
+
+def _rows(index: Path) -> dict[str, list[float] | None]:
+    data = json.loads(index.read_text(encoding="utf-8"))
+    assert data["schemaVersion"] == 4
+    return {row["name"]: row["embedding"] for row in data["entries"]}
+
+
+def test_build_without_an_api_key_then_with_one(
+    tmp_path: Path, capsys, monkeypatch, make_repo, write_config, unit_vector
+) -> None:
+    index = tmp_path / "index.json"
+    config = write_config(tmp_path / "cfg.yaml", make_repo(tmp_path / "source"), index)
+    build = ["index", "build", "--config", str(config)]
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
+
+    assert main(build, cwd=tmp_path) == 0
+    captured = capsys.readouterr()
+    assert "embedded: 0, reused: 0" in captured.out
+    assert captured.err.count("warning:") == 1
+    assert "5 of 5 entries have no embedding" in captured.err
+    assert set(_rows(index).values()) == {None}
+
+    # Still without a key there is nothing to add.
+    assert main(build, cwd=tmp_path) == 0
+    captured = capsys.readouterr()
+    assert "Index is up to date" in captured.out
+    assert "5 of 5 entries have no embedding" in captured.err
+
+    # With a key, the fresh index is rebuilt to add the vectors.
+    calls: list[list[str]] = []
+    embedder = counting_embedder(unit_vector, calls)
+    assert main(build, cwd=tmp_path, embedder=embedder) == 0
+    captured = capsys.readouterr()
+    assert "embedded: 5, reused: 0" in captured.out
+    assert "no embedding" not in captured.err
+    assert None not in _rows(index).values()
+
+
+def test_build_without_an_api_key_keeps_the_vectors_it_can_reuse(
+    tmp_path: Path, capsys, monkeypatch, make_repo, write_config, embedder
+) -> None:
+    source = make_repo(tmp_path / "source")
+    index = tmp_path / "index.json"
+    config = write_config(tmp_path / "cfg.yaml", source, index)
+    build = ["index", "build", "--config", str(config)]
+    assert main(build, cwd=tmp_path, embedder=embedder) == 0
+    data = json.loads(index.read_text(encoding="utf-8"))
+    index.write_text(json.dumps(dict(data, schemaVersion=3)), encoding="utf-8")
+    capsys.readouterr()
+
+    skill = source / "plugins" / "one" / "skills" / "alpha" / "SKILL.md"
+    skill.write_text("---\nname: alpha\ndescription: Updated\n---\n", encoding="utf-8")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
+    assert main(build, cwd=tmp_path) == 0
+    captured = capsys.readouterr()
+    assert "embedded: 0, reused: 4" in captured.out
+    assert "1 of 5 entries have no embedding" in captured.err
+    assert [name for name, vector in _rows(index).items() if vector is None] == ["alpha"]
+
+
+def test_build_keeps_the_index_when_the_api_fails(
+    tmp_path: Path, capsys, monkeypatch, make_repo, write_config
+) -> None:
+    index = tmp_path / "index.json"
+    config = write_config(tmp_path / "cfg.yaml", make_repo(tmp_path / "source"), index)
+    build = ["index", "build", "--config", str(config)]
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
+    assert main(build, cwd=tmp_path) == 0
+    before = index.read_bytes()
+
+    def fail(texts, *, api_key):
+        raise EmbeddingError("the API is down")
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "secret")
+    monkeypatch.setattr("skill_tools.index.embedding.fetch_embeddings_batched", fail)
+    assert main(build, cwd=tmp_path) == 1
+    assert "the API is down" in capsys.readouterr().err
+    assert index.read_bytes() == before

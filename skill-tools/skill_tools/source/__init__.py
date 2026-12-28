@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -15,11 +16,11 @@ from pathlib import Path, PurePosixPath
 from typing import Protocol
 
 from ..install.policy import DEFAULT_EXCLUDED_DIRECTORIES, BundlePolicy
-from ..models import SourceError
+from ..models import SourceError, SourceUnavailableError
 from ..fs_links import is_link_like
+from .github_archive import USER_AGENT, ArchiveError, RepoCommit, read_archive
 from .github_tree import parse_tree_response
 
-_USER_AGENT = "skill-tools/0.1"
 # Nested submodules are followed this deep (umbrella -> submodule -> ...).
 _MAX_SUBMODULE_DEPTH = 3
 _GITHUB_PREFIXES = (
@@ -86,6 +87,12 @@ def _parse_gitmodules(text: str) -> dict[str, str]:
         for section in sections
         if section.get("path") and section.get("url")
     }
+
+
+def _overlap(one: PurePosixPath, other: PurePosixPath) -> bool:
+    """Whether one path is the other or above it."""
+
+    return one.is_relative_to(other) or other.is_relative_to(one)
 
 
 class CatalogSource(Protocol):
@@ -346,7 +353,14 @@ class GitHubSource:
 
     Submodules (gitlinks) are followed: their files appear under the submodule
     path and are read from the submodule's GitHub repository at the recorded
-    commit. Set ``GITHUB_TOKEN`` to raise the API rate limit.
+    commit. ``.gitmodules`` is checked for all submodules at once, but a submodule's
+    tree is only fetched when a path in or above it is first asked for. When that
+    fails, every such path raises ``SourceUnavailableError``: leaving the files out
+    would look like a source without them.
+
+    The first read in a repository downloads the archive of its commit, and later
+    reads come from memory; files the archive does not hold unchanged are read from
+    the blob API. Set ``GITHUB_TOKEN`` to raise the API rate limit.
     """
 
     def __init__(self, owner: str, repository: str, ref: str = "main") -> None:
@@ -358,10 +372,15 @@ class GitHubSource:
         self.repository = repository
         self.ref = ref
         self.commit_sha = self._resolve_commit()
-        # path -> (repository API base, blob sha)
-        self._tree: dict[PurePosixPath, tuple[str, str]] = {}
-        self._load_tree(self._repo_api, (owner, repository), self.commit_sha, PurePosixPath(), 0)
-        self._blob_cache: dict[PurePosixPath, bytes] = {}
+        # path -> (repository, blob sha)
+        self._tree: dict[PurePosixPath, tuple[RepoCommit, str]] = {}
+        # Repositories whose archive has not been requested yet -> path in it -> blob sha
+        self._unread: dict[RepoCommit, dict[PurePosixPath, str]] = {}
+        self._contents: dict[str, bytes] = {}  # blob sha -> content
+        # Submodules whose tree is not loaded: path -> (repository, depth)
+        self._pending: dict[PurePosixPath, tuple[RepoCommit, int]] = {}
+        self._failed: dict[PurePosixPath, SourceUnavailableError] = {}
+        self._load_tree(RepoCommit(owner, repository, self.commit_sha), PurePosixPath(), 0)
 
     @property
     def descriptor(self) -> Mapping[str, str]:
@@ -382,20 +401,10 @@ class GitHubSource:
             "commit": self.commit_sha,
         }
 
-    @property
-    def _repo_api(self) -> str:
-        return self._api_for(self.owner, self.repository)
-
-    @staticmethod
-    def _api_for(owner: str, repository: str) -> str:
-        owner_q = urllib.parse.quote(owner, safe="")
-        repository_q = urllib.parse.quote(repository, safe="")
-        return f"https://api.github.com/repos/{owner_q}/{repository_q}"
-
     def _request_json(self, url: str) -> object:
         headers = {
             "Accept": "application/vnd.github+json",
-            "User-Agent": _USER_AGENT,
+            "User-Agent": USER_AGENT,
             "X-GitHub-Api-Version": "2022-11-28",
         }
         token = os.environ.get("GITHUB_TOKEN")
@@ -423,27 +432,24 @@ class GitHubSource:
 
     def _resolve_commit(self) -> str:
         ref = urllib.parse.quote(self.ref, safe="")
-        data = self._request_json(f"{self._repo_api}/commits/{ref}")
+        repo = RepoCommit(self.owner, self.repository, self.ref)
+        data = self._request_json(f"{repo.api}/commits/{ref}")
         sha = data.get("sha") if isinstance(data, dict) else None
         if not isinstance(sha, str) or not sha:
             raise SourceError("GitHub commit response did not contain a SHA")
         return sha
 
-    def _load_tree(
-        self,
-        repo_api: str,
-        repo: tuple[str, str],
-        commit_sha: str,
-        prefix: PurePosixPath,
-        depth: int,
-    ) -> None:
-        data = self._request_json(f"{repo_api}/git/trees/{commit_sha}?recursive=1")
+    def _load_tree(self, repo: RepoCommit, prefix: PurePosixPath, depth: int) -> None:
+        """Load one repository's tree and note its submodules in ``_pending``."""
+
+        data = self._request_json(f"{repo.api}/git/trees/{repo.commit}?recursive=1")
         blobs, gitlinks = parse_tree_response(data)
         for path, sha in blobs.items():
             full = prefix / path
             if full in self._tree:
                 raise SourceError(f"GitHub tree contains duplicate file path: {full}")
-            self._tree[full] = (repo_api, sha)
+            self._tree[full] = (repo, sha)
+        self._unread[repo] = blobs
         if not gitlinks:
             return
         if depth >= _MAX_SUBMODULE_DEPTH:
@@ -451,20 +457,39 @@ class GitHubSource:
         gitmodules_sha = blobs.get(PurePosixPath(".gitmodules"))
         if gitmodules_sha is None:
             raise SourceError("GitHub tree has submodules but no .gitmodules")
-        gitmodules = self._read_blob(repo_api, gitmodules_sha, prefix / ".gitmodules")
+        gitmodules = self._read_content(repo, gitmodules_sha, prefix / ".gitmodules")
         urls = _parse_gitmodules(gitmodules.decode("utf-8"))
         for path, sha in sorted(gitlinks.items()):
             url = urls.get(path)
             if url is None:
                 raise SourceError(f"submodule {prefix / path} is missing from .gitmodules")
-            sub_repo = _github_repo_from_url(url, repo)
-            self._load_tree(self._api_for(*sub_repo), sub_repo, sha, prefix / path, depth + 1)
+            sub_repo = _github_repo_from_url(url, (repo.owner, repo.repository))
+            self._pending[prefix / path] = (RepoCommit(*sub_repo, sha), depth + 1)
+
+    def _load_submodules(self, path: PurePosixPath) -> None:
+        """Load every submodule tree that ``path`` is in or above, nested ones included."""
+
+        while wanted := [item for item in self._pending if _overlap(item, path)]:
+            submodule = min(wanted)
+            # Tried once: asking again would keep sending requests past the rate limit.
+            if submodule in self._failed:
+                raise self._failed[submodule]
+            repo, depth = self._pending[submodule]
+            try:
+                self._load_tree(repo, submodule, depth)
+            except SourceError as exc:
+                error = SourceUnavailableError(f"could not read submodule {submodule}: {exc}")
+                self._failed[submodule] = error
+                raise error from exc
+            del self._pending[submodule]
 
     def list_files(self, roots: Iterable[PurePosixPath]) -> tuple[PurePosixPath, ...]:
         roots = tuple(roots)
         for root in roots:
             if root.is_absolute() or ".." in root.parts or "." in root.parts:
                 raise SourceError(f"source root is unsafe: {root}")
+        for root in roots:
+            self._load_submodules(root)
         return tuple(
             path for path in sorted(self._tree) if any(path.is_relative_to(root) for root in roots)
         )
@@ -472,18 +497,37 @@ class GitHubSource:
     def read_file(self, path: PurePosixPath) -> bytes:
         if path.is_absolute() or ".." in path.parts or "." in path.parts:
             raise SourceError(f"source path is unsafe: {path}")
-        if path in self._blob_cache:
-            return self._blob_cache[path]
+        self._load_submodules(path)
         entry = self._tree.get(path)
         if entry is None:
             raise SourceError(f"GitHub source file does not exist: {path}")
-        repo_api, sha = entry
-        decoded = self._read_blob(repo_api, sha, path)
-        self._blob_cache[path] = decoded
-        return decoded
+        repo, sha = entry
+        return self._read_content(repo, sha, path)
 
-    def _read_blob(self, repo_api: str, sha: str, path: PurePosixPath) -> bytes:
-        data = self._request_json(f"{repo_api}/git/blobs/{sha}")
+    def _read_content(self, repo: RepoCommit, sha: str, path: PurePosixPath) -> bytes:
+        if sha not in self._contents and repo in self._unread:
+            self._read_archive(repo)
+        if sha not in self._contents:
+            self._contents[sha] = self._read_blob(repo, sha, path)
+        return self._contents[sha]
+
+    def _read_archive(self, repo: RepoCommit) -> None:
+        """Load the repository's files; on failure they are left to the blob API."""
+
+        blobs = self._unread.pop(repo)  # tried once, whatever comes of it
+        try:
+            contents = read_archive(repo, blobs, os.environ.get("GITHUB_TOKEN"))
+        except ArchiveError as exc:
+            print(
+                f"warning: could not use the archive of {repo.owner}/{repo.repository} ({exc}); "
+                "reading its files one by one from the GitHub API",
+                file=sys.stderr,
+            )
+            return
+        self._contents.update(contents)
+
+    def _read_blob(self, repo: RepoCommit, sha: str, path: PurePosixPath) -> bytes:
+        data = self._request_json(f"{repo.api}/git/blobs/{sha}")
         if not isinstance(data, dict) or data.get("encoding") != "base64":
             raise SourceError(f"GitHub blob response for {path} was not base64 content")
         content = data.get("content")

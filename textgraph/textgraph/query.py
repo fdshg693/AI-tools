@@ -56,7 +56,7 @@ def all_links(scopes: Sequence[Scope], configs: Sequence[Config]) -> list[Link]:
     links: list[Link] = []
     for scope, config in zip(scopes, configs, strict=True):
         sources = document_paths(scope.after, config)
-        links += _joined_links(scope.after, sources, scope.prefix, prefixes)
+        links += _joined_links(scope.after, config, sources, scope.prefix, prefixes)
     return links
 
 
@@ -87,7 +87,7 @@ def changed_targets(scopes: Sequence[Scope], configs: Sequence[Config]) -> list[
         }
         changes.update({_prefixed(scope.prefix, path): what for path, what in touched.items()})
         sources = [path for path in document_paths(scope.before, config) if path not in touched]
-        links += _joined_links(scope.before, sources, scope.prefix, prefixes)
+        links += _joined_links(scope.before, config, sources, scope.prefix, prefixes)
     inbound: dict[str, list[Link]] = {}
     for link in links:
         if link.resolved in changes and is_intended_resolution(link):
@@ -99,11 +99,15 @@ def changed_targets(scopes: Sequence[Scope], configs: Sequence[Config]) -> list[
 
 
 def _joined_links(
-    tree: Snapshot, sources: Iterable[str], prefix: str, prefixes: dict[Path, str]
+    tree: Snapshot,
+    config: Config,
+    sources: Iterable[str],
+    prefix: str,
+    prefixes: dict[Path, str],
 ) -> list[Link]:
     """Links with the paths of both ends as seen from the first repository."""
     links: list[Link] = []
-    for link in scan_links(tree, sources):
+    for link in scan_links(tree, config, sources):
         resolved, confidence = link.resolved, link.confidence
         where = prefix
         if len(prefixes) > 1 and not is_intended_resolution(link):

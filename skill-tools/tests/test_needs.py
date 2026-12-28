@@ -117,7 +117,7 @@ def test_requirements_are_read_from_meta(newline: str, tail: str) -> None:
     )
 
 
-@pytest.mark.parametrize("body", ["name: a", "meta: {}"])
+@pytest.mark.parametrize("body", ["name: a", "meta: {}", "meta:"])
 def test_requirements_without_meta_values_are_empty(body: str) -> None:
     content = f"---\n{body}\n---\n".encode()
     assert skill_requirements(_source(content), "x/SKILL.md", _TOOLS) == ((), ())
@@ -132,7 +132,6 @@ def test_requirements_without_meta_values_are_empty(body: str) -> None:
         (b"---\nmeta: {}\n----\n", "YAML frontmatter is missing or incomplete"),
         (b"---\n\n---\n", "frontmatter metadata must be a mapping"),
         (b"---\n- a\n---\n", "frontmatter metadata must be a mapping"),
-        (b"---\nmeta:\n---\n", "frontmatter metadata must be a mapping"),
         (b"---\nmeta: []\n---\n", "frontmatter metadata must be a mapping"),
         (b"---\nmeta: text\n---\n", "frontmatter metadata must be a mapping"),
     ],
@@ -607,3 +606,23 @@ def test_tools_install_names_the_skills_that_use_the_tool(env, monkeypatch) -> N
     out = env.ok("tools", "install", "alpha-tool", "beta-tool")
     assert "note: skills that use alpha-tool: alpha, beta" in out
     assert "use beta-tool" not in out
+
+
+def test_unfetched_hook_catalog_stops_before_writing_but_not_after(env, fake_github) -> None:
+    env.skill(ALPHA, hooks="nested_rules")
+    github = fake_github.add_directory(env.source, ["plugins", "hooks", "tools"])
+    fake_github.limited_trees.add("o/hooks")
+
+    code, _, err = env.run("skills", "install", "--agent", "claude", "alpha", *github)
+    assert code == 3
+    assert "could not read submodule hooks" in err
+    assert not (env.project / ".claude").exists()
+    assert env.managed() == set()
+
+    # Here the hook catalog is only read for the closing warnings.
+    out = env.ok("skills", "install", "--no-deps", "--agent", "claude", "alpha", *github)
+    assert "could not check which agents the needed hooks support" in out
+    assert HOOK_FIX in out
+    assert env.managed() == {ALPHA}
+
+    assert env.run("status", *github)[0] == 3

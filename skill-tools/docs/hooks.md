@@ -47,9 +47,24 @@ hooks:
 
 カタログの `runner` が `python` なら `python <file>`（Windows）または `python3 <file>`（それ以外）、`uv-script`（PEP 723）なら `uv run --script <file>`、`uv-project` なら `uv run --project <project root> <file>` で起動します。Python の起動名は `hooks install`／`hooks update` を実行した OS で決まり、登録ファイルに OS 別の欄を持つ Codex だけは常に POSIX 側 `python3`・`commandWindows` 側 `python` の両方を書きます。別の OS へ移ったら、その端末で `hooks update` すると古い登録（manifest の hash で特定）が消えて新しい起動名で登録し直されます。
 
+### ファイルが無いとき
+
+Python と uv は、起動するファイルが無いと終了コード `2` で終わります。Claude Code・Codex・Cursor はこれを拒否とみなし、Copilot の `preToolUse` は `0` 以外をすべて拒否するので、フックのファイルが消えると対象のツールがすべて止まります。カタログの `onError` が `pass` のフックでは、これを避ける形で登録します。
+
+| agent       | macOS・Linux                                                                           | Windows                                                |
+| ----------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| claude      | ファイルを確かめてから起動する Python のコードを `args` の `-c` で渡す（無ければ `1`） | 同じ                                                   |
+| codex       | 末尾に `\|\| exit 1`                                                                   | 変えない（`powershell -Command` が `2` を `1` にする） |
+| cursor      | 末尾に `\|\| exit 1`                                                                   | `python -c "<確かめるコード>" <file>`（無ければ `1`）  |
+| copilot     | 末尾に `\|\| exit 0`（失敗は debug のログにだけ残る）                                  | `python -c "<確かめるコード>" <file>`（無ければ `0`）  |
+| antigravity | 変えない（`0` 以外でも止まらない）                                                     | 変えない                                               |
+
+- `onError: deny` のフックは、止めるのが目的なのでこの形にしません。`onError` の無い版 1 のカタログでは、どちらか分からないので今までのコマンドのままです。
+- 版 2 のカタログから claude に登録するエントリには、`onError` に関係なく `"bash": "exit 0"` と `"powershell": "exit 0"` が付きます。GitHub Copilot CLI も `.claude/settings.json` のフックを動かしますが、`args` を捨てて `python3` だけを起動し、失敗してツールを拒否するためです。Claude Code はこの 2 つのキーを無視します。
+
 ## `hooks` サブコマンド
 
-- `hooks list` は source の `repo-hooks.yaml` → `catalog.json` を読み、`hook id<TAB>agents<TAB>summary` の3列を標準出力へ、解決済み source を stderr へ出します。副作用はありません。GitHub source でもリポジトリ直下の `repo-hooks.yaml` とカタログの2ファイルを取得するだけで一覧できます。`repo-hooks.yaml` が無い source は「フック0件」（`(no hooks)`）で、エラーにしません。`distributable: false`（このリポジトリ構造が前提のフック）は既定で表示せず、`--all` で summary 末尾に `(not distributable)` を付けて表示します。`--agent claude|codex|cursor|antigravity|copilot|kilo` でそのエージェント向けのフックだけに絞り、`--json` では `{id, description, distributable, requiresTools, agents}` の配列（`agents` は `--agent` 指定時その1つだけ、ファイルパスは source 相対）を出します。カタログの検証は厳格で、未知キー・不正なパス・カタログが参照するのに source に無いファイルは終了コード `2` で止まります。フックカタログはスキルのカタログと独立しており、壊れていても `skills list` / `skills install` などスキル系コマンドには影響しません。
+- `hooks list` は source の `repo-hooks.yaml` → `catalog.json` を読み、`hook id<TAB>agents<TAB>summary` の3列を標準出力へ、解決済み source を stderr へ出します。副作用はありません。GitHub source では、この 2 ファイルのあるリポジトリの書庫だけをダウンロードします。`repo-hooks.yaml` が無い source は「フック0件」（`(no hooks)`）で、エラーにしません。`distributable: false`（このリポジトリ構造が前提のフック）は既定で表示せず、`--all` で summary 末尾に `(not distributable)` を付けて表示します。`--agent claude|codex|cursor|antigravity|copilot|kilo` でそのエージェント向けのフックだけに絞り、`--json` では `{id, description, distributable, requiresTools, agents}` の配列（`agents` は `--agent` 指定時その1つだけ、ファイルパスは source 相対）を出します。カタログの検証は厳格で、未知キー・不正なパス・カタログが参照するのに source に無いファイルは終了コード `2` で止まります。フックカタログはスキルのカタログと独立しており、壊れていても `skills list` / `skills install` などスキル系コマンドには影響しません。
 - `hooks install [--agent a,b] <hook-id>...` は選んだフック×エージェントごとに、(1) カタログの配布ファイルを配置先へコピー、(2) seed 設定（`config/<id>.yaml` 等）を**未存在時だけ**配置、(3) 登録ファイルへエントリを追加、(4) manifest へ記録、を1トランザクションで行います。`--agent` 省略時は `hooks.default_agents`、それも無ければ終了コード `2`。フックが一部の agent に非対応ならその agent を警告して飛ばし、どれにも対応しなければエラーです。配置先に manifest 管理外の同名ファイルがあれば `--overwrite` 無しでは止まり、同じフック×エージェントが既に管理下なら `hooks update` を案内して止まります。`--dry-run` は配置・登録予定を `would install` / `would seed` / `would register` で表示するだけです。
   - そのフックを必須とするスキルが入っていなければ、名前と導入コマンドを知らせます。逆に `skills install` は、スキルが必須とするフックをここと同じ手順で入れます（[needs.md](needs.md#skills-install)）。
   - `distributable: false` のフックは、local source のパスがプロジェクトルート（既定は CWD、`--project-dir` で変更）と同じとき、つまりそのリポジトリ自身への自己インストールでだけ入れられます（それ以外と `--global` は終了コード `2`）。

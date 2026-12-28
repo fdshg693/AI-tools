@@ -194,8 +194,8 @@ def find_unmanaged(
     return found
 
 
-def directory_hashes(directory: Path, policy: BundlePolicy) -> tuple[dict[str, str], list[str]]:
-    """``(hashes, links)`` of the files a manifest record would hold for ``directory``.
+def directory_files(directory: Path, policy: BundlePolicy) -> tuple[list[str], list[str]]:
+    """``(files, links)``: the files a manifest record would hold for ``directory``.
 
     Paths are directory-relative POSIX, filtered by ``policy`` like a bundle;
     dependency/cache directories (``.venv/``, ``__pycache__/`` ...) are pruned
@@ -203,7 +203,7 @@ def directory_hashes(directory: Path, policy: BundlePolicy) -> tuple[dict[str, s
     link with one of those names (even a broken one) is ignored altogether.
     """
 
-    hashes: dict[str, str] = {}
+    kept: list[str] = []
     links: list[str] = []
     for current, dirs, files in os.walk(directory, followlinks=False):
         current_path = Path(current)
@@ -234,7 +234,18 @@ def directory_hashes(directory: Path, policy: BundlePolicy) -> tuple[dict[str, s
                 if name not in DEFAULT_EXCLUDED_DIRECTORIES:
                     links.append(relative)
                 continue
-            hashes[relative] = hashlib.sha256(file_path.read_bytes()).hexdigest()
+            kept.append(relative)
+    return kept, links
+
+
+def directory_hashes(directory: Path, policy: BundlePolicy) -> tuple[dict[str, str], list[str]]:
+    """``directory_files`` with the SHA-256 of each file."""
+
+    files, links = directory_files(directory, policy)
+    hashes = {
+        relative: hashlib.sha256((directory / relative).read_bytes()).hexdigest()
+        for relative in files
+    }
     return hashes, links
 
 

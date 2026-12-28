@@ -5,7 +5,7 @@ from __future__ import annotations
 from ..lazy_exports import lazy_exports
 from .catalog import (
     REPO_HOOKS_FILENAME,
-    CATALOG_SCHEMA_VERSION,
+    CATALOG_SCHEMA_VERSIONS,
     AGENTS,
     RUNNERS,
     parse_hook_catalog,
@@ -43,7 +43,7 @@ __getattr__, __dir__ = lazy_exports(__name__, _EXPORTS, globals())
 
 __all__ = [
     "REPO_HOOKS_FILENAME",
-    "CATALOG_SCHEMA_VERSION",
+    "CATALOG_SCHEMA_VERSIONS",
     "AGENTS",
     "RUNNERS",
     "parse_hook_catalog",

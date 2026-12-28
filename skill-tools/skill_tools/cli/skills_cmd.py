@@ -12,6 +12,7 @@ from .arguments import (
     _add_update_argument,
 )
 from .skills_adopt import _command_adopt
+from .skills_diff import _command_diff
 from .skills_install import _command_install, _command_list
 from .skills_manage import _command_installed, _command_remove
 from .skills_sync import _command_sync
@@ -25,6 +26,7 @@ SKILLS_SCOPED_COMMANDS = {
     "install": _command_install,
     "installed": _command_installed,
     "update": _command_update,
+    "diff": _command_diff,
     "sync": _command_sync,
     "remove": _command_remove,
     "adopt": _command_adopt,
@@ -55,6 +57,7 @@ def _add_skills_command(commands) -> None:
     _add_install_command(sub)
     _add_installed_command(sub)
     _add_update_command(sub)
+    _add_diff_command(sub)
     _add_sync_command(sub)
     _add_remove_command(sub)
     _add_adopt_command(sub)
@@ -94,7 +97,8 @@ def _add_install_command(sub) -> None:
             "them into the destination, then record them in the manifest. Only files allowed "
             "by the bundle policy are copied (no .venv, no .env; docs/bundle-policy.md).\n\n"
             "- An existing directory is left alone unless --overwrite; with --overwrite a "
-            "copy and a link can replace each other.\n"
+            "copy and a link can replace each other. A file in the directory's repo-notes/ that is "
+            "only there stops the command (exit 4).\n"
             "- --target installs to every named target of `targets` in skill-tools.yaml; "
             "--dry-run shows the source, canonical ID, target, destination, and the config "
             "key that decided it (`config explain` shows the layers).\n"
@@ -102,6 +106,9 @@ def _add_install_command(sub) -> None:
             "a catalog skill of the same name (pass its canonical ID instead).\n"
             "- --mode link copies the skill into the shared store once (an existing store "
             "entry is reused, not updated) and places a link to it (docs/link-mode-and-store.md).\n"
+            "- Of the skill's repo-notes/ only the notes of this repository (repo_id) and of those "
+            "in repo_notes.include are copied; link mode and --global leave them all out "
+            "(docs/configuration.md).\n"
             "- What a skill needs (meta.needs_skills / needs_hooks) and is not there is installed "
             "along in the same scope, and named with `needed by`; --no-deps only warns. The hooks "
             "are registered for the agent that reads the skill, or for --agent; when nothing "
@@ -235,8 +242,16 @@ def _add_update_command(sub) -> None:
             "- An entry whose bundle hashes all match is shown `unchanged` and not rewritten; "
             "only a missing version is filled into the manifest. Output adds the version, "
             "e.g. `1.0.0 -> 1.1.0` or `1.1.0 (content changed, version not bumped)`.\n"
+            "- Below each updated skill come the files that changed in the source since the "
+            "install (`changed` / `added` / `removed`) and, when the skill's directory in the "
+            "source has a CHANGELOG.md, its entries after the recorded version up to the new "
+            "one. When they cannot be picked (no version, not bumped, not X.Y.Z), a line says "
+            "why. --dry-run prints the same. Changed repo notes are listed apart (`repo note "
+            "added`) and are no reason for a new version.\n"
             "- Files edited by hand (drift) stop the update and are listed; --force replaces "
             "them. Files the manifest does not record (.venv/, __pycache__/) are not drift.\n"
+            "- A file in the skill's repo-notes/ that is only here stops the update (exit 4), as "
+            "it would be lost: hand it back with `skills upstream`, or discard it with --force.\n"
             "- A link entry updates the shared store entry, which changes every project "
             "linked to it; the output says how many links share it.\n"
             "- An entry whose directory is gone exits 4: --force reinstalls a copy-mode "
@@ -260,6 +275,31 @@ def _add_update_command(sub) -> None:
         "--dry-run", action="store_true", help="show update targets without copying"
     )
     update.add_argument("--force", action="store_true", help="replace drifted managed directories")
+
+
+def _add_diff_command(sub) -> None:
+    diff = sub.add_parser(
+        "diff",
+        help="show how an installed skill differs from its source now",
+        description=(
+            "Print a unified diff from the installed files to the source's files, for every "
+            "place the skill is installed in the scope. Edits made at the install location are "
+            "part of it: a `-` line is what you have, a `+` line what `skills update` would "
+            "bring. Nothing is written, and differences still exit 0.\n\n"
+            "- A file that is not UTF-8 is only named. The skill's CHANGELOG.md is not "
+            "installed and so not compared; `skills update --dry-run` shows it, with a list of "
+            "the changed files.\n"
+            "- The manifest's source must be the configured one (exit 4), as for `skills "
+            "update`. A skill gone from the catalog exits 2, a missing installation exits 4."
+        ),
+        epilog=_examples(
+            "skill-tools skills diff alpha",
+            "skill-tools skills diff --global alpha",
+        ),
+    )
+    _add_runtime_arguments(diff, index_path=False)
+    _add_scope_arguments(diff, global_option=True)
+    diff.add_argument("skill", help="canonical skill ID, bundle name, or install path")
 
 
 def _add_sync_command(sub) -> None:
@@ -330,7 +370,8 @@ def _add_remove_command(sub) -> None:
             "(docs/needs.md).\n"
             "- Files edited by hand (drift) stop the removal and are listed; --force deletes "
             "them. Files the manifest does not record are deleted with the directory "
-            "(a note says so). Directories outside the manifest are never searched.\n"
+            "(a note says so), but a file in repo-notes/ that is only here stops the removal; "
+            "--force deletes it too. Directories outside the manifest are never searched.\n"
             "- A link entry removes only the link; the store entry stays until `store gc`.\n"
             "- An entry whose directory is already gone is dropped from the manifest "
             "(`forget ... (directory missing)`).\n"
@@ -428,6 +469,10 @@ def _add_upstream_command(sub) -> None:
             "deleted). New files are skipped unless --include-new; files the bundle policy or "
             "the source's .gitignore would leave out are never added, and files bundled only "
             "through an include: in .skill-tools (.env etc.) are never written back.\n"
+            "- Notes in repo-notes/<repo_id>/ of this repository go back without --include-new. "
+            "Those of other repositories, files that are not Markdown right in that folder, and "
+            "notes in a shared copy (link mode, --global) are skipped with the reason, with "
+            "--force too. The source may be public: no secrets or private names in notes.\n"
             "- Only entries installed from the configured local source are written (another "
             "source, or a GitHub source: exit 3). A skill gone from the catalog exits 2; a "
             "missing installed directory or a broken link exits 4 (with --all: skipped).\n"
@@ -436,7 +481,8 @@ def _add_upstream_command(sub) -> None:
             "up the change on their next `skills update`.\n"
             "- A write that fails restores the source files it changed. Copy entries and each "
             "skill store are written in separate steps, each planned again first. The output "
-            "lists the git repositories written to: bump meta.version and commit there.\n\n"
+            "lists the git repositories written to: bump meta.version (not for repo notes alone) "
+            "and commit there.\n\n"
             "--patch [FILE] writes nothing to the source or the manifest: it prints (or saves "
             "to FILE) a git-style diff from the skill as installed to the installed files, with "
             "paths relative to the source root, for `git apply` in the source repository or "

@@ -8,6 +8,203 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.48.0 - 2026-12-28
+
+### Changed
+
+- 送信に同意していて `telemetry.user` を書いていない端末では、`feedback add` で送る内容に、グローバルの Git の `user.name` を付ける。初めて使うときに stderr で 1 度だけ案内し、その 1 件は名前なしで送る。**名前を付けたくなければ、グローバル設定に `telemetry: {user: ""}` と書く。** 同意していない端末では、今までどおり何も送らず、Git の設定も読まない。[docs/telemetry.md](docs/telemetry.md#名前)
+- `config show` の `telemetry.user` に、名前がどこから来たかを出す。
+
+## 0.47.0 - 2026-12-28
+
+### Added
+
+- クラウドも読む `feedback list` に、誰から届いたかの `by` 列を足した。自分の端末からの分は `me`、ほかは送る側の名前と `install_id` の先頭 8 桁。`--by me` / `--by others` で絞り込める。`--json` には `mine`（真偽値）を足した。手元だけの一覧の列は変わらない。試験的な機能。[docs/telemetry.md](docs/telemetry.md#誰から届いたかを見分ける)
+- グローバル設定の `telemetry.my_installs` に、ほかの自分の端末の `install_id` を登録できる。**書くと 0.46.x 以前の全コマンドが終了コード `2` になるので、先に更新する。**
+- `config show` に、この端末の `install_id` の先頭 8 桁とファイルの場所、登録した端末の数を出す。
+
+### Fixed
+
+- 設定ファイルが UTF-8 でないとき、内部エラーで落ちていた。設定の誤りとして、終了コード `2` で止まる。
+
+## 0.46.4 - 2026-12-28
+
+### Fixed
+
+- フックの登録ファイルが、JSON としては正しいが形が違う（`{"hooks": []}` など）とき、`status` がエラーで止まっていた。読めない登録ファイルと同じく、そのフックを `drifted` と出して続ける。
+
+## 0.46.3 - 2026-12-28
+
+### Fixed
+
+- `SKILL.md` に値の無い `meta:` を書いたスキルを `skills install` / `skills sync` で入れると、端末に足りない設定の確認が行われず、`could not check the settings this needs` と出ていた。カタログと同じく「meta なし」と読む。
+
+## 0.46.2 - 2026-12-28
+
+### Fixed
+
+- 設定の `hooks.agents.<agent>` の `destination`・`global_destination` に `"."` を書くと、内部エラー（`IndexError`）で落ちていた。設定の誤りとして、終了コード `2` で止まる。
+
+## 0.46.0 - 2026-12-28
+
+### Added
+
+- `notes list [<skill>]` / `notes show <skill>` で、source にあるリポジトリごとのメモ（`repo-notes/<repo_id>/`）の一覧と本文を出す。source を直接読むので、導入していないスキル・link 方式・`--global`・`repo_notes.include` に書いていないリポジトリの分も読める。`--from <repo_id>` でリポジトリを選ぶ（`.` は今のリポジトリ。`show` の既定）。試験的な機能。
+
+### Changed
+
+- link 方式と `--global` でメモを入れなかったときの `note:` に、読むためのコマンド（`notes show`）を出す。
+
+## 0.45.0 - 2026-12-28
+
+### Added
+
+- `skills upstream`（`--patch` も）が、自分の `repo_id` の `repo-notes/<repo_id>/` に書いた Markdown を、`--include-new` なしでも source へ書き戻す。ほかのリポジトリのメモ・Markdown でないファイル・link 方式と `--global` のスキルにあるメモは、理由を出して飛ばす（`--force` でも同じ）。メモだけのときは、版を上げる案内をしない。[docs/upstream.md](docs/upstream.md)
+
+### Changed
+
+- 残していないメモで止まったときに、`skills upstream` で残せることを案内する。
+
+## 0.44.0 - 2026-12-28
+
+### Added
+
+- スキルの `repo-notes/<repo_id>/` に置いた Markdown（リポジトリごとのメモ）のうち、自分の `repo_id` の分だけを導入先に入れる。設定 `repo_notes: {include: [<repo_id>, ...]}` で、ほかのリポジトリの分も入れる（`"*"` は全部）。`skills install` / `update` / `sync` / `diff` / `adopt`・`skills installed --unmanaged`・`status` が同じ選び方を使う。`--mode link` と `--global` には入れず、`note:` で知らせる。試験的な機能。**`repo_notes` を書いたプロジェクトでは、0.43.x 以前の全コマンドが終了コード `2` になる。**[docs/configuration.md](docs/configuration.md#repo_notes)
+
+## 0.43.0 - 2026-12-28
+
+### Changed
+
+- スキルのフォルダの `repo-notes/` に、source に無く記録も無いファイルがあると、フォルダを置き換える・消すコマンド（`skills update` / `remove` / `sync`、`skills install --overwrite`、`store update`、`store gc`）が、名前を出して終了コード `4` で止まる。今までは `note:` を出して、フォルダごと消していた。捨てるときは `--force`（`skills install` と `store gc` ではファイルを消す）。[docs/safety.md](docs/safety.md)
+- スキルの `repo-notes/` を配らない（リポジトリごとのメモの置き場所。0.44.0 から、必要な分だけを配る）。
+
+## 0.42.0 - 2026-12-28
+
+### Added
+
+- `proposals list [--from <repo_id>] [--all] [--json]` で申請を一覧し、`proposals resolve <path> --as registered|declined|duplicate [--id <canonical ID>] [--note <メモ>]` で結果を記録する。申請元では `proposals list --from . --all` で結果が分かる。`resolve` は記録するだけで、スキルを登録しない。
+
+## 0.41.0 - 2026-12-28
+
+### Added
+
+- `proposals add <スキルのフォルダ> --reason "<理由>"` が、導入先で作ったスキルを、source への登録の申請として FB のルートの `proposals/` に写す。写すだけで、カタログには入らず、どこへも送らない。`--dry-run` で写すファイルを先に確かめられる。リンクを含む・200 ファイルか 10 MB を超える・同じ名前がカタログにあるときは、何も書かずに終了コード `2`。
+
+### Fixed
+
+- `feedback` の `--text`・`--title`・`--note` を縮めて書いた（`--tex` など）ときも、値を実行ログで伏せる。
+
+## 0.40.0 - 2026-12-28
+
+### Added
+
+- `skills diff <skill>` が、入っているファイルから元のファイルへの差分を出す。手元の変更も含む。何も書き換えず、差分があっても終了コードは `0`。UTF-8 でないファイルは名前だけを出す。
+
+## 0.39.0 - 2026-12-28
+
+### Added
+
+- `skills update`・`skills sync --update`・`store update`（`--dry-run` も）が、更新するスキルごとに、source で変わったファイル（`changed` / `added` / `removed`）を出す。スキルのフォルダ直下に `CHANGELOG.md` があれば、記録した版より後、今の版までの内容も出す。出せないとき（版が無い・上がっていない・`X.Y.Z` でないなど）は理由を 1 行で出す。追加した行はすべて字下げしてあり、`update` などの行の形は変わらない。
+- `skills upstream` が、配置先のスキル直下に作られた `CHANGELOG.md` を飛ばしたことを表示する。
+
+### Changed
+
+- スキルのフォルダ直下の `CHANGELOG.md` を導入先に配らない。**0.38.x 以前で入れたスキルに `CHANGELOG.md` があれば、次の更新で 1 度だけ `removed: CHANGELOG.md` と出る。** 0.38.x 以前はこのファイルも配るので、新旧の版を混ぜて使うと `skill-tools.lock` のハッシュも合わない。同じプロジェクトで使う skill-tools の版をそろえる。[docs/bundle-policy.md](docs/bundle-policy.md)
+
+### Fixed
+
+- 手元の変更だけを `skills update --force` で戻すときに、`content changed, version not bumped` と出ない。
+
+## 0.38.0 - 2026-12-28
+
+### Added
+
+- `feedback add` が、どのリポジトリで書いたか（`repo_id`）を FB ファイルの `from` に残す。決まらないときは `null` で保存する。収集 API には送らない。
+- `feedback list --from <repo_id>` で、そのリポジトリで書いた FB だけを一覧する。`--from .` は今いるリポジトリを指す。送信元の無い FB（この版より前のファイルと、クラウドから取った分）は出さず、件数を stderr に出す。付けないときは今までどおり全件を出す。
+- `feedback list --json` の各項目に `from` を足した。
+
+### Changed
+
+- `feedback list` の表に `from` の列を足し、対応済みの行の `status` に直した版も出す（`resolved:fixed (0.37.0)`）。
+
+## 0.37.0 - 2026-12-28
+
+### Added
+
+- リポジトリの識別子 `repo_id`。`origin` の URL から `owner/repo`（github.com 以外は `host/owner/repo`）を作り、`config show` に出す。プロジェクトの `skill-tools.yaml` に `repo_id:` を書くと上書きできる。グローバル設定に書くと終了コード 2 になる。**`repo_id` を書いた設定では、0.36.x 以前の skill-tools は全コマンドが終了コード 2 になる。** [docs/configuration.md](docs/configuration.md#repo_id)
+
+## 0.36.0 - 2026-12-27
+
+### Added
+
+- フックのカタログの版 2 を読む。版 1 も今までどおり読め、登録するコマンドも変わらない。**版 2 のカタログを配る source では、0.35.x 以前の skill-tools の `hooks` のコマンドは終了コード 2 になる。** 先に skill-tools を更新する。
+- `hooks list --json` の各エージェントに `onError`（`pass` / `deny`、版 1 のカタログでは `null`）を足した。
+
+### Fixed
+
+- 版 2 のカタログで `onError: pass` のフックは、登録したファイルが無くなってもツールの呼び出しを止めない（今までは Claude Code・Codex・Cursor・Copilot で、対象のツールがすべて止まった）。`deny` のフックは今までどおり止まる。
+- 版 2 のカタログから Claude Code に入れたフックが、同じ `.claude/settings.json` を読む GitHub Copilot CLI で、一部のツールを拒否しない。
+- どちらも `hooks update` で入れ直すと効く。登録が変わるので、Codex では `/hooks` で信頼し直す。
+
+## 0.35.0 - 2026-12-27
+
+### Added
+
+- `feedback list --cloud` で、収集 API に届いたフィードバックも手元の分と合わせて一覧できる。グローバル設定に `telemetry: {fetch_feedback: true}` を書くと毎回読む（`--no-cloud` でその回だけ止める）。AWS CLI のログインと、保存先のテーブルを読む権限が要る。既定では今までどおり手元の分だけを出し、通信しない。**`fetch_feedback` を書いたグローバル設定では、0.34.x 以前の skill-tools は全コマンドが終了コード 2 になる。** [docs/telemetry.md](docs/telemetry.md)
+- `feedback list --json` の各項目に `origin`（`local` / `cloud`）を足した。
+- `feedback resolve` が、取得したクラウドのフィードバックのファイルも受け付ける（印が付くのはこの端末だけ）。
+
+## 0.34.3 - 2026-12-27
+
+### Changed
+
+- `telemetry.enabled: true` の端末が送るフィードバックの `id` を、FB ファイルの `id` と同じにした（今までは送るたびに別の値を作っていた）。送った記録と手元のファイルを対応付けられる。
+
+## 0.34.0 - 2026-12-26
+
+### Changed
+
+- **利用記録の送信を、既定で無効にした。** グローバル設定に `telemetry: {enabled: true}` を書いた端末だけが送る（今までは、止めない限り送っていた）。書いていない端末では送信が止まり、残っていた送信待ちも送らずに捨てる。送っていないことと有効にする方法を、stderr に 1 度だけ案内する。
+- `enabled: true` を以前から書いていた端末でも、更新後の最初の 1 回だけは、残っていた送信待ちを捨てる。同意の前の記録と見分けられないため。
+- `enabled: true` の端末では、最初の記録をそのコマンドの最後に送る（今までは告知だけを出し、次のコマンドから送っていた）。
+- 0.33.x 以前の版は、更新するまで今までどおり既定で送る。
+
+## 0.33.0 - 2026-12-26
+
+### Changed
+
+- `index build` が `OPENROUTER_API_KEY` 無しでも動く。前回のベクトルが使える項目は引き継ぎ、残りは埋め込み無しで書いて、その件数を警告し、終了コード 0 で終わる（今までは終了コード 1）。後からキーを設定して `index build` を実行すると、7 日以内のインデックスでも足りない埋め込みを足す。キーがあるのに API が失敗したときは、今までどおりエラーで止まり、今あるインデックスを残す。
+- インデックスの形式を 4 に上げた。形式 3 のインデックスはそのまま使え、ベクトルも引き継ぐ。**形式 4 のインデックスは、0.31.x 以前の skill-tools では読めない。** 同じ `index.path` を使う端末では、すべて更新する。
+
+## 0.32.0 - 2026-12-26
+
+### Changed
+
+- `index search` が `OPENROUTER_API_KEY` 無しでも動く。語彙検索だけで結果を返し、意味検索を使っていないことを stderr に 1 行で知らせて、終了コード 0 で終わる（今までは終了コード 1）。キーがあっても API につながらない・失敗したときは、同じように理由を知らせて語彙検索に切り替える。API の応答を待つ上限は 60 秒から 10 秒に縮めた。
+
+### Added
+
+- `index search --json` の各結果に、使った方式 `method`（`hybrid` / `lexical`）を足した。
+- 埋め込みの無い行を持つ形式 4 のインデックスを読める。形式 3 も今までどおり読める。
+
+## 0.31.11 - 2026-12-26
+
+### Changed
+
+- `index search` の語彙検索が、本文に加えて名前と説明も見る。今までスキルの名前と説明は意味検索だけが使っていた。日本語の質問では、ひらがなだけの区切り（「から」「する」など）を順位付けに使わず、「PDFから」の `PDF` や `translate_prompt` の `prompt` のような語も一致する。結果の順位は変わる。インデックスの作り直しは要らない。
+
+## 0.31.9 - 2026-12-26
+
+### Changed
+
+- GitHub source のサブモジュールのツリーを、コマンドが参照したものだけ取得する。API の回数が減り、`GITHUB_TOKEN` が無くても続けて実行できる回数が増える。使わないサブモジュールのツリーを取れないことでは止まらなくなった。使うサブモジュールのツリーを取れないときは、今までどおり終了コード 3 で、何も書かずに止まる。`skills install --no-deps` などの最後に出る足りない部品の案内だけは、確かめられなかったと警告して終える。
+
+## 0.31.6 - 2026-12-26
+
+### Changed
+
+- GitHub source のファイルを、1 件ずつの API ではなくリポジトリごとの書庫のダウンロードで読む。`GITHUB_TOKEN` が無くても API のレート制限に当たりにくくなり、`skills install`・`templates install`・`index build` などが速くなる。導入されるファイルの中身は変わらない。書庫が使えないときは、警告を 1 行出して今までの読み方に切り替える。
+
 ## 0.31.4 - 2026-12-26
 
 ### Fixed

@@ -47,6 +47,18 @@ self_skill: tools/_plugin/my-tools/skills/skill-tools-cli/SKILL.md
 #   skip:
 #     using-playwright-cli: installed as a Claude Code plugin
 
+# What this repository is called (`config show` prints it). Omit it to use the origin remote:
+# owner/repo for github.com, host/owner/repo elsewhere. Only in a project's skill-tools.yaml,
+# never in the global config. skill-tools 0.36.x and older stop on this key.
+# repo_id: example/my-app
+
+# Install the repo notes (<skill>/repo-notes/<repo_id>/) of these repositories along with
+# this repository's own; "*" is every repository. Copies in a project only, not link mode or
+# --global. skill-tools 0.43.x and older stop on this key.
+# repo_notes:
+#   include:
+#     - example/other-app
+
 # How skills install places a skill when --mode is omitted: copy (default) or link.
 # link copies the skill once into the store below and puts a junction (Windows)
 # or directory symlink in the project; updating the store updates every linked
@@ -111,12 +123,14 @@ hooks:
   #   claude: [nested_agents_md, agent_sessions]
   #   codex: [nested_agents_md]
 
-# Usage records (installs and `feedback add` text) are sent to the maintainer by default.
+# Usage records (installs and `feedback add` text) are sent to the maintainer only with `enabled: true`.
 # Read only from the global config file, not from a project's skill-tools.yaml; skill-tools
 # 0.19.x and older stop on this key. What is sent: docs/telemetry.md.
 # telemetry:
-#   enabled: false
-#   user: your-name
+#   enabled: true
+#   user: your-name        # without it, feedback carries the global Git user.name (0.48.0); "" sends no name
+#   fetch_feedback: true   # `feedback list` also reads the maintainer's AWS table (0.35.0; needs access)
+#   my_installs: []        # install_id of your other devices, listed as `me` (0.47.0; keep the ids private)
 
 # What `skill-tools doctor` checks on this device. Read only from the global config file;
 # skill-tools 0.20.x and older stop on this key, so update skill-tools first.

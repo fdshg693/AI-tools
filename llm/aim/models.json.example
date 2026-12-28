@@ -3,13 +3,33 @@
   "models": {
     "ds-flash": {
       "enable": true,
+      "provider": "openrouter",
       "id": "deepseek/deepseek-v4.1-flash-1214",
-      "description": "標準の選択（registry/models.yaml の simple）。特に理由がなければこれを使う。"
+      "description": "OpenRouter 経由の低コストモデル（デフォルト。registry/models.yaml の simple）。"
     },
-    "kimi": {
+    "gemini-3.8-flash": {
       "enable": true,
-      "id": "moonshotai/kimi-k3.1-pro",
-      "description": "ds-flash の応答が明らかに不十分なときのエスカレーション先（registry/models.yaml の daily）。"
+      "provider": "google",
+      "id": "gemini-3.8-flash",
+      "description": "Google Gemini 3.8 Flash（Google 直 API）。"
+    },
+    "gpt-6.1-terra": {
+      "enable": true,
+      "provider": "openai",
+      "id": "gpt-6.1-terra",
+      "description": "OpenAI GPT-6.1 Terra（OpenAI 直 API）。"
+    },
+    "claude-haiku-5-5": {
+      "enable": true,
+      "provider": "anthropic",
+      "id": "claude-haiku-5-5",
+      "description": "Anthropic Claude Haiku 5.5（Anthropic 直 API）。"
+    },
+    "llama3.2": {
+      "enable": true,
+      "provider": "ollama",
+      "id": "llama3.2",
+      "description": "Ollama ローカル実行モデル。"
     }
   }
 }

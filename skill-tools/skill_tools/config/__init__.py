@@ -9,7 +9,14 @@ The package re-exports the names other modules import; the code lives in
 from __future__ import annotations
 
 from .defaults import default_config_text, initialize_user_config
-from .load import doctor_settings, load_config, projects_recording_enabled, telemetry_settings
+from .load import (
+    doctor_settings,
+    fetch_feedback_enabled,
+    load_config,
+    my_installs,
+    projects_recording_enabled,
+    telemetry_settings,
+)
 from .model import (
     CLAUDE_SETTINGS_FILES,
     DEFAULT_GITHUB_OWNER,
@@ -25,6 +32,7 @@ from .model import (
     TelemetrySettings,
 )
 from .paths import (
+    cloud_feedback_dir,
     default_index_path,
     events_path,
     global_state_dir,
@@ -49,14 +57,17 @@ __all__ = [
     "SourceConfig",
     "TelemetrySettings",
     "apply_cli_overrides",
+    "cloud_feedback_dir",
     "create_source",
     "default_config_text",
     "default_index_path",
     "doctor_settings",
     "events_path",
+    "fetch_feedback_enabled",
     "global_state_dir",
     "initialize_user_config",
     "load_config",
+    "my_installs",
     "projects_recording_enabled",
     "projects_ledger_path",
     "source_identity",

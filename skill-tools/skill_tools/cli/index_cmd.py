@@ -18,15 +18,15 @@ from ..index.build import (
     index_entries_match,
     is_fresh,
     make_index,
+    missing_embeddings,
     read_index,
     write_index,
 )
 from ..index.entries import ENTRY_KINDS, SkippedKind, collect_entries, load_kind_entries
-from ..index.embedding import EMBEDDING_MODEL, missing_api_key_message, resolve_api_key
+from ..index.embedding import EMBEDDING_MODEL, resolve_api_key
 from ..index.search import search_index
 from ..models import (
     CatalogError,
-    EmbeddingError,
     IndexEntry,
     IndexError,
     SearchResult,
@@ -48,8 +48,9 @@ def _add_index_command(commands) -> None:
         help="build and search the CLI-only index of skills, hooks, tools, and templates (lexical + embeddings)",
         description=(
             "The CLI's own index (index.path), separate from the skills site's index. "
-            "Building needs OPENROUTER_API_KEY in the environment (or in tools/skill-tools/.env "
-            "of a source checkout). Freshness gate, embedding reuse, and ranking: "
+            "OPENROUTER_API_KEY in the environment (or in tools/skill-tools/.env of a source "
+            "checkout) adds semantic search; without it, both commands work with words only. "
+            "Freshness gate, embedding reuse, and ranking: "
             "docs/index-and-search.md."
         ),
     )
@@ -67,8 +68,10 @@ def _add_search_command(sub) -> None:
             "saved index together; --kind narrows the search. The `canonicalId` of a result is what "
             "`skills install`, `hooks install`, `tools install`, or `templates install` accepts for "
             "its kind (`tools install` needs a local source). "
-            "A GitHub source is not fetched again. A missing index, a missing API key, or an "
-            "index of another source exits non-zero; a fingerprint mismatch or an old index only warns. With a local source, results no "
+            "A GitHub source is not fetched again. Without OPENROUTER_API_KEY, or when the "
+            "embedding API fails, the search uses words only and says so on stderr (`method: "
+            "lexical` in --json). A missing index or an index of another source exits non-zero; "
+            "a fingerprint mismatch or an old index only warns. With a local source, results no "
             "longer in the source's catalog are warned about (`inSourceCatalog: false` in "
             "--json); run `index build` to refresh."
         ),
@@ -98,7 +101,9 @@ def _add_build_index_command(sub) -> None:
         description=(
             "Write the CLI index for the configured source: its skills, distributable hooks, "
             "registered tools, and templates. The rebuild is skipped while the index is younger than "
-            "--max-age-days and the entries and the embedding settings are unchanged. When the "
+            "--max-age-days and the entries and the embedding settings are unchanged. Without "
+            "OPENROUTER_API_KEY, vectors that cannot be reused are left out with a warning; the "
+            "next build with the key adds them. When the "
             "hook, tool, or template catalog cannot be read, that kind is left out with a warning."
         ),
         epilog=_examples("skill-tools index build", "skill-tools index build --force"),
@@ -227,6 +232,7 @@ def _result_payload(result: SearchResult, in_source_catalog: bool | None) -> dic
         "status": None if result.status is None else {"key": result.status},
         "score": result.score,
         "snippet": result.snippet,
+        "method": result.method,
         "inSourceCatalog": in_source_catalog,
     }
     if result.agents is not None:
@@ -262,15 +268,6 @@ def _print_search_table(results: Sequence[SearchResult]) -> None:
         )
 
 
-def _resolve_api_key_or_raise(embedder) -> str | None:
-    if embedder is not None:
-        return None
-    api_key = resolve_api_key()
-    if not api_key:
-        raise EmbeddingError(missing_api_key_message())
-    return api_key
-
-
 def _command_search(
     args: argparse.Namespace,
     cwd: Path,
@@ -279,11 +276,13 @@ def _command_search(
     config = _load_runtime_config(args, cwd)
     if args.top < 0:
         raise CatalogError("--top must not be negative")
-    api_key = _resolve_api_key_or_raise(embedder)
     index = _read_search_index(config)
-    results = search_index(
-        args.query, index, kinds=args.kind, top_k=args.top, embedder=embedder, api_key=api_key
-    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        results = search_index(
+            args.query, index, kinds=args.kind, top_k=args.top, embedder=embedder
+        )
+    _print_warnings(caught)
     in_catalog = _check_results_in_catalog(config, results)
     _warn_about_unknown_results(results, in_catalog)
     if args.json:
@@ -303,15 +302,30 @@ def _existing_index(config):
         return None
 
 
-def _skip_for_freshness(args: argparse.Namespace, config, previous, entries) -> bool:
-    """Skip only when both the index age and every indexed entry are current."""
+def _skip_for_freshness(
+    args: argparse.Namespace, config, previous, entries, *, can_embed: bool
+) -> bool:
+    """Skip only when the index age, every entry, and every vector it could have are current."""
 
     if getattr(args, "force", False) or previous is None:
         return False
     max_age_days = getattr(args, "max_age_days", DEFAULT_MAX_AGE_DAYS)
     if not _index_matches_configured_source(previous, config):
         return False
+    if can_embed and missing_embeddings(previous):
+        return False
     return is_fresh(previous, max_age_days) and index_entries_match(previous, entries)
+
+
+def _warn_about_missing_embeddings(index) -> None:
+    missing = missing_embeddings(index)
+    if missing:
+        print(
+            f"warning: {missing} of {len(index['entries'])} entries have no embedding because "
+            "OPENROUTER_API_KEY is not set, so semantic search does not cover them; set it and "
+            "run `skill-tools index build` to add them",
+            file=sys.stderr,
+        )
 
 
 def _warn_about_skipped_kinds(skipped: Sequence[SkippedKind]) -> None:
@@ -338,20 +352,22 @@ def _command_build_index(
     source = create_source(config)
     entries, skipped = collect_entries(source)
     _warn_about_skipped_kinds(skipped)
-    if _skip_for_freshness(args, config, previous, entries):
+    can_embed = embedder is not None or resolve_api_key() is not None
+    if _skip_for_freshness(args, config, previous, entries, can_embed=can_embed):
         print(
             f"Index is up to date: {config.index.path} "
             f"(builtAt: {previous.get('builtAt')}); use --force to rebuild"
         )
+        _warn_about_missing_embeddings(previous)
         print(f"source: {_configured_source_description(config)}", file=sys.stderr)
         return 0
     stats: dict[str, int] = {}
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        _resolve_api_key_or_raise(embedder)
         index = make_index(entries, source, previous=previous, embedder=embedder, stats=stats)
         write_index(index, config.index.path, source)
     _print_warnings(caught)
+    _warn_about_missing_embeddings(index)
     print(
         f"Wrote {len(entries)} entries ({_kind_counts(entries)}) to {config.index.path} "
         f"(embeddingModel: {index.get('embeddingModel', EMBEDDING_MODEL)}, "

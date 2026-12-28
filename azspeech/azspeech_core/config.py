@@ -91,7 +91,7 @@ def project_config_paths(cwd: Path | None = None) -> list[Path]:
 def _read_config(path: Path, scope: str) -> ConfigFile:
     try:
         values = tomllib.loads(path.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
         raise ConfigError(f"設定ファイル {path} を読めません: {exc}") from exc
     for key, value in values.items():
         if key not in SETTINGS:

@@ -25,7 +25,9 @@ from .entries import ENTRY_KINDS, KIND_HOOK, KIND_SKILL, KIND_TEMPLATE, KIND_TOO
 from ..models import IndexEntry, IndexError
 from ..source import CatalogSource, fingerprint_key
 
-INDEX_SCHEMA_VERSION = 3
+INDEX_SCHEMA_VERSION = 4
+READABLE_SCHEMA_VERSIONS = (3, 4)
+"""Only version 4 may hold rows whose ``embedding`` is ``None`` (built without an API key)."""
 DEFAULT_MAX_AGE_DAYS = 7
 MAX_LEXICAL_TEXT_BYTES = 1024 * 1024
 
@@ -49,6 +51,12 @@ def index_entries_match(index: Mapping[str, Any], entries: Sequence[IndexEntry])
         == entry.metadata()
         for entry in entries
     )
+
+
+def missing_embeddings(index: Mapping[str, Any]) -> int:
+    """How many rows have no vector, because they were built without an API key."""
+
+    return sum(row["embedding"] is None for row in index["entries"])
 
 
 def _is_number_list(value: object, dimensions: int) -> bool:
@@ -90,7 +98,7 @@ _KIND_LIST_KEYS = {
 }
 
 
-def _validate_row(row: object) -> None:
+def _validate_row(row: object, *, embedding_optional: bool) -> None:
     if not isinstance(row, dict):
         raise IndexError("CLI skill index contains a non-object row")
     for key in _ROW_STRING_KEYS:
@@ -109,6 +117,8 @@ def _validate_row(row: object) -> None:
         status = row.get("status")
         if not isinstance(status, dict) or not isinstance(status.get("key"), str):
             raise IndexError("CLI skill index skill row has an invalid status")
+    if embedding_optional and "embedding" in row and row["embedding"] is None:
+        return
     if not _is_number_list(row.get("embedding"), EMBEDDING_DIMENSIONS):
         raise IndexError("CLI skill index row has an invalid embedding")
 
@@ -118,7 +128,8 @@ def validate_index(index: object) -> dict[str, Any]:
 
     if not isinstance(index, dict):
         raise IndexError("CLI skill index must contain a JSON object")
-    if index.get("schemaVersion") != INDEX_SCHEMA_VERSION:
+    schema_version = index.get("schemaVersion")
+    if schema_version not in READABLE_SCHEMA_VERSIONS:
         raise IndexError(
             "CLI skill index schema version is unsupported; "
             "rebuild the index with `skill-tools index build`"
@@ -141,7 +152,7 @@ def validate_index(index: object) -> dict[str, Any]:
     if not isinstance(rows, list):
         raise IndexError("CLI skill index entries must be a list")
     for row in rows:
-        _validate_row(row)
+        _validate_row(row, embedding_optional=schema_version >= 4)
     return index
 
 
@@ -258,6 +269,8 @@ def make_index(
     source fingerprint is deliberately not part of that check: a row's
     ``embeddingHash`` already decides whether its vector is still correct, while
     the fingerprint changes on any unrelated file in the repository.
+
+    Without an API key, a row whose vector cannot be reused gets ``None`` instead.
     """
 
     previous_index = None

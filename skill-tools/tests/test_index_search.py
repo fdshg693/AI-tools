@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from skill_tools.catalog import discover_catalog
+from skill_tools.cli import main
 from skill_tools.index import (
     index_age,
     is_fresh,
@@ -18,7 +19,7 @@ from skill_tools.index import (
     write_index,
 )
 from skill_tools.models import IndexEntry, IndexError
-from skill_tools.index.search import search_index, search_path
+from skill_tools.index.search import _bm25_scores, search_index, search_path
 from skill_tools.source import LocalSource, display_skill_path
 
 
@@ -65,7 +66,7 @@ def test_index_is_source_bound_and_atomic(tmp_path: Path) -> None:
 
     index = make_index(records, source, embedder=embedder)
     assert len(calls) == 1
-    assert index["schemaVersion"] == 3
+    assert index["schemaVersion"] == 4
     assert "# alpha" in index["entries"][0]["lexicalText"]
     assert index["entries"][0]["lexicalHash"]
     index_path = tmp_path / "cache" / "skill-index.json"
@@ -214,6 +215,26 @@ def test_old_schema_requires_explicit_index_rebuild(tmp_path: Path) -> None:
 
     with pytest.raises(IndexError, match="schema version.*index build"):
         validate_index(old)
+
+
+def test_rows_without_an_embedding_are_read_from_version_4_only(tmp_path: Path) -> None:
+    source = make_source(tmp_path)
+    index = make_index(
+        load_entries(source), source, embedder=lambda texts: [vector(1.0) for _ in texts]
+    )
+    alpha, beta = index["entries"]
+    entries = [dict(alpha, embedding=None), beta]
+    mixed = validate_index(dict(index, schemaVersion=4, entries=entries))
+    with pytest.raises(IndexError, match="invalid embedding"):
+        validate_index(dict(index, schemaVersion=3, entries=entries))
+    without_key = {key: value for key, value in alpha.items() if key != "embedding"}
+    with pytest.raises(IndexError, match="invalid embedding"):
+        validate_index(dict(index, schemaVersion=4, entries=[without_key]))
+
+    with pytest.warns(UserWarning, match="1 of 2 searched items have no embedding"):
+        results = search_index("alpha", mixed, embedder=lambda _: [vector(1.0)])
+    assert {result.name for result in results} == {"alpha", "beta"}
+    assert {result.method for result in results} == {"hybrid"}
 
 
 def test_built_at_is_recorded_and_optional(tmp_path: Path) -> None:
@@ -420,3 +441,78 @@ def test_a_kind_without_rows_gives_no_results_and_an_unknown_kind_is_rejected(
     assert search_index("notify", skills_only, kinds=["hook"], embedder=embedder) == []
     with pytest.raises(ValueError, match="kinds"):
         search_index("notify", skills_only, kinds=["workflow"], embedder=embedder)
+
+
+def test_build_writes_no_index_when_a_submodule_cannot_be_fetched(
+    tmp_path: Path, make_repo, make_hook_repo, write_config, embedder, fake_github, capsys
+) -> None:
+    source = make_hook_repo(make_repo(tmp_path / "source"))
+    index = tmp_path / "index.json"
+    config = write_config(tmp_path / "cfg.yaml", source, index)
+    github = fake_github.add_directory(source, ["plugins", "hooks", "tools"])
+    build = ["index", "build", "--config", str(config), *github]
+
+    # Unlike a kind whose files are not there, this one is not left out of the index.
+    fake_github.limited_trees.add("o/hooks")
+    assert main(build, cwd=tmp_path, embedder=embedder) == 3
+    assert "could not read submodule hooks" in capsys.readouterr().err
+    assert not index.exists()
+
+    fake_github.limited_trees.clear()
+    assert main(build, cwd=tmp_path, embedder=embedder) == 0
+    assert "(skills: 2, hooks: 1, tools: 3, templates: 0)" in capsys.readouterr().out
+
+
+def _lexical_order(query: str, *documents: tuple[str, str, str]) -> list[str]:
+    """Names in lexical order, for ``(name, description, body)`` documents."""
+
+    rows = [
+        {
+            "kind": "skill",
+            "canonicalId": name,
+            "name": name,
+            "description": description,
+            "lexicalText": body,
+        }
+        for name, description, body in documents
+    ]
+    return [rows[index]["name"] for index, _ in _bm25_scores(query, rows)]
+
+
+_LEXICAL_DOCUMENTS = (
+    ("plans", "機能を足す前に実装プランを書き、状態を更新しながら実行する。", "手順と書式の検査。"),
+    ("gh-pr", "Create, check, and merge a pull request with gh.", "変更を push する。"),
+    ("doc-transcription", "Extracts text from one local PDF file.", "PDFの文字を取り出す。"),
+    ("translate_prompt", "送信された文を英訳する", "translate_prompt\naim"),
+    (
+        "chat-apps",
+        "Answers questions about chat apps.",
+        "使い方のまとめ。設定の変え方、画面の見方、共有のやり方から選ぶ。" * 20,
+    ),
+    ("subagents", "Splits work.", "Open a task, commit to a plan, and wait for a reply. " * 20),
+)
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("プランの書き方", "plans"),
+        ("PDFから文字を取り出す", "doc-transcription"),
+        ("merge a pull request", "gh-pr"),
+        ("translate prompt", "translate_prompt"),
+    ],
+)
+def test_lexical_search_puts_the_matching_item_first(query: str, expected: str) -> None:
+    assert _lexical_order(query, *_LEXICAL_DOCUMENTS)[0] == expected
+
+
+def test_lexical_search_ignores_hiragana_pairs_unless_the_query_has_nothing_else() -> None:
+    documents = (("a", "d", "ここから始める"), ("b", "d", "鮮度の確認"))
+    assert _lexical_order("鮮度から", *documents) == ["b"]
+    assert _lexical_order("から", *documents) == ["a"]
+
+
+def test_lexical_search_reads_the_name_and_description() -> None:
+    documents = (("alpha", "converts audio", "body"), ("beta", "other", "body"))
+    assert _lexical_order("audio", *documents) == ["alpha"]
+    assert _lexical_order("beta", *documents) == ["beta"]

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 /**
  * モデル設定と API キーの解決。
  *
- * 形式は tools/llm/aim2 の `models.json`（alias → provider/id、`enable`、`default`）を踏襲する。
+ * 形式は tools/llm/aim の `models.json`（alias → provider/id、`enable`、`default`）を踏襲する。
  * 既存ツールと同じ運用・同じ環境変数（`OPENROUTER_API_KEY`）に揃えて、覚えることを増やさない。
  */
 

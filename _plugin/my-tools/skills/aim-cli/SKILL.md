@@ -1,28 +1,28 @@
 ---
 name: aim-cli
-description: OpenRouter経由でAIモデルを単発呼び出しする`aim` CLIツールの使い方を説明する。プロンプトをAIモデルに投げて応答を得たい、プロンプト内の`@path`でファイルやディレクトリの内容を取り込みたい、複数ファイルやスキルフォルダへ同じ質問（要約・バグ指摘など）を`--parallel`で一括したい、利用可能なモデル一覧を確認したい、タスクの難易度に応じてどのモデルを使うか選定したい場合に使う。
-# 前提条件: `aim`コマンドがPATH上にインストール済み（`uv tool install --editable tools/llm/aim`）であり、OPENROUTER_API_KEYが設定済みであること。このスキルはインストール・セットアップは一切行わない
+description: 複数プロバイダ（OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama等）に直接対応したAIモデルCLIツール`aim`の使い方を説明する。プロンプトをAIモデルに投げて応答を得たい、`--session-id`（互換`--thread-id`）でローカル会話継続したい、プロンプト内の`@path`でファイルやディレクトリの内容を取り込みたい、複数ファイルへの同じ質問（要約・バグ指摘など）や複数プロンプトを`--parallel`で一括並列実行したい、利用可能なモデル一覧や単価を見て使うモデルを選びたい場合に使う。
+# 前提条件: `aim`コマンドがPATH上にインストール済み（`cd tools/llm/aim && pnpm add -g .`）であり、利用するプロバイダのAPIキーまたはOllamaが設定済みであること。このスキルはインストール・セットアップは一切行わない
 # このスキルの設計意図・前提条件の背景は同階層のREADME.md参照（人間のメンテナ向け）
 meta:
   tag: []
   requires_repo_tools: aim
   requires_env: OPENROUTER_API_KEY
   dependencies: none
-  requires_install: uv tool install --editable tools/llm/aim
+  requires_install: cd tools/llm/aim && pnpm add -g .
   requires_hooks: none
   requires_skills: none
   status: stable
-  description: no description
-  version: 1.0.11
+  description: 複数プロバイダ対応 AI モデル単発呼び出し CLI ツールの使い方
+  version: 1.1.0
 ---
 
 # aim CLI の使い方
 
-`aim`はエージェント機能を持たない、AIモデルへの単発呼び出し専用CLI。system プロンプトやマルチターンは扱わない。`--format`未指定かつ`--parallel`なしのときは、ユーザーメッセージ1件を投げて応答テキストのみを標準出力に返す。`--parallel`や`--format`指定時はプロンプトごとの応答を対応付きで返す。
+`aim`はエージェント機能を持たない軽量CLI。複数プロバイダ（OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama）に直接接続し、system プロンプトは扱わない。既定では user prompt 1件を投げて応答本文を返すが、`--session-id`（互換エイリアス: `--thread-id`）を指定するとローカルログから過去の user/assistant ターンを再送して継続できる。`--format`未指定かつ`--parallel`なしのときは応答テキストのみを標準出力に返し、`--parallel`や`--format`指定時はプロンプトごとの応答を対応付きで返す。
 
 ## エントリポイント: `aim` コマンド
 
-使い方・利用可能なモデル・各モデルの説明・`@path`/`--parallel`の正本は `aim --ai-help`。人間向けは `aim --help`。オプション表やモデル表はこのスキルに転記しない。呼び出す前に次を実行して読む。
+使い方・利用可能なモデル・各モデルの説明・`@path`/`--parallel`の正本は `aim --ai-help`。人間向けは `aim --help`。オプション表やモデル表はこのスキルに転記しない。呼び出す前に次を実行して確認する。
 
 ```!
 aim --ai-help
@@ -33,34 +33,46 @@ aim --ai-help
 位置引数でパスを並べる書き方は無い。`--parallel`と`@path`は独立した機能。
 
 - `--parallel`なし: `--prompt`は1件。全`@path`をその場に展開して**1回**呼び出す。複数ファイルの突き合わせ・差分向き
-- `--parallel`あり: `--prompt`を複数渡すと各プロンプトが1ジョブ。`@path`は各プロンプト内でファイル内容に展開するだけ（ジョブの区切りではない）。失敗はプロンプト単位で記録し、他ジョブは継続する
+- `--parallel`あり: `--prompt`を複数渡すと各プロンプトが1ジョブ。`@path`は各プロンプト内でファイル内容に展開するだけ（ジョブの区切りではない）。失敗はプロンプト単位で記録し、他ジョブは継続する。各ジョブには別の`session_id`が自動発行され、標準エラーに`session_id[1]: ...`形式で表示される
 - ディレクトリ`@path`で一部ファイルだけ本文が欲しいときは`--full-content-names`
+- ほかから受け取った文章など、本文中の`@`をファイルとして展開させたくないときは`--no-expand`
 
 ```bash
-aim --prompt "@src/foo.py を要約して"
+aim --prompt "@src/cli.ts を要約して"
 aim --prompt "@a.py と @b.py の差分を説明して"
+aim --session-id feature-abc --prompt "前回の続きで要点だけまとめて"
 aim --parallel --prompt "@a.py 要約して" "@b.py 要約して"
 aim --parallel --format json --prompt "@a.py 要約して" --prompt "@b.py 要約して"
 ```
 
+## 会話継続（`--session-id`）
+
+- `--session-id` を省略してプロンプト実行すると、時刻情報を含む固定長のローカル継続 ID が自動発行され、`session_id: ...` が標準エラーへ表示される
+- 同じ `session_id` を次回指定すると、`tools/llm/aim/logs/` から過去の成功ターンを再読込して user/assistant 履歴として送る
+- `--thread-id` は `--session-id` の互換エイリアス。両方を同時に指定できない
+- `--parallel` と `--session-id`/`--thread-id` は併用できない。並列ジョブを1本の会話へ混在させないため、ジョブごとに別IDを使う
+- `session_id` は会話単位、`batch_id` は並列実行単位、`trace.trace_id` はモデル呼び出し単位の相関 ID である
+- 継続履歴は自動要約しないため、長いスレッドはコンテキスト上限に達し得る
+- 同じ `session_id` を複数プロセスから同時に使うと履歴が分岐し得る
+
 ## 前提条件
 
 - `aim`コマンドが既にインストールされ、PATH上で実行可能であること
-- `OPENROUTER_API_KEY`が環境変数または`tools/llm/aim/.env`で設定済みであること
+- 利用対象のプロバイダに必要なAPIキー（`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`等）が環境変数または`tools/llm/aim/.env`で設定済みであること（Ollamaローカル実行の場合はAPIキー不要）
 - 未インストール・未設定の場合はこのスキルでは対処しない。エラーが出た場合はユーザーに`tools/llm/aim/README.md`のセットアップ手順を案内する
 
-モデルの入力・出力単価を見てから選びたいときは`aim --cost`（`--model`で略記。省略時はデフォルト）。`pricing`のベース値と`overrides`の最大値（最悪ケース）を`$/M tokens`で出す。`:free`は0。Models APIは認証不要なのでAPIキーは要らない。
+モデルの入力・出力単価を見てから選びたいときは`aim --cost`（`--model`で略記。省略時はデフォルト。OpenRouter, Ollamaに対応）。
 
 ## ログ
 
-呼び出しごとに`tools/llm/aim/logs/<trace.tool>/<YYYY-MM-DD>.jsonl`（JSON Lines）へ1行追記される。`trace.tool`（`aim-cli`等。無ければ`unknown`）でフォルダ分けし、日付でファイル分割することで1ファイルへの際限ない肥大化を防いでいる。CLIのソースディレクトリ基準の絶対パスを使うため、実行時のカレントディレクトリには依存しない。`cost`・`*_tokens`・`generation_id`はOpenRouterレスポンスの`usage`/`id`フィールドからそのまま転記される。応答本文（completion）はログに含めない。`--parallel`の各ジョブも`trace.tool`は`aim-cli`のまま、`prompt_index`を付与する（`@path`があれば先頭を`file_path`にも付ける）。
+新規の成功ログは`tools/llm/aim/logs/<trace_tool>/<YYYY-MM-DD>/<session-id>.jsonl`（JSON Lines）へ1行追記される。`trace_tool`（デフォルト: `aim-cli`）と日付で分け、さらにセッション単位でファイルを分離する。CLIのソースディレクトリ基準の絶対パスを使うため、実行時のカレントディレクトリには依存しない。
 
-各呼び出しには`trace.trace_id`（32桁hexのOTel準拠trace id）が自動付与される。OpenRouterのGrafana Cloud連携（Broadcast機能、任意設定）を有効化している場合、このtrace_idがGrafana Cloud側のTrace IDと一致するため、ログの`trace.trace_id`をGrafana CloudのTempoで検索すれば対応するトレースを特定できる（詳細は`tools/llm/aim/README.md`の「Grafana Cloudへのログ配信」参照）。
+- ログには `prompt` に加えて `response`、`session_id`、`batch_id`（`--parallel` のバッチ単位）、`trace.trace_id` が保存される
+- 継続時の履歴抽出は新規セッションファイルを優先し、日付・`trace_tool` を横断して再読込する
+- 旧フラット日次ログと未コミット版の `thread_id` レコードは読み取り互換として残る。応答がない旧レコードは履歴へ採用しない
+- 応答本文もローカルログへ残るため、プロンプト同様に機微情報の扱いへ注意する
+- 各呼び出しにはOTel準拠の128bit `trace.trace_id` が自動付与されるが、これは `session_id` とは別物
 
 ## エラー時の挙動
 
-APIキー未設定・モデルID誤り・OpenRouter側エラー（401/402/429など）が発生した場合、エラーメッセージを標準エラー出力に表示し、非ゼロで終了する。`--parallel`時の個別プロンプト失敗は全体を止めず、そのプロンプトの結果として記録される。
-
-## Python から呼ぶとき
-
-CLI を subprocess で叩かず `aim_cli` を import する。使い方は `tools/llm/aim/docs/library.md`。
+APIキー未設定・モデルID誤り・プロバイダ側エラー（401/404/429/500等）が発生した場合、正規化されたエラーメッセージ（`AimError`）を標準エラー出力に表示し、非ゼロで終了する。`--parallel`時の個別プロンプト失敗は全体を止めず、そのプロンプトの結果として記録される。

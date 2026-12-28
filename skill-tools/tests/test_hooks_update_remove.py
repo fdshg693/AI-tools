@@ -257,3 +257,39 @@ def test_interrupted_file_transaction_is_rolled_back(tmp_path: Path) -> None:
     assert (project / "keep.json").read_text(encoding="utf-8") == "old"
     assert not (project / "created.py").exists()
     assert not (project / ".skill-tools" / "transaction.json").exists()
+
+
+@pytest.mark.parametrize("scope", [(), ("--global",)])
+def test_update_to_catalog_version_2_replaces_the_commands(
+    env, isolated_home, capsys, scope: tuple[str, ...]
+) -> None:
+    source, project, config = env
+    root = isolated_home["home"] if scope else project
+    agents = "claude,codex,cursor,antigravity,copilot"
+    assert _run(project, config, "install", *scope, "--agent", agents, "nested_rules") == 0
+    path = source / "hooks/generated/catalog.json"
+    catalog = _json(path)
+    catalog["schemaVersion"] = 2
+    for hook in catalog["hooks"]:
+        for agent in hook["agents"].values():
+            agent["onError"] = "pass"
+    path.write_text(json.dumps(catalog), encoding="utf-8")
+    capsys.readouterr()
+
+    assert _run(project, config, "update", *scope) == 0
+    assert "unmanaged hook" not in capsys.readouterr().err
+
+    hooks = _json(root / ".claude/settings.json")["hooks"]
+    for event in ("PreToolUse", "CwdChanged"):
+        ((entry,),) = [group["hooks"] for group in hooks[event]]
+        assert (entry["args"][0], entry["bash"]) == ("-c", "exit 0")
+    ((entry,),) = [
+        group["hooks"] for group in _json(root / ".codex/hooks.json")["hooks"]["PreToolUse"]
+    ]
+    assert entry["command"].endswith(" || exit 1")
+    ((entry,),) = _json(root / ".cursor/hooks.json")["hooks"].values()
+    assert "exit" in entry["command"]
+
+    assert main(["hooks", "remove", *scope], cwd=project) == 0
+    for file in (".claude/settings.json", ".codex/hooks.json", ".cursor/hooks.json"):
+        assert not (root / file).exists()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
@@ -9,6 +10,7 @@ from typing import Any
 from ..hooks.catalog import AGENTS as HOOK_AGENTS
 from ..locations import is_reserved_state_path
 from ..models import ConfigError
+from ..repo_identity import normalize_repo_id
 from .model import (
     CLAUDE_SETTINGS_FILES,
     DEFAULT_DESTINATION,
@@ -30,6 +32,8 @@ from .model import (
 )
 from .model import _default_fb_config, _default_store_config
 from .paths import default_index_path
+
+_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
 def _safe_destination(destination: object) -> str:
@@ -338,22 +342,38 @@ def _parse_telemetry(data: object) -> TelemetryConfig:
         return TelemetryConfig()
     if not isinstance(data, dict):
         raise ConfigError("telemetry must be a mapping")
-    unknown = set(data) - {"enabled", "user", "endpoint"}
+    unknown = set(data) - {"enabled", "user", "endpoint", "fetch_feedback", "my_installs"}
     if unknown:
         names = ", ".join(sorted(map(str, unknown)))
         raise ConfigError(f"telemetry contains unknown keys: {names}")
-    enabled = data.get("enabled", True)
+    enabled = data.get("enabled", False)
     if not isinstance(enabled, bool):
         raise ConfigError("telemetry.enabled must be true or false")
     user = data.get("user")
     if user is not None and not isinstance(user, str):
         raise ConfigError("telemetry.user must be a string")
+    fetch = data.get("fetch_feedback", False)
+    if not isinstance(fetch, bool):
+        raise ConfigError("telemetry.fetch_feedback must be true or false")
+    installs = _parse_my_installs(data.get("my_installs"))
     endpoint = data.get("endpoint")
     if endpoint is None:
-        return TelemetryConfig(enabled, user)
+        return TelemetryConfig(enabled, user, fetch_feedback=fetch, my_installs=installs)
     if not isinstance(endpoint, str) or not is_http_url(endpoint):
         raise ConfigError("telemetry.endpoint must be an http(s) URL")
-    return TelemetryConfig(enabled, user, endpoint)
+    return TelemetryConfig(enabled, user, endpoint, fetch, installs)
+
+
+def _parse_my_installs(data: object) -> tuple[str, ...]:
+    """Lower case, as ``install_id`` is written. The error does not quote a value: ids are private."""
+
+    if data is None:
+        return ()
+    if isinstance(data, list):
+        ids = [item.strip().lower() if isinstance(item, str) else "" for item in data]
+        if all(_UUID.fullmatch(item) for item in ids):
+            return tuple(dict.fromkeys(ids))
+    raise ConfigError("telemetry.my_installs must be a list of install ids (UUIDs)")
 
 
 def _parse_doctor(data: object) -> DoctorConfig:
@@ -408,6 +428,30 @@ def _parse_needs(data: object) -> dict[str, str]:
     return _parse_reasons(skip, "needs.skip", "skill names or hook ids")
 
 
+def _parse_repo_notes(data: object) -> tuple[str, ...]:
+    """``repo_notes: {include: [<repo_id>, ...]}``; ``"*"`` stands for every repository."""
+
+    if data is None:
+        return ()
+    if not isinstance(data, dict):
+        raise ConfigError("repo_notes must be a mapping")
+    unknown = set(data) - {"include"}
+    if unknown:
+        raise ConfigError(
+            f"repo_notes contains unknown keys: {', '.join(sorted(map(str, unknown)))}"
+        )
+    include = data.get("include")
+    if include is None:
+        return ()
+    if not isinstance(include, list):
+        raise ConfigError('repo_notes.include must be a list of repo_id values or "*"')
+    try:
+        ids = [item if item == "*" else normalize_repo_id(item) for item in include]
+    except ConfigError as exc:
+        raise ConfigError(f"repo_notes.include: {exc}") from exc
+    return tuple(dict.fromkeys(ids))
+
+
 def _parse_config(data: dict[str, Any], path: Path | None) -> SkillToolsConfig:
     allowed = {
         "source",
@@ -427,6 +471,8 @@ def _parse_config(data: dict[str, Any], path: Path | None) -> SkillToolsConfig:
         "projects",
         "telemetry",
         "doctor",
+        "repo_id",
+        "repo_notes",
     }
     unknown = set(data) - allowed
     if unknown:
@@ -494,5 +540,7 @@ def _parse_config(data: dict[str, Any], path: Path | None) -> SkillToolsConfig:
         lockfile=_parse_lockfile(data.get("lockfile", False)),
         sync_update=_parse_sync(data.get("sync")),
         needs_skip=_parse_needs(data.get("needs")),
+        repo_id=None if data.get("repo_id") is None else normalize_repo_id(data["repo_id"]),
+        repo_notes_include=_parse_repo_notes(data.get("repo_notes")),
         config_path=path,
     )

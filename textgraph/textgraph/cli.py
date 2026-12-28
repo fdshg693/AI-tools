@@ -3,9 +3,12 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 import tomllib
+from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TextIO
 
 from .check import (
     EXTERNAL,
@@ -18,6 +21,7 @@ from .check import (
     with_prefix,
 )
 from .config import Config, ConfigError, config_of
+from .fetch import BROKEN, UNVERIFIED, Verdict
 from .fix import apply_findings, preview_hunks
 from .moves import with_moves
 from .query import (
@@ -34,6 +38,8 @@ from .query import (
 from .scan import document_paths, find_repo_root, is_under, script_paths
 from .scope import CHANGED, STAGED, DiffSpec, Scope, open_scopes, parse_range
 from .snapshot import GitError
+from .urls import UrlPlace, find_urls, judge, judged_to_json, places_to_json
+from .urls import with_prefix as url_with_prefix
 
 _HINTS = {
     UNTRACKED: "the file exists; run `git add` for it",
@@ -81,6 +87,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 as_json=args.json,
             )
         spec = _diff_spec(args)
+        if args.command == "urls":
+            # The limit covers everything from here on, not only the requests.
+            deadline = None if args.time_limit is None else time.monotonic() + args.time_limit
+            return _cmd_urls(
+                open_scopes(root, spec, recurse=args.recurse_submodules),
+                paths=args.paths,
+                dry_run=args.dry_run,
+                deadline=deadline,
+                as_json=args.json,
+            )
         if args.command == "impact":
             if (args.target is None) == (spec is None):
                 raise CliError(
@@ -121,7 +137,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="textgraph",
-        description="Check local file links in text files",
+        description="Check local file links and URLs in text files",
     )
     parser.add_argument(
         "--path",
@@ -162,6 +178,35 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     _add_diff_flags(check, "List only the links broken by a change, wherever they are written.")
     _add_recurse_flag(check, "also check the submodules that are checked out")
+    urls = sub.add_parser("urls", help="report http(s) URLs in documents that lead nowhere")
+    urls.add_argument(
+        "paths",
+        nargs="*",
+        type=Path,
+        metavar="PATH",
+        help="only check URLs written in these files or directories (default: all)",
+    )
+    urls.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="list the URLs without using the network",
+    )
+    urls.add_argument(
+        "--time-limit",
+        type=_seconds,
+        metavar="SECONDS",
+        help="stop after this time and report the rest as not verified (default: no limit)",
+    )
+    urls.add_argument(
+        "--json",
+        action="store_true",
+        help=(
+            'write {"findings": [...], "unverified": [...], "checked": N} as JSON;'
+            ' with --dry-run {"urls": [...]}'
+        ),
+    )
+    _add_diff_flags(urls, "Only the URLs that no document had before the change.")
+    _add_recurse_flag(urls, "also check the submodules that are checked out")
     fix = sub.add_parser(
         "fix",
         help="rewrite unique broken links (dry-run unless --apply)",
@@ -178,6 +223,13 @@ def _build_parser() -> argparse.ArgumentParser:
         " The change must end in the working tree: --changed, or --diff without B.",
     )
     return parser
+
+
+def _seconds(text: str) -> float:
+    value = float(text)
+    if not value > 0:
+        raise argparse.ArgumentTypeError(f"must be more than 0: {text}")
+    return value
 
 
 def _add_recurse_flag(parser: argparse.ArgumentParser, text: str) -> None:
@@ -309,6 +361,73 @@ def _cmd_check(
         _print_findings(listed)
         print(f"{len(problems)} broken link{'' if len(problems) == 1 else 's'}")
     return 0 if not problems else 1
+
+
+def _cmd_urls(
+    scopes: Sequence[Scope],
+    *,
+    paths: Sequence[Path],
+    dry_run: bool,
+    deadline: float | None,
+    as_json: bool,
+) -> int:
+    configs = [config_of(scope.after) for scope in scopes]
+    limits = _limits(scopes, configs, paths, scripts=False)
+    found = [
+        (scope, config, find_urls(scope, config, under))
+        for scope, config, under in zip(scopes, configs, limits, strict=True)
+    ]
+    if dry_run:
+        _print_urls(
+            [
+                url_with_prefix(place, scope.prefix)
+                for scope, _, places in found
+                for place in places
+            ],
+            as_json=as_json,
+        )
+        return 0
+    judged = judge(found, deadline=deadline)
+    broken = [item for item in judged if item[1].status == BROKEN]
+    unverified = [item for item in judged if item[1].status == UNVERIFIED]
+    if as_json:
+        print(json.dumps(judged_to_json(judged), indent=2))
+    else:
+        _print_judged(broken)
+        count = len({place.url for place, _ in broken})
+        print(f"{count} broken URL{'' if count == 1 else 's'}")
+        _print_judged(unverified, file=sys.stderr)
+    _report_unverified(unverified)
+    return 1 if broken else 0
+
+
+def _print_urls(places: Sequence[UrlPlace], *, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(places_to_json(places), indent=2))
+        return
+    for place in places:
+        print(f"{place.source}:{place.line}: {place.url}")
+    count = len({place.url for place in places})
+    print(f"{count} URL{'' if count == 1 else 's'} to check")
+
+
+def _print_judged(
+    judged: Sequence[tuple[UrlPlace, Verdict]], *, file: TextIO | None = None
+) -> None:
+    for place, verdict in judged:
+        print(f"{place.source}:{place.line}: {place.url} -> {verdict.reason}", file=file)
+
+
+def _report_unverified(unverified: Sequence[tuple[UrlPlace, Verdict]]) -> None:
+    reasons = Counter({place.url: verdict.reason for place, verdict in unverified}.values())
+    if reasons:
+        count = reasons.total()
+        detail = ", ".join(f"{reason}: {n}" for reason, n in reasons.most_common())
+        print(
+            f"{count} URL{'' if count == 1 else 's'} could not be verified"
+            f" (not counted as broken) - {detail}",
+            file=sys.stderr,
+        )
 
 
 def _limits(

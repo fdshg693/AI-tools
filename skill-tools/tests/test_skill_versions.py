@@ -124,7 +124,7 @@ def test_update_shows_the_version_change_or_a_missing_bump(copy_env, capsys) -> 
     _write_alpha(source, "1.1.0")
     assert main(["skills", "update", "--config", str(config)], cwd=project) == 0
     assert capsys.readouterr().out == (
-        f"update\t{ALPHA_ID}\t.claude/skills/alpha\t1.0.0 -> 1.1.0\n"
+        f"update\t{ALPHA_ID}\t.claude/skills/alpha\t1.0.0 -> 1.1.0\n  changed: SKILL.md\n"
     )
     assert _entry(project)["version"] == "1.1.0"
 
@@ -132,12 +132,13 @@ def test_update_shows_the_version_change_or_a_missing_bump(copy_env, capsys) -> 
     assert main(["skills", "update", "--config", str(config)], cwd=project) == 0
     assert capsys.readouterr().out == (
         f"update\t{ALPHA_ID}\t.claude/skills/alpha\t1.1.0 (content changed, version not bumped)\n"
+        "  changed: SKILL.md\n"
     )
 
     _write_alpha(source, None)
     assert main(["skills", "update", "--config", str(config)], cwd=project) == 0
     assert capsys.readouterr().out == (
-        f"update\t{ALPHA_ID}\t.claude/skills/alpha\t1.1.0 -> (none)\n"
+        f"update\t{ALPHA_ID}\t.claude/skills/alpha\t1.1.0 -> (none)\n  changed: SKILL.md\n"
     )
     assert "version" not in _entry(project)
 

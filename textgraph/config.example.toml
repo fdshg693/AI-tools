@@ -22,3 +22,19 @@ scripts_exclude = [
 ignore_targets = [
   "YYYY-MM-DD_*.md",
 ]
+
+# Front matter keys whose values are paths, written from the repository root.
+# Without this, paths in the front matter are not checked. Not globs.
+frontmatter_keys = [
+  "sources",
+  "Related",
+]
+
+# URLs that `urls` does not check. Matched against the whole URL without its
+# "#fragment". A "?" matches any one character except "/", so it also matches itself.
+ignore_urls = [
+  "https://github.com/OWNER/**",
+]
+
+# `urls` looks up GitHub URLs of this branch in the local repositories.
+url_default_branch = "main"

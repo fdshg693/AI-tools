@@ -32,17 +32,19 @@ uv tool install --force "git+https://github.com/fdshg693/AI-tools.git#subdirecto
 
 `uv tool install` 済みの CLI は `skill-tools self-update` で最新の GitHub 版へ更新できます（[`skill-tools self-update --help`](docs/cli-reference.md#skill-tools-self-update) 参照）。版ごとに何が変わったかは [CHANGELOG.md](CHANGELOG.md) にあります。
 
+スキルの更新で何が変わるかは、`skill-tools skills update --dry-run` が、変わったファイルと、スキルに `CHANGELOG.md` があれば間の版の内容を出します。本文の差分は `skill-tools skills diff <skill>` で見ます。
+
 インストール後、グローバル設定ファイルを作成します。設定ファイルには埋め込み既定値が明記されるため、以後はこのファイルだけを編集すれば全プロジェクトの既定動作を変更できます。
 
 ```powershell
 skill-tools config init
 ```
 
-`OPENROUTER_API_KEY` はプロセスの環境変数で渡すか、ソース checkout から実行する場合だけ `tools/skill-tools/.env` に設定します。設定ファイルへ API key を書かないでください。プロセス環境変数が常に優先され、`site/skills-site/.env` や CWD の `.env` は読みません。
+`OPENROUTER_API_KEY` は任意で、設定すると `index search` が意味検索も使います（無ければ語彙検索だけで動きます。[docs/index-and-search.md](docs/index-and-search.md)）。プロセスの環境変数で渡すか、ソース checkout から実行する場合だけ `tools/skill-tools/.env` に設定します。設定ファイルへ API key を書かないでください。プロセス環境変数が常に優先され、`site/skills-site/.env` や CWD の `.env` は読みません。
 
 ## 利用記録の送信
 
-スキル・フック・テンプレートの導入の記録と `feedback add` の本文を、開発者の収集 API へ**既定で送ります**（プロジェクトのパスやファイルの中身は送りません）。止めるには、グローバル設定に `telemetry: {enabled: false}` を書くか、環境変数 `SKILL_TOOLS_TELEMETRY_DISABLE=1` を設定します。送る内容は [docs/telemetry.md](docs/telemetry.md)。
+スキル・フック・テンプレートの導入の記録と `feedback add` の本文（送信者の名前付き）を、開発者の収集 API へ送れます（プロジェクトのパスやファイルの中身は送りません）。**既定では送りません。** 協力してもらえるときは、グローバル設定に `telemetry: {enabled: true}` を書きます。送る内容と止め方は [docs/telemetry.md](docs/telemetry.md)。
 
 ## 最小の設定
 
@@ -63,21 +65,23 @@ index:
 
 コマンドは `skill-tools <グループ> <動詞>` の形です（例外はグループをまたぐ `status`・`doctor`・`lock`・`self-update` だけ）。コマンドごとの挙動と例は `skill-tools <グループ> [<動詞>] --help` が正本で、全コマンド分を 1 枚にしたものが [docs/cli-reference.md](docs/cli-reference.md)（生成物）です。
 
-| グループ      | 動詞                                                                     | 対象                                                                      |
-| ------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
-| `skills`      | `list` `install` `installed` `update` `sync` `remove` `adopt` `upstream` | `ai-tools.yaml` に登録されたスキル                                        |
-| `hooks`       | `list` `install` `installed` `update` `sync` `remove` `upstream`         | `repo-hooks.yaml` のエージェントフック                                    |
-| `lock`        | （単独）                                                                 | `skill-tools.lock` の書き出し                                             |
-| `store`       | `list` `update` `gc`                                                     | `--mode link` の共有ストア                                                |
-| `tools`       | `list` `install` `reinstall`                                             | `repo-tools.yaml` のツール                                                |
-| `templates`   | `list` `install` `installed` `update` `diff` `remove`                    | `repo-templates.yaml` が指すテンプレート                                  |
-| `index`       | `build` `search`                                                         | スキル・フック・ツール・テンプレートを横断する CLI 専用の検索インデックス |
-| `status`      | （単独）                                                                 | 管理下のスキル・フック・テンプレートが最新か                              |
-| `doctor`      | （単独）                                                                 | この端末に足りない設定                                                    |
-| `projects`    | `list` `scan` `prune` `forget` `report`                                  | 管理しているプロジェクトの台帳とインストール数の集計                      |
-| `config`      | `show` `explain` `init`                                                  | 解決済みの設定                                                            |
-| `self-update` | （単独）                                                                 | skill-tools 自身の更新                                                    |
-| `feedback`    | `add` `list` `resolve`                                                   | スキル・ツール・フック・テンプレートへのフィードバック                    |
+| グループ      | 動詞                                                                            | 対象                                                                      |
+| ------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `skills`      | `list` `install` `installed` `update` `diff` `sync` `remove` `adopt` `upstream` | `ai-tools.yaml` に登録されたスキル                                        |
+| `hooks`       | `list` `install` `installed` `update` `sync` `remove` `upstream`                | `repo-hooks.yaml` のエージェントフック                                    |
+| `lock`        | （単独）                                                                        | `skill-tools.lock` の書き出し                                             |
+| `store`       | `list` `update` `gc`                                                            | `--mode link` の共有ストア                                                |
+| `tools`       | `list` `install` `reinstall`                                                    | `repo-tools.yaml` のツール                                                |
+| `templates`   | `list` `install` `installed` `update` `diff` `remove`                           | `repo-templates.yaml` が指すテンプレート                                  |
+| `index`       | `build` `search`                                                                | スキル・フック・ツール・テンプレートを横断する CLI 専用の検索インデックス |
+| `notes`       | `list` `show`                                                                   | source にある、スキルについてのリポジトリごとのメモ                       |
+| `status`      | （単独）                                                                        | 管理下のスキル・フック・テンプレートが最新か                              |
+| `doctor`      | （単独）                                                                        | この端末に足りない設定                                                    |
+| `projects`    | `list` `scan` `prune` `forget` `report`                                         | 管理しているプロジェクトの台帳とインストール数の集計                      |
+| `config`      | `show` `explain` `init`                                                         | 解決済みの設定                                                            |
+| `self-update` | （単独）                                                                        | skill-tools 自身の更新                                                    |
+| `feedback`    | `add` `list` `resolve`                                                          | スキル・ツール・フック・テンプレートへのフィードバック                    |
+| `proposals`   | `add` `list` `resolve`                                                          | 新しいスキルの登録の申請                                                  |
 
 ```powershell
 skill-tools skills install alpha
@@ -99,12 +103,14 @@ skill-tools skills sync --help
 - [docs/index-and-search.md](docs/index-and-search.md) — 検索の対象（スキル・フック・ツール・テンプレート）・インデックスの鮮度ゲート・埋め込みの再利用・検索結果の形
 - [docs/safety.md](docs/safety.md) — transaction・journal・manifest schema・終了コード・Run logs
 - [docs/upstream.md](docs/upstream.md) — 配置先で直したスキル・フックを source へ書き戻す `upstream`（3 者比較・衝突・`--patch`）と、ツールを source で直接直す流れ（`tools reinstall`）
+- [docs/proposals.md](docs/proposals.md) — 導入先で作ったスキルの登録の申請（`proposals`）と、登録する側・申請元の手順
+- [docs/repo-notes.md](docs/repo-notes.md) — リポジトリごとのメモ（`repo-notes/`・`notes`）を使ってよい場面・書き方・棚卸し
 - [docs/lockfile.md](docs/lockfile.md) — コミットできる lockfile `skill-tools.lock`・`skills sync --locked`・`skills installed --check-lock`
 - [docs/templates.md](docs/templates.md) — テンプレートの導入・更新・衝突の解決と、その記録 `skill-tools.templates.lock`
 - [docs/projects.md](docs/projects.md) — プロジェクト台帳（どのプロジェクトに入れたか）・操作の記録・`projects` サブコマンド・インストール数の集計（`projects report`）
 - [docs/needs.md](docs/needs.md) — スキルが必要とする・テンプレートが同梱するスキル・フックの不足の判定と、操作ごとの扱い・`needs.skip`
 - [docs/doctor.md](docs/doctor.md) — この端末に足りない設定のチェック（`doctor`）と、導入時の警告
-- [docs/telemetry.md](docs/telemetry.md) — 利用記録の送信（送るもの・送らないもの・止め方・手元の記録）
+- [docs/telemetry.md](docs/telemetry.md) — 利用記録の送信（同意のしかた・送るもの・送らないもの・止め方・手元の記録）と、届いたフィードバックを読む方法（`feedback list --cloud`）
 
 ## Development
 
