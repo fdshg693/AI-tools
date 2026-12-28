@@ -4,7 +4,7 @@ status: implementing-in-progress
 steps:
   skill-tools: done
   agents-rules: done
-  wrap-up: in-progress
+  wrap-up: paused
 ---
 
 # SSOT yaml を `registry/` からだけ読む 実装プラン
@@ -89,4 +89,11 @@ steps:
 
 ## 報告事項
 
+- なし。
+
 ## 完了記録
+
+- 2026-12-29 完了。`skill-tools` 0.49.0（`e84fae1`）、`agents-rules` 0.2.0（`642ae72`）。
+- テスト: 失敗は、変更前からある `test_notes_cmd.py` の 2 件と `test_skills_diff.py` の 4 件だけ。実物のカタログのテストは skip されずに通った。
+- 手元の source で `skills list`・`hooks list`・`tools list` が動いた。
+- `skill-tools` 1.0.0 を出せる最短の日は 2027-01-12 になった（`skill-tools-1-0` の Step 6 に反映済み）。
