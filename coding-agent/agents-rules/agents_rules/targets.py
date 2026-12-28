@@ -104,7 +104,7 @@ TARGETS: dict[str, Target] = {
 }
 
 # `--target all` expands to these. Cursor reads nested AGENTS.md natively, so
-# generating .mdc copies only duplicates content (see .cursor/rules/README.md);
+# generating .mdc copies only duplicates content (see .cursor/README.md);
 # it stays opt-in via `--target cursor`.
 ALL_TARGETS: tuple[str, ...] = ("cline", "copilot", "antigravity")
 
