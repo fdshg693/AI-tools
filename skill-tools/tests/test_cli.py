@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from importlib.metadata import PackageNotFoundError
 from pathlib import Path
 
 import pytest
@@ -57,6 +58,13 @@ def test_version_without_a_shipped_pyproject(
     monkeypatch.setattr("skill_tools.feedback.versions.metadata.version", lambda _name: "9.8.7")
     assert main(["--version"]) == 0
     assert capsys.readouterr().out == "skill-tools 9.8.7\n"
+
+    def not_installed(name: str) -> str:
+        raise PackageNotFoundError(name)
+
+    monkeypatch.setattr("skill_tools.feedback.versions.metadata.version", not_installed)
+    assert main(["--version"]) == 0
+    assert capsys.readouterr().out == "skill-tools (unknown version)\n"
 
 
 def test_help_lists_subcommands_under_groups(capsys: pytest.CaptureFixture[str]) -> None:

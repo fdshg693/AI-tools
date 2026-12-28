@@ -1,4 +1,9 @@
-"""Cross-platform exclusive file locking."""
+"""Cross-platform exclusive file locking.
+
+Never read or write the lock file before the lock is held: on Windows, reading a
+byte that another process has locked fails with ``PermissionError`` instead of
+waiting. The file may stay empty, because Windows can lock a byte past its end.
+"""
 
 import os
 from collections.abc import Iterator
@@ -14,10 +19,6 @@ def exclusive_file_lock(path: Path) -> Iterator[None]:
         if os.name == "nt":
             import msvcrt
 
-            if lock_file.read(1) == b"":
-                lock_file.write(b"0")
-                lock_file.flush()
-            lock_file.seek(0)
             msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
             try:
                 yield

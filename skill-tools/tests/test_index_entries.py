@@ -55,7 +55,7 @@ def test_hook_entry_shows_the_source_path_and_searches_agents_and_tools(
 
 
 def test_tool_entry_uses_the_readme_for_lexical_text_only(repo: Path) -> None:
-    (repo / "tools" / "alpha-tool" / "README.md").write_text("readme-only words\n", "utf-8")
+    (repo / "tools" / "alpha-tool" / "README.md").write_bytes(b"readme-only words\n")
     entries = _by_id(collect_entries(LocalSource(repo))[0])
     alpha = entries[("tool", "alpha-tool")]
     assert alpha.path == "tools/alpha-tool"

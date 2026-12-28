@@ -42,6 +42,8 @@ skill-tools config init
 
 `OPENROUTER_API_KEY` は任意で、設定すると `index search` が意味検索も使います（無ければ語彙検索だけで動きます。[docs/index-and-search.md](docs/index-and-search.md)）。プロセスの環境変数で渡すか、ソース checkout から実行する場合だけ `tools/skill-tools/.env` に設定します。設定ファイルへ API key を書かないでください。プロセス環境変数が常に優先され、`site/skills-site/.env` や CWD の `.env` は読みません。
 
+スキルなどの取得元を GitHub にする場合（`source` の `type: github`）は、環境変数 `GITHUB_TOKEN` も設定してください。未認証の GitHub API は 60 回/時までで、`index build` などで上限に達します。
+
 ## 利用記録の送信
 
 スキル・フック・テンプレートの導入の記録と `feedback add` の本文（送信者の名前付き）を、開発者の収集 API へ送れます（プロジェクトのパスやファイルの中身は送りません）。**既定では送りません。** 協力してもらえるときは、グローバル設定に `telemetry: {enabled: true}` を書きます。送る内容と止め方は [docs/telemetry.md](docs/telemetry.md)。

@@ -47,7 +47,7 @@ def _installed(project: Path) -> Path:
 
 def test_file_changed_only_here_is_written_back(env, capsys) -> None:
     source, project, config = env
-    (_installed(project) / "references" / "guide.md").write_text("better\n", encoding="utf-8")
+    (_installed(project) / "references" / "guide.md").write_bytes(b"better\n")
 
     assert _upstream(config, project, "alpha") == 0
 
@@ -93,8 +93,8 @@ def test_source_only_change_is_left_for_update(env, capsys) -> None:
 
 def test_already_equal_file_is_only_recorded(env, capsys) -> None:
     source, project, config = env
-    (_installed(project) / "references" / "guide.md").write_text("same\n", encoding="utf-8")
-    (source / ALPHA_DIR / "references" / "guide.md").write_text("same\n", encoding="utf-8")
+    (_installed(project) / "references" / "guide.md").write_bytes(b"same\n")
+    (source / ALPHA_DIR / "references" / "guide.md").write_bytes(b"same\n")
 
     assert _upstream(config, project, "alpha") == 0
 
@@ -180,7 +180,7 @@ def test_include_deleted_conflicts_when_source_changed(env, capsys) -> None:
 
 def test_new_file_needs_include_new(env, capsys) -> None:
     source, project, config = env
-    (_installed(project) / "notes.md").write_text("new\n", encoding="utf-8")
+    (_installed(project) / "notes.md").write_bytes(b"new\n")
 
     assert _upstream(config, project, "alpha") == 0
     assert "notes.md: new file" in capsys.readouterr().err
@@ -300,7 +300,7 @@ def test_global_scope(tmp_path, isolated_home, make_repo, write_config, capsys) 
     base = ["--config", str(config), "--global"]
     assert main(["skills", "install", *base, "alpha"], cwd=elsewhere) == 0
     installed = isolated_home["home"] / ".claude" / "skills" / "alpha"
-    (installed / "references" / "guide.md").write_text("global fix\n", encoding="utf-8")
+    (installed / "references" / "guide.md").write_bytes(b"global fix\n")
 
     assert main(["skills", "upstream", *base, "alpha"], cwd=elsewhere) == 0
 
@@ -382,7 +382,7 @@ def _store_files(store: Path) -> dict[str, str]:
 def test_link_entry_is_written_back_and_the_store_re_recorded(linked, capsys) -> None:
     source, store, config, (project, other) = linked
     [project_entry] = load_project_manifest(project)["entries"]
-    (_installed(project) / "references" / "guide.md").write_text("better\n", encoding="utf-8")
+    (_installed(project) / "references" / "guide.md").write_bytes(b"better\n")
 
     assert _upstream(config, project, "alpha") == 0
 
