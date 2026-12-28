@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -220,6 +221,99 @@ def test_seed_files_are_placed_once_and_kept_on_remove(env, write_config, capsys
     assert main(["hooks", "remove", "repo_only"], cwd=source) == 0
     assert seed.read_text(encoding="utf-8") == "custom: true\n"
     assert not (source / ".claude" / "hooks" / "repo_only.py").exists()
+
+
+def test_remove_needs_force_for_a_missing_or_modified_hook_file(env, capsys) -> None:
+    _, project, config = env
+    hook_file = project / ".claude" / "hooks" / "nested_rules.py"
+    assert _run(project, config, "install", "--agent", "claude", "nested_rules") == 0
+
+    hook_file.write_text("edited\n", encoding="utf-8")
+    capsys.readouterr()
+    assert main(["hooks", "remove"], cwd=project) == 4
+    assert (
+        "managed hook file was modified: .claude/hooks/nested_rules.py "
+        "(use --force to replace or delete it)"
+    ) in capsys.readouterr().err
+    assert hook_file.read_text(encoding="utf-8") == "edited\n"
+
+    hook_file.unlink()
+    assert main(["hooks", "remove"], cwd=project) == 4
+    assert (
+        "managed hook file is missing: .claude/hooks/nested_rules.py (use --force to continue)"
+    ) in capsys.readouterr().err
+    assert len(_manifest(project)["hooks"]) == 1
+
+    assert main(["hooks", "remove", "--force"], cwd=project) == 0
+    captured = capsys.readouterr()
+    assert "managed hook file already missing: .claude/hooks/nested_rules.py" in captured.err
+    assert "remove\tnested_rules\tclaude\t.claude/hooks/nested_rules.py" not in captured.out
+    assert "unregister\tnested_rules\tclaude\t.claude/settings.json CwdChanged" in captured.out
+    assert _manifest(project)["hooks"] == []
+
+
+def test_remove_needs_force_for_an_edited_registration(env, capsys) -> None:
+    _, project, config = env
+    settings = project / ".claude" / "settings.json"
+    assert _run(project, config, "install", "--agent", "claude", "nested_rules") == 0
+    settings.write_text('{"hooks": {}}', encoding="utf-8")
+    capsys.readouterr()
+
+    assert main(["hooks", "remove"], cwd=project) == 4
+    assert (
+        "managed registration changed or is missing in .claude/settings.json PreToolUse [Read] "
+        "(use --force to skip it)"
+    ) in capsys.readouterr().err
+    assert (project / ".claude/hooks/nested_rules.py").is_file()
+
+    assert main(["hooks", "remove", "--force"], cwd=project) == 0
+    captured = capsys.readouterr()
+    skipped = "managed registration not found (edited or removed by hand), skipped: "
+    assert f"{skipped}.claude/settings.json PreToolUse [Read]\n" in captured.err
+    assert f"{skipped}.claude/settings.json CwdChanged\n" in captured.err
+    assert "unregister" not in captured.out
+    assert "remove\tnested_rules\tclaude\t.claude/hooks/nested_rules.py" in captured.out
+    assert _manifest(project)["hooks"] == []
+
+
+def test_path_managed_by_another_hook_is_refused_even_with_overwrite(env, capsys) -> None:
+    source, project, config = env
+    catalog_path = source / "hooks/generated/catalog.json"
+    catalog = _json(catalog_path)
+    catalog["hooks"].append({**catalog["hooks"][0], "id": "twin"})
+    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+    assert _run(project, config, "install", "--agent", "claude", "nested_rules") == 0
+    capsys.readouterr()
+
+    assert _run(project, config, "install", "--agent", "claude", "--overwrite", "twin") == 4
+
+    assert (
+        ".claude/hooks/nested_rules.py is already managed by another hook installation"
+    ) in capsys.readouterr().err
+    assert [entry["hookId"] for entry in _manifest(project)["hooks"]] == ["nested_rules"]
+
+
+@pytest.mark.parametrize(("existing", "action"), [(None, "seed"), ("mine: 1\n", "keep-seed")])
+def test_seed_files_are_reported_and_always_recorded(
+    env, write_config, capsys, existing, action
+) -> None:
+    source, _, _ = env
+    self_config = write_config(source / "self.yaml", source, source / "index.json")
+    seed = source / ".claude" / "hooks" / "config" / "repo_only.yaml"
+    if existing is not None:
+        seed.parent.mkdir(parents=True)
+        seed.write_text(existing, encoding="utf-8")
+    argv = ["hooks", "install", "--config", str(self_config), "--agent", "claude", "repo_only"]
+
+    assert main(argv, cwd=source) == 0
+
+    out = capsys.readouterr().out
+    assert f"{action}\trepo_only\tclaude\t.claude/hooks/config/repo_only.yaml\n" in out
+    assert seed.read_text(encoding="utf-8") == (existing or "# fixture\n")
+    [entry] = _manifest(source)["hooks"]
+    assert entry["seedFiles"] == ["config/repo_only.yaml"]
+    placed = (source / ".claude" / "hooks" / "repo_only.py").read_bytes()
+    assert entry["files"] == {"repo_only.py": hashlib.sha256(placed).hexdigest()}
 
 
 def test_copilot_install_shares_hooks_dir_and_prints_the_trust_notice(env, capsys) -> None:

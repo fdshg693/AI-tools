@@ -16,6 +16,7 @@ import yaml
 from pathspec import GitIgnoreSpec
 
 from ..models import CatalogError
+from ..repo_notes import NOTES_DIRECTORY, is_note_path
 
 if TYPE_CHECKING:
     from ..source import CatalogSource
@@ -46,12 +47,23 @@ DEFAULT_EXCLUDED_DIRECTORIES = frozenset(
     }
 )
 
-# Built-in bundle excludes: dependency/cache directories plus the ``.env``
-# safety net, applied when the source provides no policy files.
+# A skill's own change history, right below the skill directory. ``skills update``
+# shows it from the source; it is not copied, so agents do not read it as part of the
+# skill and a CHANGELOG-only edit is not an update.
+SKILL_CHANGELOG = "CHANGELOG.md"
+
+# Built-in bundle excludes: dependency/cache directories, the ``.env`` safety
+# net, and the skill's CHANGELOG (the leading ``/`` keeps deeper ones), applied
+# also when the source provides no policy files.
 DEFAULT_EXCLUDES: tuple[str, ...] = (
     *(f"{name}/" for name in sorted(DEFAULT_EXCLUDED_DIRECTORIES)),
     ".env",
+    f"/{SKILL_CHANGELOG}",
 )
+
+# The line of the source's ``.gitignore`` that keeps repo notes out of older skill-tools,
+# which would install those of every repository. Here ``repo_notes`` selects them.
+_NOTES_LINE = f"{NOTES_DIRECTORY}/"
 
 # Sentinel for the case-insensitive ``.env`` comparison: gitignore matching is
 # case-sensitive, but secret files must be excluded regardless of case.
@@ -135,12 +147,16 @@ class BundlePolicy:
     Precedence is one-directional: built-in defaults, then ``.gitignore``
     (including ``!`` negations), then the ``.skill-tools`` include list as the
     final override. ``.env`` matches case-insensitively (``.ENV`` / ``.Env``).
+
+    A path in the skill's ``repo-notes/`` is judged without the ``repo-notes/`` line and
+    never restored by an include: every other exclude still applies to it.
     """
 
     exclude_lines: tuple[str, ...] = ()
     include_lines: tuple[str, ...] = ()
     _exclude: GitIgnoreSpec = field(init=False, repr=False, compare=False)
     _include: GitIgnoreSpec = field(init=False, repr=False, compare=False)
+    _exclude_notes: GitIgnoreSpec = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -149,6 +165,10 @@ class BundlePolicy:
             GitIgnoreSpec.from_lines([*DEFAULT_EXCLUDES, *self.exclude_lines]),
         )
         object.__setattr__(self, "_include", GitIgnoreSpec.from_lines(self.include_lines))
+        others = [line for line in self.exclude_lines if line.strip() != _NOTES_LINE]
+        object.__setattr__(
+            self, "_exclude_notes", GitIgnoreSpec.from_lines([*DEFAULT_EXCLUDES, *others])
+        )
 
     def included(self, relative_path: PurePosixPath | str) -> bool:
         """Return True when the ``.skill-tools`` include list restores the path.
@@ -158,6 +178,8 @@ class BundlePolicy:
         """
 
         path = PurePosixPath(relative_path)
+        if is_note_path(path):
+            return False
         if self._include.match_file(path):
             return True
         return _is_env_path(path) and self._include.match_file(_lowered(path))
@@ -166,9 +188,8 @@ class BundlePolicy:
         path = PurePosixPath(relative_path)
         if self.included(path):
             return True
-        if _is_env_path(path):
-            return not self._exclude.match_file(_lowered(path))
-        return not self._exclude.match_file(path)
+        exclude = self._exclude_notes if is_note_path(path) else self._exclude
+        return not exclude.match_file(_lowered(path) if _is_env_path(path) else path)
 
 
 def load_bundle_policy(source: CatalogSource) -> BundlePolicy:

@@ -20,6 +20,14 @@ class SourceError(SkillToolsError):
     """A configured source could not be read safely."""
 
 
+class SourceUnavailableError(SkillToolsError):
+    """A part of an opened source could not be fetched, so what it holds is unknown.
+
+    Not a ``SourceError``: many callers take that one as "no such file" and go on, which
+    would hide the failure.
+    """
+
+
 class ConfigError(SkillToolsError):
     """The skill-tools configuration is invalid."""
 
@@ -45,7 +53,7 @@ class InstallError(SkillToolsError):
 
 @dataclass(frozen=True)
 class SkillBundle:
-    """One deployable skill and every source-relative file it contains."""
+    """One deployable skill and the files (relative to ``directory``) an install places."""
 
     canonical_id: str
     name: str
@@ -53,6 +61,9 @@ class SkillBundle:
     files: tuple[PurePosixPath, ...]
     # SKILL.md ``meta.version`` (display and records only; never compared by order).
     version: str | None = None
+    notes: tuple[PurePosixPath, ...] = ()
+    """The repo notes of every repository in the source. Only those that ``repo_notes``
+    selected for a project are in ``files`` too."""
 
 
 @dataclass(frozen=True)
@@ -116,6 +127,8 @@ class HookAgent:
     seed_files: tuple[HookFile, ...]
     dependencies: tuple[str, ...]
     registrations: tuple[dict[str, Any], ...]
+    on_error: str | None = None
+    """``pass`` or ``deny``: what a failed hook does. ``None``: the catalog does not say."""
 
 
 @dataclass(frozen=True)
@@ -228,7 +241,8 @@ class SearchResult:
 
     ``tool`` (the AI tool a skill is for), ``plugin``, and ``status`` are set for
     skills only, ``agents`` for hooks only, ``install`` for tools only, and
-    ``version``, ``install_to``, and ``bundle`` for templates only.
+    ``version``, ``install_to``, and ``bundle`` for templates only. ``method`` is how the
+    whole search was ranked: ``hybrid`` (words and embeddings) or ``lexical`` (words only).
     """
 
     kind: str
@@ -238,6 +252,7 @@ class SearchResult:
     description: str
     score: float
     snippet: str | None
+    method: str
     tool: str | None = None
     plugin: str | None = None
     status: str | None = None

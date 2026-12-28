@@ -67,6 +67,9 @@ def test_glob(pattern: str, path: str, expected: bool) -> None:
         ("scripts_exclude = [1]\n", "scripts_exclude[0] must be a string, got int"),
         ('exclude = [""]\n', "exclude[0] is empty"),
         ("exclude = [\n", "invalid TOML"),
+        ('ignore_urls = "https://a.dev"\n', "ignore_urls must be an array of strings, got str"),
+        ("url_default_branch = 1\n", "url_default_branch must be a string, got int"),
+        ('url_default_branch = " "\n', "url_default_branch is empty"),
     ],
 )
 def test_invalid_config_names_the_file(tmp_path: Path, body: str, fragment: str) -> None:
@@ -99,3 +102,31 @@ def test_config_is_comparable_without_regex_fields() -> None:
 )
 def test_ignore_targets(pattern: str, target: str, expected: bool) -> None:
     assert Config(ignore_targets=(pattern,)).ignores_target(target) is expected
+
+
+@pytest.mark.parametrize(
+    ("pattern", "url", "expected"),
+    [
+        ("https://a.dev/x", "https://a.dev/x", True),
+        ("https://a.dev/x", "https://a.dev/x/", True),
+        ("https://a.dev/x", "https://a.dev/x/y", False),
+        ("https://a.dev/x", "http://a.dev/x", False),
+        ("https://a.dev/", "https://a.dev/x/y", True),
+        ("https://a.dev/**", "https://a.dev/x/y", True),
+        ("https://a.dev/*", "https://a.dev/x/y", False),
+        ("https://*.a.dev/**", "https://b.a.dev/x", True),
+        ("*://a.dev/**", "http://a.dev/x", True),
+        ("http*://a.dev/**", "http://a.dev/x", True),
+        ("https://a.dev/s?q=*", "https://a.dev/s?q=1", True),
+        ("https://a.dev/[xy]", "https://a.dev/y", True),
+        ("a.dev/**", "https://a.dev/x", False),
+    ],
+)
+def test_ignore_urls(pattern: str, url: str, expected: bool) -> None:
+    assert Config(ignore_urls=(pattern,)).ignores_url(url) is expected
+
+
+def test_url_default_branch(tmp_path: Path) -> None:
+    assert load_config(tmp_path).url_default_branch == "main"
+    (tmp_path / CONFIG_NAME).write_text('url_default_branch = "trunk"\n', encoding="utf-8")
+    assert load_config(tmp_path).url_default_branch == "trunk"

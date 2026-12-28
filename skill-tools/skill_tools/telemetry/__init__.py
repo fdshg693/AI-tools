@@ -1,8 +1,10 @@
-"""Usage records sent to the maintainer's ingest API (what, when, opt-out: docs/telemetry.md).
+"""Usage records sent to the maintainer's ingest API (what, when, opt-in: docs/telemetry.md).
 
 ``queue_event`` / ``queue_feedback`` put one file per record in the outbox
 (``outbox``) after a command did its work; ``finish`` runs once at the end of a
-command and sends one small batch (``transport``). All of it is auxiliary:
+command and sends one small batch (``transport``). Both do so only with
+``telemetry.enabled: true`` in the global config, and records from before that
+was first seen are dropped, not sent (``_consented``). All of it is auxiliary:
 nothing here raises, changes an exit code, or warns about a failure.
 """
 
@@ -14,21 +16,22 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from ..config import telemetry_settings, user_config_path
-from ..config.model import TELEMETRY_DISABLE_ENV
+from ..config.model import TelemetrySettings
 from ..feedback import FbTarget
 from ..feedback.records import read_record
 from ..projects import Event, source_label
 from . import outbox, transport
 from .outbox import outbox_dir, pending_count
-from .records import clean_user, event_record, feedback_record
+from .records import event_record, feedback_record
+from .identity import name_for_feedback, sender_name
 
 __all__ = [
-    "clean_user",
     "finish",
     "outbox_dir",
     "pending_count",
     "queue_event",
     "queue_feedback",
+    "sender_name",
 ]
 
 BACKOFF_SECONDS = 600
@@ -37,12 +40,52 @@ BACKOFF_SECONDS = 600
 DOCS_URL = "https://github.com/fdshg693/AI-tools/blob/main/skill-tools/docs/telemetry.md"
 
 
+def _consented(settings: TelemetrySettings) -> bool:
+    """Whether to queue and send. Call it before either: it drops what was queued without consent.
+
+    A waiting record does not say whether the user had agreed (0.33.x and older
+    queued by default), so ``consented_at`` in the state marks an outbox that
+    holds only records from after ``enabled: true`` was seen. While sending is
+    off for another reason (environment, invalid config, ``enabled: false``)
+    neither the outbox nor the mark changes.
+    """
+
+    if settings.enabled:
+        state = outbox.read_state()
+        if not state.get("consented_at"):
+            # The mark comes last: if a record cannot be deleted, nothing is sent.
+            outbox.clear()
+            outbox.write_state({**state, "consented_at": int(time.time())})
+        return True
+    if settings.undecided:
+        outbox.clear()
+        state = outbox.read_state()
+        if state.pop("consented_at", None) is not None:
+            outbox.write_state(state)
+    return False
+
+
+def _tell_once() -> None:
+    """Say once that nothing is sent. ``notified_at`` is the notice of 0.33.x and older."""
+
+    state = outbox.read_state()
+    if state.get("opt_in_told_at"):
+        return
+    outbox.write_state({**state, "opt_in_told_at": int(time.time())})
+    print(
+        "note: skill-tools sends no usage records unless you opt in (0.33.x and older sent them "
+        "by default). To help its maintainer, add `telemetry: {enabled: true}` to "
+        f"{user_config_path()}. What would be sent: {DOCS_URL}",
+        file=sys.stderr,
+    )
+
+
 def queue_event(event: Event) -> None:
     """Queue one skill/hook/template operation."""
 
     try:
         settings = telemetry_settings()
-        if settings.enabled:
+        if _consented(settings):
             outbox.add(event_record(event, outbox.install_id(), settings.user))
     except Exception:  # noqa: BLE001 - auxiliary: never disturbs the command
         pass
@@ -53,11 +96,10 @@ def queue_feedback(path: Path, target: FbTarget, source: Mapping[str, str] | Non
 
     try:
         settings = telemetry_settings()
-        if settings.enabled:
+        if _consented(settings):
             record = read_record(path, target.kind, target.folder_name)
-            outbox.add(
-                feedback_record(record, source_label(source), outbox.install_id(), settings.user)
-            )
+            user = name_for_feedback(settings)
+            outbox.add(feedback_record(record, source_label(source), outbox.install_id(), user))
     except Exception:  # noqa: BLE001
         pass
 
@@ -73,22 +115,14 @@ def finish() -> None:
 
 def _finish() -> None:
     settings = telemetry_settings()
-    if not settings.enabled or not outbox.pending():
+    consented = _consented(settings)
+    if settings.undecided:
+        _tell_once()
+    if not consented or not outbox.pending():
         return
     outbox.prune()
     state = outbox.read_state()
     now = time.time()
-    if not state.get("notified_at"):
-        # Nothing is sent before the user could have read this.
-        outbox.write_state({**state, "notified_at": int(now)})
-        print(
-            "note: from the next command on, skill-tools sends usage records to its maintainer "
-            "(skills, hooks, and templates installed, updated, or removed, and `feedback add` text; no "
-            f"project paths). To turn this off, set {TELEMETRY_DISABLE_ENV}=1 or "
-            f"`telemetry: {{enabled: false}}` in {user_config_path()}. Details: {DOCS_URL}",
-            file=sys.stderr,
-        )
-        return
     retry_at = state.get("retry_at", 0)
     # The upper bound keeps a clock that was set back from blocking for long.
     if isinstance(retry_at, (int, float)) and now < retry_at <= now + BACKOFF_SECONDS:

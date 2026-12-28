@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping, Sequence
 from pathlib import PurePosixPath
 from typing import Any
@@ -11,9 +10,8 @@ import yaml
 
 from ..models import CatalogError
 from ..repo_tools.load import RepoTool
+from ..skill_md import FRONTMATTER
 from ..source import CatalogSource
-
-_FRONTMATTER = re.compile(r"\A---\r?\n(?P<body>.*?)\r?\n---(?:\r?\n|\Z)", re.DOTALL)
 
 
 def _metadata(source: CatalogSource, canonical_id: str) -> Mapping[str, Any]:
@@ -21,16 +19,20 @@ def _metadata(source: CatalogSource, canonical_id: str) -> Mapping[str, Any]:
         raw = source.read_file(PurePosixPath(canonical_id)).decode("utf-8")
     except (UnicodeDecodeError, OSError) as exc:
         raise CatalogError(f"{canonical_id}: could not read skill metadata: {exc}") from exc
-    match = _FRONTMATTER.match(raw)
+    match = FRONTMATTER.match(raw)
     if match is None:
         raise CatalogError(f"{canonical_id}: YAML frontmatter is missing or incomplete")
     try:
         data = yaml.safe_load(match.group("body"))
     except yaml.YAMLError as exc:
         raise CatalogError(f"{canonical_id}: invalid YAML frontmatter: {exc}") from exc
-    if not isinstance(data, dict) or not isinstance(data.get("meta", {}), dict):
-        raise CatalogError(f"{canonical_id}: frontmatter metadata must be a mapping")
-    return data.get("meta") or {}
+    if isinstance(data, dict):
+        meta = data.get("meta")
+        if meta is None:
+            return {}  # no ``meta``, or ``meta:`` without a value, as in the catalog
+        if isinstance(meta, dict):
+            return meta
+    raise CatalogError(f"{canonical_id}: frontmatter metadata must be a mapping")
 
 
 def _csv_metadata(meta: Mapping[str, Any], key: str, canonical_id: str) -> tuple[str, ...]:

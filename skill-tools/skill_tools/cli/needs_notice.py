@@ -12,7 +12,7 @@ from ..catalog import discover_catalog
 from ..hooks.catalog import load_hook_catalog
 from ..install.scope import InstallScope
 from ..install.state import load_project_manifest
-from ..models import SkillRecord, SkillToolsError
+from ..models import SkillRecord, SkillToolsError, SourceUnavailableError
 from ..needs.check import (
     HOOK,
     SKILL,
@@ -52,7 +52,8 @@ def hook_support(read_catalog: Callable[[], Iterable[Any]]) -> SupportCheck:
     """``supports(hook id, agent)`` from the source's hook catalog, read on first use.
 
     A hook the source does not have, or a catalog that cannot be read, counts as
-    supported: the need is then reported rather than hidden.
+    supported: the need is then reported rather than hidden. A part of the source that
+    could not be fetched is an error.
     """
 
     cache: dict[str, Any] | None = None
@@ -62,6 +63,8 @@ def hook_support(read_catalog: Callable[[], Iterable[Any]]) -> SupportCheck:
         if cache is None:
             try:
                 cache = {hook.id: hook for hook in read_catalog()}
+            except SourceUnavailableError:
+                raise
             except SkillToolsError:
                 cache = {}
         hook = cache.get(hook_id)
@@ -71,9 +74,25 @@ def hook_support(read_catalog: Callable[[], Iterable[Any]]) -> SupportCheck:
 
 
 def source_hook_support(config, source, sources) -> SupportCheck:
-    if sources is None:
-        return hook_support(lambda: load_hook_catalog(source))
-    return hook_support(lambda: sources.catalog(config, "hooks", load_hook_catalog))
+    """``hook_support`` for the warnings about missing parts.
+
+    They can come after everything was written, so a hook catalog that could not be
+    fetched is only pointed out and every hook counts as supported.
+    """
+
+    def read_catalog() -> Iterable[Any]:
+        try:
+            if sources is None:
+                return load_hook_catalog(source)
+            return sources.catalog(config, "hooks", load_hook_catalog)
+        except SourceUnavailableError as exc:
+            print(
+                f"warning: could not check which agents the needed hooks support: {exc}",
+                file=sys.stderr,
+            )
+            return ()
+
+    return hook_support(read_catalog)
 
 
 def find_missing(
@@ -169,7 +188,7 @@ def note_skills_using_hooks(scope: InstallScope, config, source, hook_ids: Itera
     """`hooks install`: name the skills made for a hook when none of them is there.
 
     Only a hint, so a catalog that cannot be read leaves it out. So does a GitHub source,
-    where the skill catalog costs one request per skill.
+    where the skill catalog can cost downloading more repositories.
     """
 
     if not isinstance(source, LocalSource):

@@ -2,7 +2,7 @@
 
 別の端末・worktree・リポジトリで動く AI コーディングセッションと、作業依頼と返信をやり取りする CLI。サーバーは [infra/agent-mailbox](../../infra/agent-mailbox/README.md)。標準ライブラリだけで動く。
 
-CLI のコマンドや挙動を変えたら、同じ変更で `agent-mailbox --ai-help` の注意書き（`agent_mailbox/cli.py` の `AI_HELP_NOTES`）を見直す。
+CLI のコマンドや挙動を変えたら、同じ変更で `agent-mailbox --ai-help` の注意書き（`agent_mailbox/cli.py` の `AI_HELP_NOTES`）と、場面ごとの対処を書いた [usecases/](usecases/README.md) を見直す。
 
 ## インストール
 
@@ -79,6 +79,8 @@ agent-mailbox issue link <依頼ID> <イシューID>              # 既にある
 返信などを送った後は、サーバーに残ったメッセージを読み直して実際の届け先を表示する。省いたときの宛先はサーバーが決め、CLI はその規則を持たない。サーバーが古くて指定を無視したときは警告する。
 
 本文は引数・`--file`・標準入力のどれかで渡す。全オプションは `agent-mailbox --ai-help`。
+
+困った場面から対処を引くときは [ユースケース集](usecases/README.md)。
 
 ### 終了コード
 

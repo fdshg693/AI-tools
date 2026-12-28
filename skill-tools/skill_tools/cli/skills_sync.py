@@ -31,6 +31,7 @@ from ..needs.closure import WantedSkills, wanted_with_needs
 from ..projects.fleet import (
     SourceCache,
 )
+from ..repo_notes import project_records
 from .bundle_notice import bundles_to_keep
 from .arguments import (
     _entry_matches_source,
@@ -41,7 +42,12 @@ from .arguments import (
 from .doctor_cmd import warn_missing_setup
 from .lock_cmd import ensure_project_scope
 from .needs_notice import find_missing, source_hook_support, warn_missing
-from .skills_common import _managed_entries, _missing_hint, _source_and_catalog
+from .skills_common import (
+    _managed_entries,
+    _missing_hint,
+    _source_and_catalog,
+    warn_unknown_note_repositories,
+)
 from .skills_install import _apply_install, _plan_install, _resolve_install_mode, _select_bundles
 from .skills_manage import _apply_remove, _plan_remove
 from .skills_update import _apply_update, _entries_matching_source, _plan_update, _UpdatePlan
@@ -85,6 +91,10 @@ def _command_sync(
     ensure_outside_store(scope, config.store.path)
     update = resolve_sync_update(args, config)
     source, records = _source_and_catalog(config, sources)
+    warn_unknown_note_repositories(records, config, scope)
+    copy_records = project_records(records, config, scope)
+    if mode == "copy":
+        records = copy_records
     listed = _select_bundles(source, config, config.install_skills, records)
     locked = load_lockfile(lockfile_path(scope.root)) if args.locked else None
     managed = _managed_entries(scope)
@@ -126,7 +136,10 @@ def _command_sync(
     updates = _UpdatePlan()
     if update:
         matching = _entries_matching_source(kept, source, scope.root, explicit=False)
-        updates = _plan_update(scope, config, source, records, matching, args.force, args.dry_run)
+        shown = None if sources is None else sources.shown_releases
+        updates = _plan_update(
+            scope, config, source, copy_records, matching, args.force, args.dry_run, shown
+        )
     plan: tuple[InstallPlan, ...] = ()
     if missing:
         plan = _plan_install(scope, config, source, missing, mode, args.overwrite, args.dry_run)

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from ..config import HooksConfig, create_source
 from ..hooks.catalog import AGENTS, filter_hooks, hook_payload, load_hook_catalog
+from ..hooks.changes import PASSIVE_VERBS
 from ..hooks.install import (
     HookChangeSet,
     HookTarget,
@@ -275,7 +276,7 @@ def _print_hook_changes(result: HookChangeSet, dry_run: bool, scope: InstallScop
     if not result.actions:
         print("(no changes)")
     for verb, *fields in result.actions:
-        passive = verb in {"unchanged", "keep-seed"}
+        passive = verb in PASSIVE_VERBS
         if scope.is_global and fields:
             # The last field is a root-relative path (or "<file> <event> [matcher]").
             fields[-1] = f"~/{fields[-1]}"

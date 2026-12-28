@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -434,3 +438,188 @@ def test_global_copilot_entry_uses_absolute_path_without_cwd(tmp_path) -> None:
         "command": f'{PY} "{absolute}"',
         "matcher": "elicitation_dialog",
     }
+
+
+# --- a hook that cannot start ---------------------------------------------------
+
+# agent-hook-kit builds the same commands for its `snippet` and cannot import this package.
+# KIT/tests/test_registration.py holds the same values: change both.
+GUARD = (
+    "import os,sys;p=sys.argv[1];del sys.argv[0];sys.path[0]=os.path.dirname(p);"
+    "os.path.isfile(p) or sys.exit('hook file not found: '+p);"
+    "import runpy;runpy.run_path(p,run_name='__main__')"
+)
+GUARD_EXIT_0 = (
+    "import os,sys;p=sys.argv[1];del sys.argv[0];sys.path[0]=os.path.dirname(p);"
+    "os.path.isfile(p) or sys.exit(print('hook file not found: '+p,file=sys.stderr));"
+    "import runpy;runpy.run_path(p,run_name='__main__')"
+)
+UV_GUARD = (
+    "import os,sys;del sys.path[0];import subprocess;p=sys.argv[-1];"
+    "os.path.isfile(p) or sys.exit('hook file not found: '+p);"
+    "sys.exit(subprocess.call(sys.argv[1:]) and 1)"
+)
+NOT_FOR_COPILOT = {"bash": "exit 0", "powershell": "exit 0"}
+CODEX_WINDOWS = (
+    'powershell -NoProfile -Command "python (Join-Path (git rev-parse --show-toplevel) '
+    "'hooks/x.py')\""
+)
+PASS_ENTRIES = {
+    ("claude", "darwin"): {
+        "type": "command",
+        "command": "python3",
+        "args": ["-c", GUARD, "${CLAUDE_PROJECT_DIR}/hooks/x.py"],
+        **NOT_FOR_COPILOT,
+    },
+    ("claude", "win32"): {
+        "type": "command",
+        "command": "python",
+        "args": ["-c", GUARD, "${CLAUDE_PROJECT_DIR}/hooks/x.py"],
+        **NOT_FOR_COPILOT,
+    },
+    ("codex", "darwin"): {
+        "type": "command",
+        "command": 'python3 "$(git rev-parse --show-toplevel)/hooks/x.py" || exit 1',
+        "commandWindows": CODEX_WINDOWS,
+    },
+    ("codex", "win32"): {
+        "type": "command",
+        "command": 'python3 "$(git rev-parse --show-toplevel)/hooks/x.py" || exit 1',
+        "commandWindows": CODEX_WINDOWS,
+    },
+    ("cursor", "darwin"): {"command": "python3 hooks/x.py || exit 1"},
+    ("cursor", "win32"): {"command": f'python -c "{GUARD}" hooks/x.py'},
+    ("antigravity", "darwin"): {"type": "command", "command": "python3 hooks/x.py"},
+    ("antigravity", "win32"): {"type": "command", "command": "python hooks/x.py"},
+    ("copilot", "darwin"): {
+        "type": "command",
+        "command": "python3 hooks/x.py || exit 0",
+        "cwd": ".",
+    },
+    ("copilot", "win32"): {
+        "type": "command",
+        "command": f'python -c "{GUARD_EXIT_0}" hooks/x.py',
+        "cwd": ".",
+    },
+}
+
+
+@pytest.mark.parametrize(("agent", "platform"), PASS_ENTRIES)
+def test_pass_entries(monkeypatch: pytest.MonkeyPatch, agent: str, platform: str) -> None:
+    monkeypatch.setattr(sys, "platform", platform)
+    entry = build_entry(agent, "python", "hooks/x.py", {"event": "e"}, on_error="pass")
+    assert entry == PASS_ENTRIES[agent, platform]
+
+
+@pytest.mark.parametrize("agent", ["claude", "codex", "cursor", "antigravity", "copilot"])
+@pytest.mark.parametrize("runner", ["python", "uv-script", "uv-project"])
+def test_deny_entries_keep_the_plain_command(agent: str, runner: str) -> None:
+    plain = build_entry(agent, runner, "hooks/x.py", {"event": "e"})
+    deny = build_entry(agent, runner, "hooks/x.py", {"event": "e"}, on_error="deny")
+    assert deny == ({**plain, **NOT_FOR_COPILOT} if agent == "claude" else plain)
+
+
+def test_pass_entries_of_the_uv_runners(monkeypatch: pytest.MonkeyPatch) -> None:
+    def entry(agent: str, runner: str) -> dict:
+        return build_entry(agent, runner, "hooks/x.py", {"event": "e"}, on_error="pass")
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    root = "${CLAUDE_PROJECT_DIR}"
+    claude = entry("claude", "uv-project")
+    assert claude["command"] == "python3"
+    assert claude["args"] == ["-c", UV_GUARD, "uv", "run", "--project", root, f"{root}/hooks/x.py"]
+    assert entry("cursor", "uv-script")["command"] == "uv run --script hooks/x.py || exit 1"
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert entry("cursor", "uv-script")["command"] == (
+        f'python -c "{UV_GUARD}" uv run --script hooks/x.py'
+    )
+    assert 'and 0)" uv run' in entry("copilot", "uv-script")["command"]
+
+
+HOOK = "import json, sys\nprint(json.dumps([sys.argv, __file__, __name__, json.load(sys.stdin)]))\n"
+
+
+def _start(entry: dict, root: Path) -> subprocess.CompletedProcess[str]:
+    """Run an entry the way the agent does: with ``args`` directly, else in a shell."""
+
+    command: str | list[str] = entry["command"]
+    if "args" in entry:
+        words = [entry["command"], *entry["args"]]
+        command = [word.replace("${CLAUDE_PROJECT_DIR}", str(root)) for word in words]
+    return subprocess.run(
+        command,
+        shell=isinstance(command, str),
+        cwd=root,
+        input='{"a": true}',
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs the commands in a POSIX shell")
+@pytest.mark.parametrize("scope", ["project", "global"])
+@pytest.mark.parametrize(
+    ("agent", "windows", "missing"),
+    [
+        ("claude", False, 1),
+        ("codex", False, 1),
+        ("cursor", False, 1),
+        ("copilot", False, 0),
+        ("cursor", True, 1),
+        ("copilot", True, 0),
+    ],
+)
+def test_a_missing_file_does_not_block(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    agent: str,
+    windows: bool,
+    missing: int,
+    scope: str,
+) -> None:
+    root = tmp_path / "my repo"
+    hook = root / "my hooks" / "x.py"
+    hook.parent.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    # With ``-c`` the working folder would come first in the search path.
+    (root / "json.py").write_text("raise SystemExit(2)\n", encoding="utf-8")
+    (root / "runpy.py").write_text("raise SystemExit(2)\n", encoding="utf-8")
+    home = root if scope == "global" else None
+    if windows:
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(registrars, "_python_command", lambda: "python3")
+    entry = build_entry(
+        agent, "python", "my hooks/x.py", {"event": "e"}, home=home, on_error="pass"
+    )
+    denying = build_entry(
+        agent, "python", "my hooks/x.py", {"event": "e"}, home=home, on_error="deny"
+    )
+    monkeypatch.undo()
+
+    result = _start(entry, root)
+    assert (result.returncode, result.stdout) == (missing, "")
+    assert "x.py" in result.stderr
+    assert _start(denying, root).returncode == 2
+
+    hook.write_text(HOOK, encoding="utf-8")
+    result = _start(entry, root)
+    assert result.returncode == 0, result.stderr
+    argv, file, name, payload = json.loads(result.stdout)
+    assert (len(argv), name, payload) == (1, "__main__", {"a": True})
+    assert Path(root, argv[0]).resolve() == Path(root, file).resolve() == hook.resolve()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="puts a shell script named uv on PATH")
+def test_a_failing_uv_does_not_block(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    uv = tmp_path / "bin" / "uv"
+    uv.parent.mkdir()
+    uv.write_text('#!/bin/sh\necho "$@"\nexit 2\n', encoding="utf-8")
+    uv.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{uv.parent}{os.pathsep}{os.environ['PATH']}")
+    entry = build_entry("claude", "uv-script", "x.py", {"event": "e"}, on_error="pass")
+    (tmp_path / "subprocess.py").write_text("raise SystemExit(2)\n", encoding="utf-8")
+
+    assert (_start(entry, tmp_path).returncode, _start(entry, tmp_path).stdout) == (1, "")
+    (tmp_path / "x.py").write_text("", encoding="utf-8")
+    started = _start(entry, tmp_path)
+    assert (started.returncode, started.stdout) == (1, f"run --script {tmp_path}/x.py\n")

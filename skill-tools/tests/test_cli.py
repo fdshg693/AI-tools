@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from importlib.metadata import PackageNotFoundError
 from pathlib import Path
 
 import pytest
@@ -49,24 +50,21 @@ def test_version_alone(capsys: pytest.CaptureFixture[str]) -> None:
     assert capsys.readouterr().out.startswith("skill-tools ")
 
 
-def test_version_without_a_pyproject(
+def test_version_without_a_shipped_pyproject(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An installed wheel has no pyproject.toml: use the metadata, else say unknown."""
-
-    from skill_tools.feedback import versions
-
-    def not_installed(name: str) -> str:
-        raise versions.metadata.PackageNotFoundError(name)
-
-    monkeypatch.setattr(versions, "project_root", lambda: tmp_path)
-    monkeypatch.setattr(versions.metadata, "version", lambda name: "9.8.7")
+    # An install from GitHub has no pyproject.toml next to the package.
+    monkeypatch.setattr("skill_tools.feedback.versions.project_root", lambda: tmp_path)
+    monkeypatch.setattr("skill_tools.feedback.versions.metadata.version", lambda _name: "9.8.7")
     assert main(["--version"]) == 0
     assert capsys.readouterr().out == "skill-tools 9.8.7\n"
 
-    monkeypatch.setattr(versions.metadata, "version", not_installed)
+    def not_installed(name: str) -> str:
+        raise PackageNotFoundError(name)
+
+    monkeypatch.setattr("skill_tools.feedback.versions.metadata.version", not_installed)
     assert main(["--version"]) == 0
-    assert capsys.readouterr().out == "skill-tools unknown\n"
+    assert capsys.readouterr().out == "skill-tools (unknown version)\n"
 
 
 def test_help_lists_subcommands_under_groups(capsys: pytest.CaptureFixture[str]) -> None:

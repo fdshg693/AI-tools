@@ -1,4 +1,4 @@
-"""The repository's ``.textgraph.toml``: which files and links textgraph leaves out.
+"""The repository's ``.textgraph.toml``: which files and links textgraph looks at.
 
 Only the file at the repository root is read. A run covers the whole
 repository, so a CWD walk or a global file would make the same commit give
@@ -16,7 +16,14 @@ from pathlib import Path
 from .snapshot import Snapshot
 
 CONFIG_NAME = ".textgraph.toml"
-KNOWN_KEYS = ("exclude", "scripts_exclude", "ignore_targets")
+KNOWN_KEYS = (
+    "exclude",
+    "scripts_exclude",
+    "ignore_targets",
+    "frontmatter_keys",
+    "ignore_urls",
+    "url_default_branch",
+)
 
 
 class ConfigError(ValueError):
@@ -25,7 +32,7 @@ class ConfigError(ValueError):
 
 @dataclass(frozen=True)
 class Config:
-    """Exclusion globs from ``.textgraph.toml`` (empty when the file is absent).
+    """The settings in ``.textgraph.toml`` (empty when the file is absent).
 
     ``exclude`` removes paths from the link sources, including the
     ``--scripts`` scan. ``scripts_exclude`` only removes paths from the
@@ -34,15 +41,26 @@ class Config:
 
     ``ignore_targets`` is matched against link targets as written, not against
     files: a matching link is not checked, the rest of its file still is.
+
+    ``frontmatter_keys`` names the top-level front matter keys whose values are
+    paths, written from the repository root.
+
+    ``ignore_urls`` is matched against whole URLs without their ``#fragment``.
+    ``url_default_branch`` is the branch whose GitHub URLs are looked up in the
+    local repositories. Only the ``urls`` command uses these two.
     """
 
     path: Path | None = None
     exclude: tuple[str, ...] = ()
     scripts_exclude: tuple[str, ...] = ()
     ignore_targets: tuple[str, ...] = ()
+    frontmatter_keys: tuple[str, ...] = ()
+    ignore_urls: tuple[str, ...] = ()
+    url_default_branch: str = "main"
     _exclude_re: tuple[re.Pattern[str], ...] = field(default=(), repr=False, compare=False)
     _scripts_re: tuple[re.Pattern[str], ...] = field(default=(), repr=False, compare=False)
     _targets_re: tuple[re.Pattern[str], ...] = field(default=(), repr=False, compare=False)
+    _urls_re: tuple[re.Pattern[str], ...] = field(default=(), repr=False, compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "_exclude_re", tuple(compile_glob(p) for p in self.exclude))
@@ -50,6 +68,7 @@ class Config:
             self, "_scripts_re", tuple(compile_glob(p) for p in self.scripts_exclude)
         )
         object.__setattr__(self, "_targets_re", tuple(compile_glob(p) for p in self.ignore_targets))
+        object.__setattr__(self, "_urls_re", tuple(compile_glob(p) for p in self.ignore_urls))
 
     def excludes(self, path: str) -> bool:
         return any(pattern.fullmatch(path) for pattern in self._exclude_re)
@@ -63,6 +82,13 @@ class Config:
         return any(
             pattern.fullmatch(written) or pattern.fullmatch(written.rstrip("/"))
             for pattern in self._targets_re
+        )
+
+    def ignores_url(self, url: str) -> bool:
+        """Whether a URL, written without its ``#fragment``, is ignored."""
+        return any(
+            pattern.fullmatch(url) or pattern.fullmatch(url.rstrip("/"))
+            for pattern in self._urls_re
         )
 
     def sources(self, paths: Iterable[str]) -> list[str]:
@@ -111,13 +137,25 @@ def parse_config(text: str, path: Path, *, at: str = "") -> Config:
         )
     return Config(
         path=path,
-        exclude=_glob_list(data, "exclude", shown),
-        scripts_exclude=_glob_list(data, "scripts_exclude", shown),
-        ignore_targets=_glob_list(data, "ignore_targets", shown),
+        exclude=_string_list(data, "exclude", shown),
+        scripts_exclude=_string_list(data, "scripts_exclude", shown),
+        ignore_targets=_string_list(data, "ignore_targets", shown),
+        frontmatter_keys=_string_list(data, "frontmatter_keys", shown),
+        ignore_urls=_string_list(data, "ignore_urls", shown),
+        url_default_branch=_string(data, "url_default_branch", shown, Config.url_default_branch),
     )
 
 
-def _glob_list(data: dict[str, object], key: str, shown: str) -> tuple[str, ...]:
+def _string(data: dict[str, object], key: str, shown: str, default: str) -> str:
+    value = data.get(key, default)
+    if not isinstance(value, str):
+        raise ConfigError(f"{shown}: {key} must be a string, got {type(value).__name__}")
+    if not value.strip():
+        raise ConfigError(f"{shown}: {key} is empty")
+    return value.strip()
+
+
+def _string_list(data: dict[str, object], key: str, shown: str) -> tuple[str, ...]:
     value = data.get(key, [])
     if not isinstance(value, list):
         raise ConfigError(f"{shown}: {key} must be an array of strings, got {type(value).__name__}")

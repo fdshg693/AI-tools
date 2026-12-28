@@ -25,39 +25,20 @@ meta:
 - aim-cli
 ---
 name: aim-cli
-description: OpenRouter経由でAIモデルを単発呼び出しする`aim` CLIツールの使い方を説明する。プロンプトをAIモデルに投げて応答を得たい、プロンプト内の`@path`でファイルやディレクトリの内容を取り込みたい、複数ファイルやスキルフォルダへ同じ質問（要約・バグ指摘など）を`--parallel`で一括したい、利用可能なモデル一覧を確認したい、タスクの難易度に応じてどのモデルを使うか選定したい場合に使う。
-# 前提条件: `aim`コマンドがPATH上にインストール済み（`uv tool install --editable tools/llm/aim`）であり、OPENROUTER_API_KEYが設定済みであること。このスキルはインストール・セットアップは一切行わない
+description: 複数プロバイダ（OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama等）に直接対応したAIモデルCLIツール`aim`の使い方を説明する。プロンプトをAIモデルに投げて応答を得たい、`--session-id`（互換`--thread-id`）でローカル会話継続したい、プロンプト内の`@path`でファイルやディレクトリの内容を取り込みたい、複数ファイルへの同じ質問（要約・バグ指摘など）や複数プロンプトを`--parallel`で一括並列実行したい、利用可能なモデル一覧や単価を見て使うモデルを選びたい場合に使う。
+# 前提条件: `aim`コマンドがPATH上にインストール済み（`cd tools/llm/aim && pnpm add -g .`）であり、利用するプロバイダのAPIキーまたはOllamaが設定済みであること。このスキルはインストール・セットアップは一切行わない
 # このスキルの設計意図・前提条件の背景は同階層のREADME.md参照（人間のメンテナ向け）
 meta:
   tag: []
   requires_repo_tools: aim
   requires_env: OPENROUTER_API_KEY
   dependencies: none
-  requires_install: uv tool install --editable tools/llm/aim
-  requires_hooks: none
-  requires_skills: none
-  status: stable
-  description: no description
-  version: 1.0.11
----
-
-- aim2-cli
----
-name: aim2-cli
-description: 複数プロバイダ（OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama等）に直接対応したAIモデルCLIツール`aim2`の使い方を説明する。プロンプトをAIモデルに投げて応答を得たい、`--session-id`（互換`--thread-id`）でローカル会話継続したい、プロンプト内の`@path`でファイルやディレクトリの内容を取り込みたい、複数プロンプトを`--parallel`で一括並列実行したい、利用可能なモデル一覧を確認したい場合に使う。
-# 前提条件: `aim2`コマンドがPATH上にインストール済み（`cd tools/llm/aim2 && pnpm add -g .`）であり、利用するプロバイダのAPIキーまたはOllamaが設定済みであること。このスキルはインストール・セットアップは一切行わない
-# このスキルの設計意図・前提条件の背景は同階層のREADME.md参照（人間のメンテナ向け）
-meta:
-  tag: []
-  requires_repo_tools: tools/llm/aim2
-  requires_env: OPENROUTER_API_KEY
-  dependencies: none
-  requires_install: cd tools/llm/aim2 && pnpm add -g .
+  requires_install: cd tools/llm/aim && pnpm add -g .
   requires_hooks: none
   requires_skills: none
   status: stable
   description: 複数プロバイダ対応 AI モデル単発呼び出し CLI ツールの使い方
-  version: 1.0.5
+  version: 1.1.0
 ---
 
 - aws-docs
@@ -370,21 +351,21 @@ meta:
 - skill-tools-cli
 ---
 name: skill-tools-cli
-description: ai-tools.yamlに登録済みのAgent Skillを一覧・他プロジェクトへ配置し、スキル・フック・CLIツール・テンプレートを横断検索し、repo-hooks.yamlのエージェントフックを配置・登録し、テンプレートを導入・更新する`skill-tools` CLIの使い方を説明する。手元のプロジェクトへスキル・フック・テンプレートを導入したい、テンプレートの更新で出た衝突を片付けたい、配布対象を確認したい、自然文や本文語彙でスキル・フック・ツールを検索したい、source（local clone / GitHub）やindexの解決結果を確認したい、入れたスキルやフックが黙って動かない・端末に足りない設定を`skill-tools doctor`で調べたい、他リポジトリで使っているスキル・フック・ツールの不具合を直してsource（AIリポジトリのclone）へ反映したい（`skills upstream`・`hooks upstream`・`tools reinstall`）、直せないときに使い方フィードバックを`skill-tools feedback add`で残したい場合に使う。スキルの新規作成は対象外（配置先で直したスキルをsourceへ書き戻す手順は含む）。
-# 前提条件: `skill-tools`コマンドがPATH上にインストール済み（`uv tool install --editable tools/skill-tools`）であり、
-# index search / index build を使う場合は OPENROUTER_API_KEY が設定済みであること。このスキルはインストール・セットアップは一切行わない
+description: ai-tools.yamlに登録済みのAgent Skillを一覧・他プロジェクトへ配置し、スキル・フック・CLIツール・テンプレートを横断検索し、repo-hooks.yamlのエージェントフックを配置・登録し、テンプレートを導入・更新する`skill-tools` CLIの使い方を説明する。手元のプロジェクトへスキル・フック・テンプレートを導入したい、テンプレートの更新で出た衝突を片付けたい、配布対象を確認したい、自然文や本文語彙でスキル・フック・ツールを検索したい、source（local clone / GitHub）やindexの解決結果を確認したい、入れたスキルやフックが黙って動かない・端末に足りない設定を`skill-tools doctor`で調べたい、他リポジトリで使っているスキル・フック・ツールの不具合を直してsource（AIリポジトリのclone）へ反映したい（`skills upstream`・`hooks upstream`・`tools reinstall`）、直せないときに使い方フィードバックを`skill-tools feedback add`で残したい、手元のリポジトリで作ったスキルをsourceに登録してほしいと申請したい・届いた申請を見たい（`skill-tools proposals`）、ツールを使うスキルについてリポジトリごとのメモを読みたい・残したい（`skill-tools notes`）場合に使う。スキルの新規作成は対象外（配置先で直したスキルをsourceへ書き戻す手順は含む）。
+# 前提条件: `skill-tools`コマンドがPATH上にインストール済み（`uv tool install --editable tools/skill-tools`）であること。
+# OPENROUTER_API_KEY は任意（index search の意味検索に使う。無ければ語彙検索だけで動く）。このスキルはインストール・セットアップは一切行わない
 # このスキルの設計意図・前提条件の背景は同階層のREADME.md参照（人間のメンテナ向け）
 meta:
   tag: []
   requires_repo_tools: skill-tools
-  requires_env: OPENROUTER_API_KEY
+  requires_env: none
   dependencies: none
   requires_install: uv tool install --editable tools/skill-tools
   requires_hooks: none
   requires_skills: none
   status: experimental
   description: skill-tools CLIのsource解決・install選択子・index運用・フック配置・sourceへの書き戻し・使い方FBの判断基準
-  version: 1.10.0
+  version: 1.17.1
 ---
 
 - task-tracker
@@ -404,7 +385,7 @@ meta:
   requires_skills: none
   status: draft
   description: no description
-  version: 1.0.6
+  version: 1.0.7
 ---
 
 - tav-cli
@@ -441,7 +422,7 @@ meta:
 - textgraph
 ---
 name: textgraph
-description: Finds broken links between local files, and documents left out of date by a change, with the `textgraph` CLI (リンク切れ・文書の直し忘れの検査). Use after editing Markdown or SKILL.md files, before and after moving, renaming or deleting any file (ファイルの移動・削除・改名), when looking for documents that still describe changed code or settings, when checking a branch or PR for broken links, or when a commit is stopped by a broken link.
+description: Finds broken links between local files, dead http(s) URLs in documents, and documents left out of date by a change, with the `textgraph` CLI (リンク切れ・URL の切れ・文書の直し忘れの検査). Use after editing Markdown or SKILL.md files, before and after moving, renaming or deleting any file (ファイルの移動・削除・改名), when looking for documents that still describe changed code or settings, when checking a branch or PR for broken links, after adding external URLs to a document or when asked whether its URLs are still alive (外部リンクの生存確認), or when a commit is stopped by a broken link.
 # 前提条件: `textgraph` コマンドが PATH 上にインストール済み（`uv tool install --editable tools/textgraph`）であること。このリポジトリの中なら、入れずに `uv run --project tools/textgraph textgraph ...` でも動く。API キーは不要。このスキルはインストール・セットアップは一切行わない。
 # このスキルの設計意図・前提条件の背景は同階層の README.md 参照（人間のメンテナ向け）
 meta:
@@ -453,8 +434,8 @@ meta:
   requires_hooks: none
   requires_skills: none
   status: experimental
-  description: リンク切れと文書の直し忘れを、作業の場面ごとに textgraph で調べて直す
-  version: 2.0.0
+  description: リンク切れ・URL の切れ・文書の直し忘れを、作業の場面ごとに textgraph で調べて直す
+  version: 2.2.0
 ---
 
 - use-context

@@ -2,7 +2,8 @@
 
 Every lookup here is best effort. A broken manifest, a failing command, or an
 unreadable source yields ``None`` (never an exception), because feedback must
-be saved whatever state the environment is in.
+be saved whatever state the environment is in. Only a part of the source that could not
+be fetched is worth a warning.
 """
 
 from __future__ import annotations
@@ -12,11 +13,12 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 import tomllib
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from importlib import metadata
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from ..catalog import discover_catalog
 from ..install.state import load_project_manifest
@@ -24,7 +26,7 @@ from ..install.manifest_verify import link_install_path, link_store_root
 from ..install.scope import InstallScope
 from ..install.store_links import find_store_record, load_store_manifest
 from ..locations import project_root
-from ..models import SkillToolsError
+from ..models import SkillToolsError, SourceUnavailableError
 from ..repo_tools.load import RepoTool, load_repo_tools
 from ..source import CatalogSource
 from ..templates.catalog import load_template_catalog
@@ -34,6 +36,7 @@ VERSION_COMMAND_TIMEOUT = 5.0
 """Seconds to wait for ``<command> --version`` before recording no version."""
 
 _VERSION_IN_OUTPUT = re.compile(r"\d+(?:\.\d+)+(?:[-+.][0-9A-Za-z.+-]*)?")
+_T = TypeVar("_T")
 _LOOKUP_ERRORS = (SkillToolsError, OSError, ValueError, KeyError, TypeError)
 
 
@@ -65,10 +68,15 @@ def join_versions(values: Iterable[str | None]) -> str | None:
 
 
 def _tool_manifest(source: CatalogSource, tool: RepoTool) -> tuple[str | None, tuple[str, ...]]:
-    """``(version, command names)`` from the tool's pyproject.toml or package.json."""
+    """``(version, command names)`` from the tool's pyproject.toml or package.json.
+
+    ``SourceUnavailableError`` propagates.
+    """
 
     try:
         data = tomllib.loads(source.read_file(tool.path / "pyproject.toml").decode("utf-8"))
+    except SourceUnavailableError:
+        raise
     except _LOOKUP_ERRORS + (UnicodeDecodeError,):
         data = None
     if isinstance(data, dict) and isinstance(data.get("project"), dict):
@@ -79,6 +87,8 @@ def _tool_manifest(source: CatalogSource, tool: RepoTool) -> tuple[str | None, t
         return (version if isinstance(version, str) else None), commands
     try:
         package = json.loads(source.read_file(tool.path / "package.json").decode("utf-8"))
+    except SourceUnavailableError:
+        raise
     except _LOOKUP_ERRORS + (UnicodeDecodeError,):
         return None, ()
     if not isinstance(package, dict):
@@ -102,41 +112,48 @@ class SourceVersions:
         self._skills: dict[str, list[str | None]] | None = None
         self._tools: dict[str, tuple[str | None, tuple[str, ...]]] | None = None
         self._templates: dict[str, str] | None = None
+        self._warned = False
+
+    def _lookup(self, read: Callable[[CatalogSource], _T], default: _T) -> _T:
+        """``read(source)``, or ``default`` when it fails; warns once about an unfetched part."""
+
+        if self._source is None:
+            return default
+        try:
+            return read(self._source)
+        except SourceUnavailableError as exc:
+            if not self._warned:
+                self._warned = True
+                print(
+                    f"warning: source is unreadable, current versions are left blank: {exc}",
+                    file=sys.stderr,
+                )
+        except _LOOKUP_ERRORS:
+            pass
+        return default
 
     def _skill_map(self) -> dict[str, list[str | None]]:
         if self._skills is None:
             self._skills = {}
-            if self._source is not None:
-                try:
-                    records = discover_catalog(self._source)
-                except _LOOKUP_ERRORS:
-                    records = ()
-                for record in records:
-                    for key in {record.name, record.canonical_id}:
-                        self._skills.setdefault(key, []).append(record.version)
+            for record in self._lookup(discover_catalog, ()):
+                for key in {record.name, record.canonical_id}:
+                    self._skills.setdefault(key, []).append(record.version)
         return self._skills
 
     def _tool_map(self) -> dict[str, tuple[str | None, tuple[str, ...]]]:
         if self._tools is None:
-            self._tools = {}
-            if self._source is not None:
-                try:
-                    tools = load_repo_tools(self._source)
-                except _LOOKUP_ERRORS:
-                    tools = ()
-                for tool in tools:
-                    self._tools[tool.key] = _tool_manifest(self._source, tool)
+            self._tools = self._lookup(
+                lambda source: {
+                    tool.key: _tool_manifest(source, tool) for tool in load_repo_tools(source)
+                },
+                {},
+            )
         return self._tools
 
     def _template_map(self) -> dict[str, str]:
         if self._templates is None:
-            self._templates = {}
-            if self._source is not None:
-                try:
-                    templates = load_template_catalog(self._source)
-                except _LOOKUP_ERRORS:
-                    templates = ()
-                self._templates = {template.name: template.version for template in templates}
+            templates = self._lookup(load_template_catalog, ())
+            self._templates = {template.name: template.version for template in templates}
         return self._templates
 
     def version(self, kind: str, name: str) -> str | None:

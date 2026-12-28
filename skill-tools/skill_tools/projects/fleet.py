@@ -6,7 +6,8 @@ directory or its manifest is gone). Nothing is recovered, locked, or written.
 
 ``SourceCache`` builds each source (and reads its skill/hook catalog) once per
 source identity, so walking many projects on the same GitHub source does not
-repeat the API calls. A source that failed is remembered as failed too.
+repeat the API calls. A source that failed is remembered as failed too, and so is a
+catalog that needed a part of the source that could not be fetched.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from ..models import (
     InstallError,
     SkillToolsError,
     SourceError,
+    SourceUnavailableError,
 )
 from ..templates.lock import has_template_lock
 from .ledger import LedgerEntry, load_ledger
@@ -104,6 +106,8 @@ class SourceCache:
         self._factory = factory
         self._sources: dict[str, Any] = {}
         self._catalogs: dict[tuple[str, str], Any] = {}
+        self.shown_releases: set[tuple] = set()
+        """CHANGELOG ranges already printed in this walk; the next scope only refers to them."""
 
     @staticmethod
     def key(config) -> str:
@@ -139,7 +143,7 @@ def exit_code_for(exc: BaseException) -> int:
 
     if isinstance(exc, (CatalogError, ConfigError, IndexError)):
         return 2
-    if isinstance(exc, SourceError):
+    if isinstance(exc, (SourceError, SourceUnavailableError)):
         return 3
     if isinstance(exc, InstallError):
         return 4

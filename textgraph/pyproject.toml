@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "textgraph"
-version = "0.3.9"
-description = "Find and fix broken local file links in documents, for the whole repository or just a change"
+version = "0.3.17"
+description = "Find broken local file links and dead URLs in documents, for the whole repository or just a change, and fix moved links"
 requires-python = ">=3.11"
 dependencies = []
 

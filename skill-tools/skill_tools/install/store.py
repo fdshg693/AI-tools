@@ -34,6 +34,7 @@ from typing import Any
 from ..config import SkillToolsConfig
 from ..fs_links import is_link_like, same_link_target, same_path
 from ..models import ConfigError, InstallError, SkillBundle
+from ..repo_notes import without_notes
 from .installer import execute_install_locked, execute_remove_locked, record_entry_versions_locked
 from .state import load_project_manifest, manifest_path, _project_install_lock
 from .transaction import recover_transaction
@@ -187,9 +188,11 @@ class Store:
 
         A kept entry whose files still equal the source's records the source
         bundle's version if it does not already (an entry written before
-        versions were recorded); its files are not touched.
+        versions were recorded); its files are not touched. Repo notes are left out.
         """
 
+        # A shared copy cannot hold the notes of one project.
+        bundles = [without_notes(bundle) for bundle in bundles]
         root = self._prepare_root()
         relative = {
             bundle.canonical_id: entry_relative_path(source.descriptor, bundle)

@@ -6,7 +6,7 @@ from pathlib import Path, PurePosixPath
 
 from .config import Config
 from .extract import extract_links
-from .resolve import EXACT, ResolvedLink, resolve_link
+from .resolve import EXACT, ResolvedLink, resolve_link, written_from
 from .snapshot import Snapshot
 
 TEXT_EXTENSIONS = {".md", ".mdc", ".txt", ".rst"}
@@ -91,7 +91,7 @@ def is_under(path: str, scopes: Iterable[str]) -> bool:
     return any(not scope or path == scope or path.startswith(f"{scope}/") for scope in scopes)
 
 
-def scan_links(tree: Snapshot, sources: Iterable[str]) -> list[Link]:
+def scan_links(tree: Snapshot, config: Config, sources: Iterable[str]) -> list[Link]:
     """Links in ``sources``, in file order.
 
     They resolve against every file in the tree, excluded or not: a link to an
@@ -104,11 +104,12 @@ def scan_links(tree: Snapshot, sources: Iterable[str]) -> list[Link]:
         text = tree.read_text(source)
         if text is None:
             continue
-        for found in extract_links(text):
+        keys = config.frontmatter_keys if is_text_file(source) else ()
+        for found in extract_links(text, keys):
             if found.raw.startswith("#"):
                 hit = ResolvedLink(resolved=source, confidence=EXACT, anchor=found.raw[1:])
             else:
-                hit = resolve_link(found.raw, source, tree.files)
+                hit = resolve_link(found.raw, written_from(source, found.kind), tree.files)
             links.append(
                 Link(
                     source=source,

@@ -18,8 +18,8 @@ Claudeが会話の中からすぐ使えるようにするためのコンパニ�
 - **`--overwrite`と`--dry-run`の使い分け**。既存skillディレクトリの上書きは破壊的なので、
   dry-run→ユーザー確認→overwriteの順を明示した
 - **終了コードの意味論**（`2` catalog/config/index、`3` source、`4` filesystem install、`1` その他）。
-  誤って空結果扱いすると後続処理が壊れる。特にindex未作成・別sourceのindex・APIキー未設定は
-  いずれも非ゼロ終了で、`index search`の「0件ヒット」ではない。一方、fingerprint不一致とindexの古さは
+  誤って空結果扱いすると後続処理が壊れる。特にindex未作成・別sourceのindexは
+  どちらも非ゼロ終了で、`index search`の「0件ヒット」ではない。一方、fingerprint不一致・indexの古さ・APIキー未設定（語彙検索だけになる）は
   stderrの警告どまりで検索は成功するため、警告と非ゼロ終了を混同させない書き分けが要る
 - **`index search`はsnapshotのみ**という制約。`index build`を挟まないと最新の項目が出ない
 - **`--kind`を付けるかどうか**。既定は全種類なので、スキルだけが要る場面では`--kind skill`が要る。
@@ -42,9 +42,9 @@ Claudeが会話の中からすぐ使えるようにするためのコンパニ�
 - `skill-tools`コマンドがインストール済みであること（`uv tool install --editable tools/skill-tools`、
   または`just -f docs/integrations/justfile skill-tools-local` / `skill-tools-git`）。
   このスキルはインストール処理を一切行わない
-- `index search` / `index build`を使う場合のみ`OPENROUTER_API_KEY`が必要。環境変数を優先し、
+- `OPENROUTER_API_KEY`は任意で、`index search`の意味検索に使う（無ければ語彙検索だけ）。環境変数を優先し、
   ソースcheckoutから実行する場合だけ`tools/skill-tools/.env`に置く
-- 未インストール・未設定でこのスキルが呼ばれた場合、Claudeはエラーに対処せず
+- 未インストールでこのスキルが呼ばれた場合、Claudeはエラーに対処せず
   `tools/skill-tools/README.md`のセットアップ手順をユーザーに案内する
 
 ## 情報源と保守
@@ -55,6 +55,8 @@ Claudeが会話の中からすぐ使えるようにするためのコンパニ�
 - SKILL.mdはClaudeが実行時に外部ファイルへジャンプしなくて済むよう、要点を意図的に複製している。
   CLIのオプション名・出力形式・終了コードを変えたらSKILL.mdも合わせて更新し、
   `meta.version`をバンプする（[skill-md-commits](../../../../../maintenance/docs/skill-md-commits.md)）
+- 使う側の対応や判断が変わる変更では、同じコミットで[CHANGELOG.md](CHANGELOG.md)にその版の見出しを足す
+  （書き方は[VERSIONING.md](../../../../../templates/core/VERSIONING.md#changelog-の書き方)と同じ）。導入先には配られず、`skills update`が表示する
 - 影響範囲の列挙はリポジトリルートから
   `just --justfile maintenance/scripts/justfile skill-tool-impact skill-tools`
 
@@ -73,7 +75,7 @@ FBファイルにはskill-toolsが書いた時点のsource・入っていたコ�
 FBは気づいたその場で書かせる。区切りまで待つと、再現条件や実際の出力が失われるか、書かずに終わるため。
 その分同じ指摘が増えやすいので、書く前に`feedback list`で重複を確かめさせる。この指示は`skill-tools-cli`だけに置き、
 リポジトリの`AGENTS.md`には書かない（常時コンテキストに載るため）。このスキルが読み込まれていない間は効かない。
-題名と本文は既定で収集APIへ送られる（`tools/skill-tools/docs/telemetry.md`）。
+題名と本文は、送信に同意した端末では収集APIへ送られる（`tools/skill-tools/docs/telemetry.md`）。
 
 いつ残すか・自動改稿しないこと・種別が曖昧なときの`--kind`・`feedback list`/`feedback resolve`の使いどころはSKILL.mdの判断。
 フラグ・保存レイアウト・終了コードの正本は`skill-tools feedback <command> --help`・`docs/safety.md`と

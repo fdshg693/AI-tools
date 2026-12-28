@@ -56,7 +56,7 @@ meta:
 - `skills sync` がフックを入れないのは、`--all-projects` で多数の設定ファイルを一度に書き換えないためです。
 - `skills sync --locked` は、必須を足した一覧を `skill-tools.lock` と比べます（[lockfile.md](lockfile.md#skills-sync---locked)）。
 
-`hooks install` は、そのフックを `needs_hooks` に書いたスキルがどれも入っていなければ、名前と導入コマンドを出します。スキルのカタログを読むので、local source のときだけです（GitHub ではスキルの数だけ取得が要るため）。`tools install` は、そのツールを `requires_repo_tools` に書いたスキルの名前を出します。範囲を持たないコマンドなので、入っているかは調べません。どちらも読めなければ黙って省きます。
+`hooks install` は、そのフックを `needs_hooks` に書いたスキルがどれも入っていなければ、名前と導入コマンドを出します。スキルのカタログを読むので、local source のときだけです（GitHub ではスキルのあるリポジトリの書庫も取ることになるため）。`tools install` は、そのツールを `requires_repo_tools` に書いたスキルの名前を出します。範囲を持たないコマンドなので、入っているかは調べません。どちらも読めなければ黙って省きます。
 
 ## `skills install`
 

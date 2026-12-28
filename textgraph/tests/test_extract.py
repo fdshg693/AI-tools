@@ -37,10 +37,12 @@ def test_mask_code_hides_an_unclosed_fence_to_the_end() -> None:
     assert _mask_code("```\n") == "   \n"
 
 
-def test_mask_code_allows_up_to_three_spaces_before_a_fence() -> None:
+def test_mask_code_allows_any_indent_before_a_fence() -> None:
+    # In a list item a fence is indented by more than three spaces.
     assert _mask_code("   ```\nx") == " " * 6 + "\n "
-    # Four spaces: not a fence, and the unclosed run stays literal.
-    assert _mask_code("    ```\nx") == "    ```\nx"
+    assert _mask_code("1. a\n\n    ```\n    x\n    ```\nz") == (
+        "1. a\n\n" + " " * 7 + "\n" + " " * 5 + "\n" + " " * 7 + "\nz"
+    )
 
 
 def test_mask_code_blanks_only_the_span_and_its_delimiters() -> None:
@@ -61,8 +63,9 @@ def test_mask_code_does_not_open_a_fence_right_after_a_span() -> None:
     assert _mask_code("`a` ```\nx") == "    ```\nx"
 
 
-def test_mask_code_does_not_open_a_fence_inside_a_span() -> None:
-    assert _mask_code("`` a\n```\nb ``c") == "    \n   \n    c"
+def test_mask_code_opens_a_fence_before_a_span_can_close() -> None:
+    # A fence ends the paragraph, so the `` in front of it stays literal.
+    assert _mask_code("`` a\n```\nb ``c") == "`` a\n   \n     "
 
 
 def test_mask_code_does_not_open_a_fence_after_an_unclosed_run() -> None:
@@ -116,6 +119,33 @@ def test_skips_fenced_code_and_inline_backticks() -> None:
         "Use `[nope](./code.md)` and then [ok](./real.md).\n"
     )
     assert _raws(text) == ["./real.md"]
+
+
+def test_skips_tilde_fences() -> None:
+    text = "~~~md\n[a](./a.md)\n```\n[b](./b.md)\n~~~\n[ok](./real.md)\n"
+    assert extract_links(text) == [ExtractedLink(raw="./real.md", kind="markdown", line=6)]
+
+
+def test_shorter_fence_inside_a_longer_one_does_not_close_it() -> None:
+    text = "````md\n[a](./a.md)\n```\n[b](./b.md)\n```\n[c](./c.md)\n````\n[ok](./real.md)\n"
+    assert extract_links(text) == [ExtractedLink(raw="./real.md", kind="markdown", line=8)]
+
+
+def test_fence_with_an_info_string_does_not_close_the_block() -> None:
+    assert _raws("```\n[a](./a.md)\n```py\n[b](./b.md)\n```\n[ok](./real.md)\n") == ["./real.md"]
+
+
+def test_skips_fences_in_lists_and_block_quotes() -> None:
+    text = "- ```\n  [a](./a.md)\n  ```\n\n> ~~~\n> [b](./b.md)\n> ~~~\n\n[ok](./real.md)\n"
+    assert _raws(text) == ["./real.md"]
+
+
+def test_fence_in_the_front_matter_does_not_reach_the_body() -> None:
+    text = "---\nrelated: '[[page]]'\nnote: |\n  ```\n---\n[ok](./real.md)\n"
+    assert extract_links(text) == [
+        ExtractedLink(raw="page", kind="wiki", line=2),
+        ExtractedLink(raw="./real.md", kind="markdown", line=6),
+    ]
 
 
 def test_skips_double_backtick_code_spans() -> None:

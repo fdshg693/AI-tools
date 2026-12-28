@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass
+
+from .anchors import front_matter_length, in_fence, lines_outside_fences
+from .frontmatter import frontmatter_values, replace_frontmatter_value
+from .resolve import FRONTMATTER
 
 _INLINE = re.compile(
     r"(?P<img>!)?\[(?:[^\]]*)\]\(\s*(?P<dest><[^>]+>|[^)\s]+)(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)"
@@ -24,6 +28,12 @@ _LINK_AFFIXES: dict[str, tuple[tuple[str, str], ...]] = {
 }
 # What can follow a link target on its line.
 _RAW_END = frozenset(" \t\r)>]|")
+# "http(s)://" and the ASCII characters a URL may have: text in another script
+# right after a URL is not part of it.
+_URL = re.compile(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+")
+_BRACKETS = {")": "(", "]": "["}
+# Punctuation and emphasis after a URL, which could also be its last characters.
+_AFTER_URL = ".,;:!?'\"*_~"
 # A blank line (whitespace only) ends the paragraph; code spans never cross it.
 _BLANK_LINE = re.compile(r"\n[ \t\r\f\v]*\n")
 
@@ -44,7 +54,16 @@ class ExtractedLink:
     line: int
 
 
-def extract_links(text: str) -> list[ExtractedLink]:
+@dataclass(frozen=True)
+class ExtractedUrl:
+    """A URL as it is requested: without its ``#fragment``."""
+
+    url: str
+    line: int
+
+
+def extract_links(text: str, frontmatter_keys: Collection[str] = ()) -> list[ExtractedLink]:
+    """Every local link, and the paths under ``frontmatter_keys`` in the front matter."""
     masked = _mask_code(text)
     occupied: list[tuple[int, int]] = []
     found: list[tuple[int, ExtractedLink]] = []
@@ -65,8 +84,52 @@ def extract_links(text: str) -> list[ExtractedLink]:
             (match.start(), ExtractedLink(raw=dest, kind="at", line=_line_at(text, match.start())))
         )
 
+    for start, value in frontmatter_values(text, frontmatter_keys):
+        # "[[page]]", "[text](path)" and "@./path" are links already.
+        if any(pattern.search(value) for pattern in (_INLINE, _WIKI, _AT)):
+            continue
+        dest = _clean_dest(value)
+        if dest is not None:
+            link = ExtractedLink(raw=dest, kind=FRONTMATTER, line=_line_at(text, start))
+            found.append((start, link))
+
     found.sort(key=lambda item: item[0])
     return [link for _, link in found]
+
+
+def extract_urls(text: str) -> list[ExtractedUrl]:
+    """Every http(s) URL outside code and the front matter, linked or bare."""
+    if "://" not in text:
+        return []
+    masked = _mask_code_spans("\n".join(lines_outside_fences(text)))
+    found: list[ExtractedUrl] = []
+    pos = 0
+    while match := _URL.search(masked, pos):
+        url = _trim_url(match.group())
+        # Go on right after the URL: in "[![x](https://a)](https://b)" the
+        # characters between the two could belong to a URL as well.
+        pos = match.start() + len(url)
+        found.append(ExtractedUrl(url.split("#", 1)[0], _line_at(masked, match.start())))
+    return found
+
+
+def _trim_url(text: str) -> str:
+    """Cut ``text`` at the first bracket without a partner, then drop punctuation."""
+    opened: list[int] = []
+    end = len(text)
+    for index, char in enumerate(text):
+        if char in "([":
+            opened.append(index)
+        elif char in _BRACKETS:
+            if not opened or text[opened[-1]] != _BRACKETS[char]:
+                end = index
+                break
+            opened.pop()
+    if opened:
+        end = opened[0]
+    # Never shorter than "https://", so the search always moves on.
+    scheme = text.index("://") + 3
+    return text[:scheme] + text[scheme:end].rstrip(_AFTER_URL)
 
 
 def _bracket_links(masked: str) -> Iterator[tuple[re.Match[str], str, str]]:
@@ -82,6 +145,8 @@ def _bracket_links(masked: str) -> Iterator[tuple[re.Match[str], str, str]]:
 
 def replace_link_dest(body: str, raw: str, new: str, kind: str) -> str | None:
     """Replace the first ``raw`` written in ``kind``'s syntax, else the first bare ``raw``."""
+    if kind == FRONTMATTER:
+        return replace_frontmatter_value(body, raw, new)
     needles = [
         (prefix + raw + suffix, prefix + new + suffix)
         for prefix, suffix in _LINK_AFFIXES.get(kind, ())
@@ -133,35 +198,6 @@ def _overlaps(span: tuple[int, int], occupied: list[tuple[int, int]]) -> bool:
     return any(start < other_end and end > other_start for other_start, other_end in occupied)
 
 
-def _fence_at(text: str, index: int) -> bool:
-    pos = index
-    spaces = 0
-    while pos < len(text) and text[pos] == " " and spaces < 3:
-        pos += 1
-        spaces += 1
-    return text.startswith("```", pos)
-
-
-def _mask_until_newline(chars: list[str], text: str, index: int) -> int:
-    pos = index
-    while pos < len(text) and text[pos] != "\n":
-        chars[pos] = " "
-        pos += 1
-    if pos < len(text) and text[pos] == "\n":
-        return pos + 1
-    return pos
-
-
-def _mask_fenced_block(chars: list[str], text: str, start: int) -> int:
-    pos = _mask_until_newline(chars, text, start)
-    while pos < len(text):
-        closing = _fence_at(text, pos)
-        pos = _mask_until_newline(chars, text, pos)
-        if closing:
-            break
-    return pos
-
-
 def _mask_code_span(chars: list[str], text: str, start: int) -> int:
     # CommonMark code span: a run of n backticks closes only at a run of
     # exactly n. Without a closer the whole opening run is literal text.
@@ -177,19 +213,27 @@ def _mask_code_span(chars: list[str], text: str, start: int) -> int:
 
 
 def _mask_code(text: str) -> str:
+    """Blank fenced code and code spans, keeping every offset.
+
+    Links in the front matter are read, so its lines stay. A fence cannot reach
+    from there into the body.
+    """
+    lines = text.split("\n")
+    start = front_matter_length(lines)
+    fenced = [*in_fence(lines[:start]), *in_fence(lines[start:])]
+    return _mask_code_spans(
+        "\n".join(
+            " " * len(line) if hidden else line for line, hidden in zip(lines, fenced, strict=True)
+        )
+    )
+
+
+def _mask_code_spans(text: str) -> str:
+    """Blank the code spans of a text that has no fenced code left."""
     chars = list(text)
-    i = 0
-    line_start = True
-    while i < len(text):
-        if line_start and _fence_at(text, i):
-            i = _mask_fenced_block(chars, text, i)
-            line_start = True
-        elif text[i] == "`":
-            i = _mask_code_span(chars, text, i)
-            line_start = False
-        else:
-            line_start = text[i] == "\n"
-            i += 1
+    pos = text.find("`")
+    while pos != -1:
+        pos = text.find("`", _mask_code_span(chars, text, pos))
     return "".join(chars)
 
 

@@ -68,16 +68,16 @@ uv run my-agents new-agent my-new-agent \
 
 ## エージェント設定YAMLのフォーマット
 
-````yaml
-name: time-agent          # エージェント名（表示用）
-model: gpt-6.1-terra        # OpenAIのモデルID（例: gpt-6.1-terra, gpt-6.2-sol）
-system_prompt: |            # システムプロンプト
+```yaml
+name: time-agent # エージェント名（表示用）
+model: gpt-6.1-terra # OpenAIのモデルID（例: gpt-6.1-terra, gpt-6.2-sol）
+system_prompt: | # システムプロンプト
   あなたは現在時刻を答えるアシスタントです。
   ...
-tools:                        # my_agents/tools/ の TOOL_REGISTRY のキーを列挙
+tools: # my_agents/tools/ の TOOL_REGISTRY のキーを列挙
   - get_time
-base_url: null                 # 省略可。OpenAI互換の別APIを使う場合のみ指定
-```　
+base_url: null # 省略可。OpenAI互換の別APIを使う場合のみ指定
+```
 
 モデルの既定はアンブレラの `registry/models.yaml` の役割（`openai-api` surface）に従う。
 
@@ -100,15 +100,15 @@ description: いつこのスキルを使うかの短い説明。
 
 ## 利用可能なツール（`my_agents/tools/`）
 
-| ツール名 | 説明 |
-|---|---|
-| `get_time` | 指定IANAタイムゾーン（既定 `Asia/Tokyo`）の現在時刻をISO 8601形式で返す |
-| `mslearn_search` | Microsoft Learn / Azure公式ドキュメントを検索し、結果(title/content/contentUrl)をJSON文字列で返す |
-| `mslearn_code_search` | Microsoft/Azure公式のコードサンプルを検索し、結果をJSON文字列で返す（`language`で言語を絞り込み可） |
-| `mslearn_fetch` | Microsoft Learnのページ1件をMarkdown本文として取得する |
-| `tavily_search` | TavilyでWeb検索を行い、結果(title/url/content)のリストをJSON文字列で返す（`detail`=`quick`/`balanced`/`max`、`include_domains`/`exclude_domains`でドメイン絞り込み可） |
-| `tavily_extract` | 指定URLの本文をTavilyで抽出し、結果リストをJSON文字列で返す（`query`で関連性フォーカス抽出可、`detail`=`quick`/`balanced`/`max`） |
-| `load_skill` | スキル名に対応する `skills/{name}_SKILL.md` の本文（フロントマター除く）を返す。全エージェントに自動付与 |
+| ツール名              | 説明                                                                                                                                                                   |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_time`            | 指定IANAタイムゾーン（既定 `Asia/Tokyo`）の現在時刻をISO 8601形式で返す                                                                                                |
+| `mslearn_search`      | Microsoft Learn / Azure公式ドキュメントを検索し、結果(title/content/contentUrl)をJSON文字列で返す                                                                      |
+| `mslearn_code_search` | Microsoft/Azure公式のコードサンプルを検索し、結果をJSON文字列で返す（`language`で言語を絞り込み可）                                                                    |
+| `mslearn_fetch`       | Microsoft Learnのページ1件をMarkdown本文として取得する                                                                                                                 |
+| `tavily_search`       | TavilyでWeb検索を行い、結果(title/url/content)のリストをJSON文字列で返す（`detail`=`quick`/`balanced`/`max`、`include_domains`/`exclude_domains`でドメイン絞り込み可） |
+| `tavily_extract`      | 指定URLの本文をTavilyで抽出し、結果リストをJSON文字列で返す（`query`で関連性フォーカス抽出可、`detail`=`quick`/`balanced`/`max`）                                      |
+| `load_skill`          | スキル名に対応する `skills/{name}_SKILL.md` の本文（フロントマター除く）を返す。全エージェントに自動付与                                                               |
 
 `mslearn_*` は [`tools/web-research/mslearn`](../../web-research/mslearn) パッケージ（`mslearn_core`）をライブラリとして薄くラップしたもの（`my_agents/tools/mslearn_tools.py`）。`tavily_*` は [`tools/web-research/tav-cli`](../../web-research/tav-cli) パッケージ（`tav_core` + `search_topic` / `extract_url_content`）をライブラリとして薄くラップしたもの（`my_agents/tools/tavily_tools.py`）。いずれもCLI版と異なり結果をファイルに書き出さず、そのままツールの戻り値としてエージェントの文脈に返す。
 
@@ -116,7 +116,7 @@ description: いつこのスキルを使うかの短い説明。
 
 ## ファイル構成
 
-````
+```
 
 tools/llm/my-agents/
 ├── README.md # 本ファイル
@@ -144,7 +144,5 @@ tools/llm/my-agents/
 ├── logs/ # 実行ログ（gitignore対象。呼び出しごとに1ファイル）
 └── tools/
 └── tools.yaml # `just tools-yaml`で生成される、TOOL_REGISTRYの機械可読な一覧(name/description/args)
-
-```
 
 ```

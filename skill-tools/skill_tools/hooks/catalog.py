@@ -29,9 +29,11 @@ from ..source import CatalogSource
 from .agents import AGENT_SPECS
 
 REPO_HOOKS_FILENAME = "repo-hooks.yaml"
-CATALOG_SCHEMA_VERSION = 1
+CATALOG_SCHEMA_VERSIONS = (1, 2)
+"""Version 2 adds ``onError`` to every agent of a hook."""
 AGENTS = tuple(AGENT_SPECS)
 RUNNERS = ("python", "uv-script", "uv-project")
+ON_ERROR = ("pass", "deny")
 _HOOK_KEYS = {"id", "description", "distributable", "requiresTools", "agents"}
 _AGENT_KEYS = {"runner", "main", "files", "seedFiles", "dependencies", "registrations"}
 _FILE_KEYS = {"path", "installPath"}
@@ -115,9 +117,15 @@ def _registrations(value: object, agent: str, label: str) -> tuple[dict[str, Any
     return tuple(registrations)
 
 
-def _parse_agent(agent: str, raw: object, base: PurePosixPath, label: str) -> HookAgent:
+def _parse_agent(
+    agent: str, raw: object, base: PurePosixPath, label: str, version: int
+) -> HookAgent:
     _require(isinstance(raw, dict), f"{label} must be a mapping")
-    _check_keys(raw, _AGENT_KEYS, label)
+    _check_keys(raw, _AGENT_KEYS | ({"onError"} if version >= 2 else set()), label)
+    on_error = raw.get("onError")
+    _require(
+        version < 2 or on_error in ON_ERROR, f"{label}.onError must be one of {', '.join(ON_ERROR)}"
+    )
     runner = raw["runner"]
     _require(runner in RUNNERS, f"{label}.runner must be one of {', '.join(RUNNERS)}")
     files = _files(raw["files"], base, f"{label}.files")
@@ -143,10 +151,11 @@ def _parse_agent(agent: str, raw: object, base: PurePosixPath, label: str) -> Ho
         seed_files=seed_files,
         dependencies=dependencies,
         registrations=_registrations(raw["registrations"], agent, f"{label}.registrations"),
+        on_error=on_error,
     )
 
 
-def _parse_hook(raw: object, base: PurePosixPath, label: str) -> HookRecord:
+def _parse_hook(raw: object, base: PurePosixPath, label: str, version: int) -> HookRecord:
     _require(isinstance(raw, dict), f"{label} must be a mapping")
     _check_keys(raw, _HOOK_KEYS, label)
     hook_id = raw["id"]
@@ -171,7 +180,7 @@ def _parse_hook(raw: object, base: PurePosixPath, label: str) -> HookRecord:
         distributable=raw["distributable"],
         requires_tools=_string_list(raw["requiresTools"], f"{label}.requiresTools"),
         agents=tuple(
-            _parse_agent(agent, agents_raw[agent], base, f"{label}.agents.{agent}")
+            _parse_agent(agent, agents_raw[agent], base, f"{label}.agents.{agent}", version)
             for agent in AGENTS
             if agent in agents_raw
         ),
@@ -186,13 +195,15 @@ def parse_hook_catalog(data: Any, catalog_path: PurePosixPath) -> tuple[HookReco
     _check_keys(data, {"schemaVersion", "generatedBy", "hooks"}, label)
     version = data["schemaVersion"]
     _require(
-        type(version) is int and version == CATALOG_SCHEMA_VERSION,
-        f"{label}: unsupported schemaVersion {version!r} (expected {CATALOG_SCHEMA_VERSION})",
+        type(version) is int and version in CATALOG_SCHEMA_VERSIONS,
+        f"{label}: unsupported schemaVersion {version!r} "
+        f"(expected {' or '.join(map(str, CATALOG_SCHEMA_VERSIONS))}; update skill-tools if it is newer)",
     )
     _require(isinstance(data["hooks"], list), f"{label}.hooks must be a list")
     base = catalog_path.parent
     hooks = tuple(
-        _parse_hook(raw, base, f"hooks[{index}]") for index, raw in enumerate(data["hooks"])
+        _parse_hook(raw, base, f"hooks[{index}]", version)
+        for index, raw in enumerate(data["hooks"])
     )
     ids = [hook.id for hook in hooks]
     duplicates = sorted({hook_id for hook_id in ids if ids.count(hook_id) > 1})
@@ -288,6 +299,7 @@ def hook_payload(hook: HookRecord, agents: Sequence[str] | None = None) -> dict[
                 "seedFiles": files(item.seed_files),
                 "dependencies": list(item.dependencies),
                 "registrations": [dict(r) for r in item.registrations],
+                "onError": item.on_error,
             }
             for item in hook.agents
             if agents is None or item.agent in agents

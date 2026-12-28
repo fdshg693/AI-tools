@@ -37,7 +37,7 @@ from .paths import user_config_path
 def _load_yaml(path: Path) -> dict[str, Any]:
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as exc:
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise ConfigError(f"could not read {path}: {exc}") from exc
     if data is None:
         return {}
@@ -161,13 +161,39 @@ def projects_recording_enabled() -> tuple[bool, str]:
     return record, "global config"
 
 
+def fetch_feedback_enabled() -> bool:
+    """``telemetry.fetch_feedback`` of the global config file; False when that is unreadable.
+
+    What turns sending off (``telemetry.enabled``, ``CI``, the environment) has no effect here.
+    """
+
+    path = user_config_path()
+    try:
+        data = _load_yaml(path) if path.is_file() else {}
+        return _parse_telemetry(data.get("telemetry")).fetch_feedback
+    except (ConfigError, OSError):
+        return False
+
+
+def my_installs() -> tuple[str, ...]:
+    """``telemetry.my_installs`` of the global config file, also with ``--config``.
+
+    An unreadable or invalid global config raises: without the list, the user's
+    own feedback would silently look like someone else's.
+    """
+
+    path = user_config_path()
+    if not path.is_file():
+        return ()
+    return _parse_telemetry(_load_yaml(path).get("telemetry")).my_installs
+
+
 def telemetry_settings() -> TelemetrySettings:
     """Whether usage records are sent, and the user, endpoint, and key they are sent with.
 
-    ``SKILL_TOOLS_TELEMETRY_DISABLE=1`` and ``CI`` turn it off; otherwise
-    ``telemetry`` from the global config file only. Unlike the local records, an
-    unreadable or invalid global config turns sending *off*: it may be the file
-    that opts out.
+    Off unless ``telemetry.enabled`` is true in the global config file (never
+    another config file). ``SKILL_TOOLS_TELEMETRY_DISABLE=1`` and ``CI`` turn it
+    off regardless, and so does an unreadable or invalid global config.
     """
 
     path = user_config_path()
@@ -179,6 +205,7 @@ def telemetry_settings() -> TelemetrySettings:
     except (ConfigError, OSError):
         data, config = {}, TelemetryConfig()
         problem = "global config is invalid"
+    undecided = False
     override = os.environ.get(TELEMETRY_ENDPOINT_ENV, "").strip()
     endpoint = override or config.endpoint
     if os.environ.get(TELEMETRY_DISABLE_ENV, "").strip() not in ("", "0"):
@@ -192,12 +219,14 @@ def telemetry_settings() -> TelemetrySettings:
     else:
         explicit = isinstance(data.get("telemetry"), dict) and "enabled" in data["telemetry"]
         enabled, reason = config.enabled, "global config" if explicit else "default"
+        undecided = not explicit
     return TelemetrySettings(
         enabled=enabled,
         reason=reason,
         user=config.user,
         endpoint=endpoint,
         key=os.environ.get(TELEMETRY_KEY_ENV, "").strip() or DEFAULT_TELEMETRY_KEY,
+        undecided=undecided,
     )
 
 
@@ -256,6 +285,11 @@ def load_config(
     layers = [ConfigLayer("built-in", None, embedded)]
     if global_exists:
         global_layer = _load_yaml(global_path)
+        if "repo_id" in global_layer:
+            raise ConfigError(
+                f"{global_path}: `repo_id` names one repository, so it cannot be in the global "
+                "config; write it in that project's skill-tools.yaml"
+            )
         layers.append(ConfigLayer("global", global_path, global_layer))
         data = _merge_config_data(data, _normalize_paths(global_layer, global_path.parent))
     if cwd_exists:

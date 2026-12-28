@@ -1,7 +1,16 @@
 from __future__ import annotations
 
+import base64
 import copy
+import hashlib
+import io
 import json
+import tarfile
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Mapping, Sequence
+from email.message import Message
 from pathlib import Path
 
 import pytest
@@ -197,6 +206,141 @@ def _multi_agent_hook_catalog(hook_catalog: dict) -> dict:
     return catalog
 
 
+def git_blob_sha(content: bytes) -> str:
+    return hashlib.sha1(b"blob %d\0" % len(content) + content).hexdigest()
+
+
+class FakeGitHub:
+    """``urlopen`` of a GitHub holding ``repos``: real blob SHAs, submodules, and archives.
+
+    ``api`` and ``archives`` keep the requested URLs apart, because only the API counts
+    against the rate limit. ``archive_bodies`` replaces the archive of a repository with
+    other bytes, or with an exception to raise. The tree of a repository in
+    ``limited_trees`` is refused as if the rate limit were used up.
+    """
+
+    def __init__(self) -> None:
+        self.repos: dict[str, tuple[dict[str, bytes], dict[str, str]]] = {}
+        self.archive_bodies: dict[str, bytes | Exception] = {}
+        self.limited_trees: set[str] = set()
+        self.api: list[str] = []
+        self.archives: list[str] = []
+
+    def add(
+        self, name: str, files: Mapping[str, bytes], links: Mapping[str, str] | None = None
+    ) -> None:
+        """Hold ``owner/repo`` with ``files`` and ``links`` (submodule path -> commit)."""
+
+        self.repos[name] = (dict(files), dict(links or {}))
+
+    def add_directory(self, root: Path, submodules: Sequence[str]) -> tuple[str, ...]:
+        """Hold ``root`` as ``o/r``, with each of its ``submodules`` as the repository ``o/<name>``.
+
+        Returns the arguments that make it the source of a command.
+        """
+
+        files = {
+            path.relative_to(root).as_posix(): path.read_bytes()
+            for path in root.rglob("*")
+            if path.is_file()
+        }
+        for name in submodules:
+            inside = [path for path in files if path.startswith(f"{name}/")]
+            self.add(
+                f"o/{name}", {path.removeprefix(f"{name}/"): files.pop(path) for path in inside}
+            )
+        files[".gitmodules"] = "".join(
+            f'[submodule "{name}"]\n\tpath = {name}\n\turl = ../{name}\n' for name in submodules
+        ).encode()
+        self.add("o/r", files, {name: f"{name}-sha" for name in submodules})
+        return ("--source", "github", "--github-owner", "o", "--github-repo", "r")
+
+    @property
+    def blobs(self) -> list[str]:
+        return [url for url in self.api if "/git/blobs/" in url]
+
+    @property
+    def trees(self) -> list[str]:
+        """The ``owner/repo`` of every tree request, in order."""
+
+        found = [url for url in self.api if "/git/trees/" in url]
+        return ["/".join(url.split("/repos/")[1].split("/")[:2]) for url in found]
+
+    def archive(self, name: str) -> bytes:
+        """The tar.gz of ``owner/repo``, below one top directory as on GitHub."""
+
+        packed = io.BytesIO()
+        with tarfile.open(fileobj=packed, mode="w:gz") as archive:
+            for path, content in self.repos[name][0].items():
+                member = tarfile.TarInfo(f"{name.replace('/', '-')}-commit/{path}")
+                member.size = len(content)
+                archive.addfile(member, io.BytesIO(content))
+        return packed.getvalue()
+
+    def clear(self) -> None:
+        self.api.clear()
+        self.archives.clear()
+
+    def urlopen(self, request, timeout=None):
+        url = request.full_url
+        if "/tarball/" in url or url.startswith("https://github.com/"):
+            self.archives.append(url)
+            path = urllib.parse.urlsplit(url).path.removeprefix("/repos")
+            name = "/".join(path.split("/")[1:3])
+            body = self.archive_bodies.get(name)
+            if isinstance(body, Exception):
+                raise body
+            return io.BytesIO(self.archive(name) if body is None else body)
+        self.api.append(url)
+        owner, repo, rest = url.removeprefix("https://api.github.com/repos/").split("/", 2)
+        return io.BytesIO(json.dumps(self._api(f"{owner}/{repo}", rest)).encode())
+
+    def _api(self, name: str, rest: str) -> dict:
+        if rest.startswith("commits/"):
+            return {"sha": "commit-sha"}
+        files, links = self.repos[name]
+        if rest.startswith("git/trees/"):
+            if name in self.limited_trees:
+                headers = Message()
+                headers["X-RateLimit-Remaining"] = "0"
+                raise urllib.error.HTTPError(rest, 403, "x", headers, io.BytesIO(b"{}"))
+            tree = [
+                {"type": "blob", "path": path, "mode": "100644", "sha": git_blob_sha(content)}
+                for path, content in sorted(files.items())
+            ]
+            tree += [{"type": "commit", "path": path, "sha": sha} for path, sha in links.items()]
+            return {"truncated": False, "tree": tree}
+        wanted = rest.removeprefix("git/blobs/")
+        content = next(item for item in files.values() if git_blob_sha(item) == wanted)
+        return {"encoding": "base64", "content": base64.b64encode(content).decode()}
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A request no test replaced fails with an error the code under test does not handle.
+
+    Only a server the test itself runs on 127.0.0.1 can be reached.
+    """
+
+    real = urllib.request.urlopen
+
+    def refuse(request, *args, **kwargs):
+        url = getattr(request, "full_url", request)
+        if urllib.parse.urlsplit(url).hostname == "127.0.0.1":
+            return real(request, *args, **kwargs)
+        raise AssertionError(f"unexpected network request: {url}")
+
+    monkeypatch.setattr("urllib.request.urlopen", refuse)
+
+
+@pytest.fixture
+def fake_github(no_network, monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
+    fake = FakeGitHub()
+    monkeypatch.setattr("urllib.request.urlopen", fake.urlopen)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    return fake
+
+
 @pytest.fixture(autouse=True)
 def isolated_run_logs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SKILL_TOOLS_LOG_DIR", str(tmp_path / "run-logs"))
@@ -213,6 +357,15 @@ def isolated_user_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg-config"))
     monkeypatch.delenv("SKILL_TOOLS_CONFIG", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def isolated_git_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """No test sees the developer's real Git name; one that needs a name writes this file."""
+
+    path = tmp_path / "gitconfig"
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(path))
+    return path
 
 
 @pytest.fixture(autouse=True)
@@ -235,6 +388,16 @@ def telemetry_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SKILL_TOOLS_TELEMETRY_DISABLE", "1")
     for name in ("ENDPOINT", "KEY"):
         monkeypatch.delenv(f"SKILL_TOOLS_TELEMETRY_{name}", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_aws(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test may run the real AWS CLI (``no_network`` does not see child processes)."""
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("unexpected AWS CLI call")
+
+    monkeypatch.setattr("skill_tools.feedback.cloud.run", refuse)
 
 
 @pytest.fixture

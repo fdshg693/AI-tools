@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .manifest import validate_manifest, write_manifest
 from .manifest_entries import make_link_entry
+from .note_guard import refuse_unsaved_notes
 from .plan import InstallPlan, _validate_plan_target
 from .state import (
     _project_install_lock,
@@ -71,6 +72,9 @@ def execute_link_install_locked(
             _validate_plan_target(item, root, overwrite)
         manifest_file = manifest_path(root, state_dir=state_dir)
         manifest = load_project_manifest(root, state_dir=state_dir)
+        recorded = {
+            entry["installPath"].casefold(): entry["files"] for entry in manifest["entries"]
+        }
         operations: list[dict] = []
         for item in plan:
             had_target = os.path.lexists(item.target)
@@ -98,6 +102,9 @@ def execute_link_install_locked(
                 _validate_plan_target(item, root, overwrite)
                 target = _safe_project_entry_path(root, operation["target"])
                 if operation["backup"] is not None:
+                    refuse_unsaved_notes(
+                        target, recorded.get(operation["target"].casefold(), {}), {}
+                    )
                     # A directory or link moves as itself; nothing is followed.
                     target.rename(_safe_project_entry_path(root, operation["backup"]))
                     operation["replaced"] = True

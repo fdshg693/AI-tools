@@ -81,6 +81,12 @@ def telemetry_dir() -> Path:
     return _state_home() / "telemetry"
 
 
+def cloud_feedback_dir() -> Path:
+    """Feedback fetched from the maintainer's table. State: `feedback resolve` writes into it."""
+
+    return _state_home() / "feedback-cloud"
+
+
 def default_index_path() -> Path:
     return _cache_home() / "skill-index.json"
 

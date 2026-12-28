@@ -16,12 +16,21 @@ README は入口だけで、詳細は `docs/` にある。transaction・journal�
 - フックの配置先・登録ファイル・runner・`hooks` サブコマンド → [docs/hooks.md](docs/hooks.md)
 - `--mode link` とストア → [docs/link-mode-and-store.md](docs/link-mode-and-store.md)
 - 配置先から source への書き戻し（`skills upstream`・`hooks upstream`）と `tools reinstall` → [docs/upstream.md](docs/upstream.md)
+- 新しいスキルの登録の申請（`proposals`）と、登録する側の手順 → [docs/proposals.md](docs/proposals.md)
+- リポジトリごとのメモ（`repo-notes/`・`notes`）を使ってよい場面・書き方・棚卸し → [docs/repo-notes.md](docs/repo-notes.md)
 - バンドルコピーの除外/包含ポリシー → [docs/bundle-policy.md](docs/bundle-policy.md)
 - インデックスと検索 → [docs/index-and-search.md](docs/index-and-search.md)
 - lockfile（`skill-tools.lock`・`--locked`・`--check-lock`） → [docs/lockfile.md](docs/lockfile.md)
 - テンプレートの導入・更新（取り込みの判定・衝突の解決・`skill-tools.templates.lock`） → [docs/templates.md](docs/templates.md)
 - スキルが必要とするスキル・フック（`needs_skills`・`needs_hooks`・`needs.skip`）と、操作ごとの扱い → [docs/needs.md](docs/needs.md)
 - 端末の設定のチェック（`doctor`）と導入時の警告 → [docs/doctor.md](docs/doctor.md)。`device-setup.yaml` の形式の正本はアンブレラの `maintenance/docs/device-setup.md`
-- 利用記録の送信（送るもの・止め方・outbox） → [docs/telemetry.md](docs/telemetry.md)。レコードの形と上限の正本は受け側の `infra/skill-tools-telemetry/lambda/handler.py`（AI-infra）
+- 利用記録の送信（送るもの・止め方・outbox）と、届いたフィードバックの読み取り（`feedback list --cloud`） → [docs/telemetry.md](docs/telemetry.md)。レコードの形と上限の正本は受け側の `infra/skill-tools-telemetry/lambda/handler.py`（AI-infra）
+
+`skill_tools/source/` を変えたら、コミットしてから、実際の GitHub に対する確認を手元で動かす（約 1 分。ホームと設定は一時フォルダに向くので、手元の環境は変わらない）。テストの GitHub は模擬なので、書庫の取得先やレート制限の実際の応答は確かめられない。レート制限に当たったときにやり直せるよう、`GITHUB_TOKEN` を渡す。毎週の定期実行はアンブレラの `skill-tools-live.yml`。
+
+```sh
+GITHUB_TOKEN="$(gh auth token)" uv run --no-project scripts/live_check.py \
+  --cli-repository "file://$(git rev-parse --show-toplevel)" --cli-ref "$(git branch --show-current)"
+```
 
 挙動を変えるコミットでは、`pyproject.toml` の `version` を手で上げ（新機能はマイナー、修正はパッチ。`HEAD` の次の版）、同じ版の見出しを [CHANGELOG.md](CHANGELOG.md) に足す。手で上げた版は pre-commit の自動パッチバンプが尊重する。docs・テスト・内部のリファクタリングだけのコミットは CHANGELOG に書かず、版はフック任せでよい。形式は CHANGELOG の冒頭と `tests/test_changelog.py`。

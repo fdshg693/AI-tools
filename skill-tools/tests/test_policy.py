@@ -64,6 +64,13 @@ def test_default_directory_pattern_covers_nested_files() -> None:
     assert policy.keep(PurePosixPath("deep/.venv/lib/x.py")) is False
 
 
+def test_only_the_changelog_of_the_skill_itself_is_excluded() -> None:
+    policy = BundlePolicy()
+    assert policy.keep(PurePosixPath("CHANGELOG.md")) is False
+    assert policy.keep(PurePosixPath("references/CHANGELOG.md")) is True
+    assert BundlePolicy(include_lines=("/CHANGELOG.md",)).keep("CHANGELOG.md") is True
+
+
 def test_gitignore_negation_restores_default_exclusion() -> None:
     policy = BundlePolicy(exclude_lines=("!.env",))
     assert policy.keep(PurePosixPath(".env")) is True

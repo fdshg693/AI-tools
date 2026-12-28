@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -492,3 +493,84 @@ def test_feedback_on_a_template_that_is_not_installed(template_project, monkeypa
     data, _ = _frontmatter(Path(out.strip()))
     assert (data["version"], data["installed_version"]) == ("1.0.0", None)
     assert project.run("feedback", "add", "nothing", "--kind", "template", "--text", "x")[0] == 2
+
+
+# --- the repository feedback was written in ---------------------------------
+
+
+def _repository(path: Path, origin: str) -> Path:
+    path.mkdir()
+    for arguments in (["init"], ["remote", "add", "origin", origin]):
+        subprocess.run(["git", "-C", str(path), *arguments], check=True, capture_output=True)
+    return path
+
+
+@pytest.fixture
+def two_repositories(env, tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch):
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        monkeypatch.delenv(name, raising=False)
+    one = _repository(tmp_path / "one", "https://token@github.com/Owner/One.git")
+    two = _repository(tmp_path / "two", "git@github.com:owner/two.git")
+    config = ["--config", str(env["config"])]
+    for cwd in (one, two, env["project"]):
+        text = f"from {cwd.name}"
+        assert main(["feedback", "add", "alpha", *config, "--text", text], cwd=cwd) == 0
+    capsys.readouterr()
+
+    def titles(cwd: Path, *args: str) -> tuple[set[str], str]:
+        assert main(["feedback", "list", *config, "--json", *args], cwd=cwd) == 0
+        out, err = capsys.readouterr()
+        return {item["title"] for item in json.loads(out)}, err
+
+    return one, two, titles
+
+
+def test_feedback_records_the_repository_it_was_written_in(env, two_repositories) -> None:
+    files = sorted(env["fb"].rglob("*-fb.md"))
+    assert {_frontmatter(path)[0]["from"] for path in files} == {"owner/one", "owner/two", None}
+    assert all("token" not in path.read_text(encoding="utf-8") for path in files)
+
+
+def test_from_keeps_the_feedback_of_one_repository(env, two_repositories) -> None:
+    one, two, titles = two_repositories
+    everything, err = titles(one)
+    assert everything == {"from one", "from two", "from project"}
+    assert "without a recorded repository" not in err
+    for cwd, value, expected in (
+        (one, ".", {"from one"}),
+        (two, ".", {"from two"}),
+        (one, "Owner/Two", {"from two"}),
+        (one, "owner/none", set()),
+    ):
+        found, err = titles(cwd, "--from", value)
+        assert found == expected
+        assert "note: 1 more without a recorded repository" in err
+    # What the other filters leave out is not counted.
+    assert titles(one, "--from", ".", "--kind", "tool") == (set(), err.partition("note:")[0])
+
+
+@pytest.mark.parametrize(
+    ("value", "message"), [(".", "no git remote named origin"), ("../up", "repo_id must look like")]
+)
+def test_from_without_a_usable_repository_lists_nothing(env, capsys, value, message) -> None:
+    _save(env, capsys, "alpha", "--text", "body")
+    argv = ["feedback", "list", "--config", str(env["config"]), "--from", value]
+    assert main(argv, cwd=env["project"]) == 2
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert message in err
+
+
+def test_the_table_shows_the_repository_and_the_fixing_version(
+    env, two_repositories, capsys
+) -> None:
+    one, _two, _titles = two_repositories
+    config = ["--config", str(env["config"])]
+    path = next(p for p in env["fb"].rglob("*-fb.md") if "owner/one" in p.read_text("utf-8"))
+    resolve = ["feedback", "resolve", str(path), *config, "--as", "fixed", "--fixed-in", "1.3.0"]
+    assert main(resolve, cwd=one) == 0
+    capsys.readouterr()
+    assert main(["feedback", "list", *config, "--from", ".", "--all"], cwd=one) == 0
+    header, row = capsys.readouterr().out.splitlines()
+    assert header.split()[-3:] == ["from", "title", "path"]
+    assert "resolved:fixed (1.3.0)  owner/one  from one" in row

@@ -104,6 +104,83 @@ def test_hand_edited_registration_blocks_remove_unless_forced(env, capsys) -> No
     assert remaining["CwdChanged"][0]["hooks"][0]["timeout"] == 1
 
 
+def test_forced_remove_warns_about_an_already_missing_file(env, capsys) -> None:
+    _, project, config = env
+    assert _run(project, config, "install", "--agent", "claude", "nested_rules") == 0
+    (project / ".claude" / "hooks" / "nested_rules.py").unlink()
+    capsys.readouterr()
+
+    assert main(["hooks", "remove", "nested_rules"], cwd=project) == 4
+    assert (
+        "managed hook file is missing: .claude/hooks/nested_rules.py (use --force to continue)"
+        in capsys.readouterr().err
+    )
+
+    assert main(["hooks", "remove", "--force", "nested_rules"], cwd=project) == 0
+    assert (
+        "managed hook file already missing: .claude/hooks/nested_rules.py"
+        in capsys.readouterr().err
+    )
+    assert _manifest(project)["hooks"] == []
+
+
+def _hook_status(project: Path, config: Path, capsys) -> dict:
+    capsys.readouterr()
+    assert main(["status", "--config", str(config), "--json"], cwd=project) == 0
+    (item,) = json.loads(capsys.readouterr().out)["scopes"][0]["hooks"]
+    return item
+
+
+def test_status_lists_a_modified_hook_file(env, capsys) -> None:
+    _, project, config = env
+    assert _run(project, config, "install", "--agent", "claude", "nested_rules") == 0
+    (project / ".claude" / "hooks" / "nested_rules.py").write_text("# edited\n", encoding="utf-8")
+
+    item = _hook_status(project, config, capsys)
+
+    assert item["state"] == "drifted"
+    assert item["modified"] == ["nested_rules.py"]
+    assert item["missing"] == []
+    assert item["detail"] == "modified: nested_rules.py"
+
+
+def test_status_names_changed_registrations_with_their_matcher(env, capsys) -> None:
+    _, project, config = env
+    assert _run(project, config, "install", "--agent", "claude", "nested_rules") == 0
+    settings = project / ".claude" / "settings.json"
+    data = _json(settings)
+    for event in ("PreToolUse", "CwdChanged"):
+        data["hooks"][event][0]["hooks"][0]["timeout"] = 1
+    settings.write_text(json.dumps(data), encoding="utf-8")
+
+    item = _hook_status(project, config, capsys)
+
+    assert item["state"] == "drifted"
+    assert item["detail"] == (
+        "registration changed or missing: "
+        ".claude/settings.json PreToolUse [Read], .claude/settings.json CwdChanged"
+    )
+
+
+@pytest.mark.parametrize("dropped", ["hook", "agent"])
+def test_status_reports_a_hook_the_catalog_no_longer_publishes(env, capsys, dropped) -> None:
+    source, project, config = env
+    assert _run(project, config, "install", "--agent", "claude", "nested_rules") == 0
+    catalog_file = source / "hooks/generated/catalog.json"
+    catalog = _json(catalog_file)
+    if dropped == "hook":
+        del catalog["hooks"][0]
+    else:
+        del catalog["hooks"][0]["agents"]["claude"]
+    catalog_file.write_text(json.dumps(catalog), encoding="utf-8")
+
+    item = _hook_status(project, config, capsys)
+
+    assert (item["id"], item["agent"]) == ("nested_rules", "claude")
+    assert item["state"] == "not-in-catalog"
+    assert item["detail"] == "the source no longer publishes this hook for this agent"
+
+
 def test_skill_operations_keep_hook_records(env, capsys) -> None:
     _, project, config = env
     manifest_file = project / ".skill-tools" / "manifest.json"
@@ -180,3 +257,39 @@ def test_interrupted_file_transaction_is_rolled_back(tmp_path: Path) -> None:
     assert (project / "keep.json").read_text(encoding="utf-8") == "old"
     assert not (project / "created.py").exists()
     assert not (project / ".skill-tools" / "transaction.json").exists()
+
+
+@pytest.mark.parametrize("scope", [(), ("--global",)])
+def test_update_to_catalog_version_2_replaces_the_commands(
+    env, isolated_home, capsys, scope: tuple[str, ...]
+) -> None:
+    source, project, config = env
+    root = isolated_home["home"] if scope else project
+    agents = "claude,codex,cursor,antigravity,copilot"
+    assert _run(project, config, "install", *scope, "--agent", agents, "nested_rules") == 0
+    path = source / "hooks/generated/catalog.json"
+    catalog = _json(path)
+    catalog["schemaVersion"] = 2
+    for hook in catalog["hooks"]:
+        for agent in hook["agents"].values():
+            agent["onError"] = "pass"
+    path.write_text(json.dumps(catalog), encoding="utf-8")
+    capsys.readouterr()
+
+    assert _run(project, config, "update", *scope) == 0
+    assert "unmanaged hook" not in capsys.readouterr().err
+
+    hooks = _json(root / ".claude/settings.json")["hooks"]
+    for event in ("PreToolUse", "CwdChanged"):
+        ((entry,),) = [group["hooks"] for group in hooks[event]]
+        assert (entry["args"][0], entry["bash"]) == ("-c", "exit 0")
+    ((entry,),) = [
+        group["hooks"] for group in _json(root / ".codex/hooks.json")["hooks"]["PreToolUse"]
+    ]
+    assert entry["command"].endswith(" || exit 1")
+    ((entry,),) = _json(root / ".cursor/hooks.json")["hooks"].values()
+    assert "exit" in entry["command"]
+
+    assert main(["hooks", "remove", *scope], cwd=project) == 0
+    for file in (".claude/settings.json", ".codex/hooks.json", ".cursor/hooks.json"):
+        assert not (root / file).exists()

@@ -9,7 +9,9 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from dataclasses import replace
+from functools import partial
 from pathlib import Path, PurePosixPath
 
 from ..catalog import discover_catalog
@@ -34,9 +36,11 @@ from ..install.upstream import (
     CONFLICT,
     DELETE,
     SAME,
+    SOURCE_CHANGES,
     SKIP_DELETED,
     SKIP_IGNORED,
     SKIP_NEW,
+    SKIP_NOTE,
     WRITE,
     EntryUpstream,
     UpstreamOptions,
@@ -47,6 +51,7 @@ from ..install.upstream import (
     source_file_path,
 )
 from ..models import CatalogError, ConfigError, InstallError, SourceError
+from ..repo_notes import SHARED_COPY, NoteWriter, is_note_path, note_selection
 from ..source import GitHubSource, LocalSource
 from .arguments import _entry_matches_source, _load_runtime_config, _source_description
 from .skills_common import _select_managed_entries
@@ -62,7 +67,7 @@ def _command_upstream(args: argparse.Namespace, cwd: Path, scope: InstallScope) 
         raise ConfigError("upstream needs skill names or --all (not both)")
     config = _load_runtime_config(args, cwd, scope=scope)
     if args.patch is not None:
-        return _command_patch(args, cwd, scope)
+        return _command_patch(args, cwd, scope, config)
     source = create_source(config)
     if not isinstance(source, LocalSource):
         raise SourceError(
@@ -72,11 +77,14 @@ def _command_upstream(args: argparse.Namespace, cwd: Path, scope: InstallScope) 
     records = {record.canonical_id: record for record in discover_catalog(source)}
     policy = load_bundle_policy(source)
     options = UpstreamOptions(
-        force=args.force, include_new=args.include_new, include_deleted=args.include_deleted
+        force=args.force,
+        include_new=args.include_new,
+        include_deleted=args.include_deleted,
+        notes=_note_writer(config, scope),
     )
     restored = _include_restored(source, policy)
 
-    def plan(entry: dict, install_dir: Path) -> EntryUpstream:
+    def plan(entry: dict, install_dir: Path, options: UpstreamOptions) -> EntryUpstream:
         record = records.get(entry["canonicalId"])
         if record is None:
             raise CatalogError(
@@ -94,13 +102,15 @@ def _command_upstream(args: argparse.Namespace, cwd: Path, scope: InstallScope) 
             restored_by_include=lambda relative, d=record.directory: restored(d, relative),
         )
 
+    plan_copy = partial(plan, options=options)
+    plan_link = partial(plan, options=_for_shared_copy(options))
     root, state_dir = scope.root, scope.state_dir
     with _project_install_lock(root, state_dir=state_dir):
         recover_transaction(root, state_dir=state_dir)
         manifest = load_project_manifest(root, state_dir=state_dir)
         targets = _targets(args, scope, manifest["entries"], source)
         copies = [entry for entry in targets if entry["mode"] == "copy"]
-        copy_plans = _plan_copies(root, copies, plan)
+        copy_plans = _plan_copies(root, copies, plan_copy)
     if not targets:
         print("(no managed skills to upstream)")
         return 0
@@ -108,10 +118,13 @@ def _command_upstream(args: argparse.Namespace, cwd: Path, scope: InstallScope) 
     link_plans: dict[Store, list[EntryUpstream]] = {}
     for store, store_paths in stores.items():
         with store.locked_manifest() as store_manifest:
-            link_plans[store] = _plan_links(store, store_manifest, store_paths, plan)
+            link_plans[store] = _plan_links(store, store_manifest, store_paths, plan_link)
     plans = [*copy_plans, *(item for group in link_plans.values() for item in group)]
     _print_plans(plans, scope, dry_run=args.dry_run)
     _stop_on_conflicts(plans)
+    _warn_published_notes(
+        action.relative for item in plans for action in item.files if action.action in (WRITE, ADD)
+    )
     print(f"source: {_source_description(source)}", file=sys.stderr)
     changing = [item for item in plans if item.changes]
     if args.dry_run or not changing:
@@ -127,7 +140,7 @@ def _command_upstream(args: argparse.Namespace, cwd: Path, scope: InstallScope) 
             manifest = load_project_manifest(root, state_dir=state_dir)
             current = {entry["installPath"]: entry for entry in manifest["entries"]}
             again = _plan_copies(
-                root, [current.get(entry["installPath"]) for entry in copies], plan
+                root, [current.get(entry["installPath"]) for entry in copies], plan_copy
             )
             _require_same(copy_plans, again)
             written += apply_upstream(
@@ -138,14 +151,36 @@ def _command_upstream(args: argparse.Namespace, cwd: Path, scope: InstallScope) 
         if not any(item.changes for item in link_plans[store]):
             continue
         with store.locked_manifest() as store_manifest:
-            again = _plan_links(store, store_manifest, store_paths, plan)
+            again = _plan_links(store, store_manifest, store_paths, plan_link)
             _require_same(link_plans[store], again)
             written += apply_upstream(
                 [item for item in again if item.changes],
                 lambda files, m=store_manifest, s=store: s.record_files_locked(m, files),
             )
-    _print_follow_up(written, [item.entry for item in changing], config)
+    _print_follow_up(written, changing, config)
     return 0
+
+
+def _note_writer(config, scope: InstallScope) -> NoteWriter:
+    if scope.is_global:
+        return NoteWriter(None, SHARED_COPY)
+    selection = note_selection(config, scope.root)
+    return NoteWriter(selection.own, selection.reason)
+
+
+def _for_shared_copy(options: UpstreamOptions) -> UpstreamOptions:
+    """For a link entry: the store's record must not hold the notes of one repository."""
+
+    return replace(options, notes=NoteWriter(None, SHARED_COPY))
+
+
+def _warn_published_notes(relatives: Iterable[str]) -> None:
+    if any(is_note_path(relative) for relative in relatives):
+        print(
+            "note: repo notes become part of the source repository; do not include secrets or "
+            "private names",
+            file=sys.stderr,
+        )
 
 
 def _plan_copies(root: Path, entries: Sequence[dict | None], plan) -> list[EntryUpstream]:
@@ -263,12 +298,16 @@ def _targets(
     return targets
 
 
-def _command_patch(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> int:
+def _command_patch(args: argparse.Namespace, cwd: Path, scope: InstallScope, config) -> int:
     """``--patch``: print or save the diff from each entry's source; nothing is written there."""
 
     if args.force:
         raise ConfigError("--patch writes nothing to the source; it does not take --force")
-    options = UpstreamOptions(include_new=args.include_new, include_deleted=args.include_deleted)
+    options = UpstreamOptions(
+        include_new=args.include_new,
+        include_deleted=args.include_deleted,
+        notes=_note_writer(config, scope),
+    )
     root, state_dir = scope.root, scope.state_dir
     with _project_install_lock(root, state_dir=state_dir):
         recover_transaction(root, state_dir=state_dir)
@@ -276,9 +315,12 @@ def _command_patch(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> 
     targets = _targets(args, scope, manifest["entries"], None)
     bases = _PatchBases(root)
     diffs: list[str] = []
+    published: list[str] = []
     for entry in targets:
         install_dir, base_hashes = _patch_location(root, entry)
-        files = bases.patch(entry, install_dir, base_hashes, options)
+        chosen = _for_shared_copy(options) if entry["mode"] == "link" else options
+        files = bases.patch(entry, install_dir, base_hashes, chosen)
+        published += [item.relative for item in files if item.diff is not None]
         name = entry["canonicalId"]
         for item in files:
             if item.diff is not None:
@@ -286,6 +328,7 @@ def _command_patch(args: argparse.Namespace, cwd: Path, scope: InstallScope) -> 
                 print(f"patch\t{name}\t{item.relative}", file=sys.stderr)
             else:
                 print(f"skip: {name}: {item.relative}: {item.skip}", file=sys.stderr)
+    _warn_published_notes(published)
     return emit_patch(diffs, args.patch, cwd)
 
 
@@ -454,7 +497,7 @@ def _print_plans(plans: Sequence[EntryUpstream], scope: InstallScope, *, dry_run
             detail = f"\t({item.detail})" if item.detail else ""
             print(f"{verb}\t{name}\t{item.relative}{detail}")
         for item in plan.files:
-            if item.action in (SKIP_DELETED, SKIP_IGNORED, SKIP_NEW):
+            if item.action in (SKIP_DELETED, SKIP_IGNORED, SKIP_NEW, SKIP_NOTE):
                 reason = _SKIP_REASONS.get(item.action, item.detail)
                 print(f"skip: {name}: {item.relative}: {reason}", file=sys.stderr)
 
@@ -490,7 +533,7 @@ def _git_toplevel(directory: Path) -> Path | None:
     return Path(result.stdout.strip())
 
 
-def _print_follow_up(written: Sequence[Path], entries: Sequence[dict], config) -> None:
+def _print_follow_up(written: Sequence[Path], plans: Sequence[EntryUpstream], config) -> None:
     if not written:
         print("nothing to write; the manifest now records the files that already match")
         return
@@ -503,12 +546,21 @@ def _print_follow_up(written: Sequence[Path], entries: Sequence[dict], config) -
     for top, count in sorted(counts.items()):
         print(f"  {count} file(s) in the git repository {top}", file=sys.stderr)
     if counts:
+        changed = [
+            is_note_path(action.relative)
+            for plan in plans
+            for action in plan.files
+            if action.action in SOURCE_CHANGES
+        ]
+        # A new version would reach every repository that has the skill.
+        bump = "" if all(changed) else "bump meta.version of the changed skills, then "
+        kept = " Repo notes alone are no reason to bump meta.version." if any(changed) else ""
         print(
-            "next: bump meta.version of the changed skills, then commit in the repository "
-            "above (for a submodule, commit there first and then update the pointer)",
+            f"next: {bump}commit in the repository above (for a submodule, commit there first "
+            f"and then update the pointer).{kept}",
             file=sys.stderr,
         )
-    _print_feedback_notes(entries, config)
+    _print_feedback_notes([plan.entry for plan in plans], config)
 
 
 def _print_feedback_notes(entries: Sequence[dict], config) -> None:

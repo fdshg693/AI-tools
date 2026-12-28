@@ -19,9 +19,17 @@ from ..install.store import Store
 from ..install.transaction import recover_transaction
 from ..models import (
     InstallError,
+    SkillBundle,
 )
 from ..projects.fleet import (
     SourceCache,
+)
+from ..repo_notes import (
+    NOTES_DIRECTORY,
+    is_note_path,
+    note_owner,
+    note_selection,
+    unknown_includes,
 )
 
 SELF_SELECTOR = "self"
@@ -51,6 +59,41 @@ def _source_and_catalog(config, sources: SourceCache | None):
         source = create_source(config)
         return source, discover_catalog(source)
     return sources.source(config), sources.catalog(config, "skills", discover_catalog)
+
+
+def warn_unknown_note_repositories(records, config, scope: InstallScope) -> None:
+    if scope.is_global:
+        return
+    for repo_id in unknown_includes(records, config):
+        print(
+            f"warning: repo_notes.include: no skill in the source has notes of {repo_id}",
+            file=sys.stderr,
+        )
+
+
+def note_omitted_repo_notes(
+    bundles: Sequence[SkillBundle], config, scope: InstallScope, *, link: bool
+) -> None:
+    """Say which skills have repo notes that a shared copy (link, ``--global``) leaves out."""
+
+    bundles = [bundle for bundle in bundles if bundle.notes]
+    if not bundles or not (link or scope.is_global):
+        return
+    if not scope.is_global:
+        selection = note_selection(config, scope.root)
+        bundles = [
+            bundle
+            for bundle in bundles
+            if any(selection.covers(note_owner(path)) for path in bundle.notes)
+        ]
+    how = "with --global" if scope.is_global else "in link mode"
+    for bundle in dict.fromkeys(bundles):
+        print(
+            f"note: the repo notes of {bundle.name} are not installed {how}; they are in the "
+            f"source at {bundle.directory}/{NOTES_DIRECTORY}/ (read them with "
+            f"`skill-tools notes show {bundle.canonical_id}`)",
+            file=sys.stderr,
+        )
 
 
 def _forget_referrers(store: Store, root: Path, install_paths: Sequence[str]) -> None:
@@ -103,10 +146,15 @@ def _managed_entries(scope: InstallScope) -> list[dict]:
 _UNMANAGED_PREVIEW = 5
 
 
-def _print_unmanaged_notice(target: Path, entry: dict, verb: str) -> None:
+def _print_unmanaged_notice(target: Path, entry: dict, verb: str, *, force: bool) -> None:
     """Announce files outside the manifest (e.g. .venv/) that go away with the directory."""
 
-    extra = unmanaged_paths(target, entry)
+    extra = [
+        path
+        for path in unmanaged_paths(target, entry)
+        # Without --force the command stops rather than lose a repo note.
+        if force or not (path == NOTES_DIRECTORY or is_note_path(path))
+    ]
     if not extra:
         return
     shown = ", ".join(extra[:_UNMANAGED_PREVIEW])

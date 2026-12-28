@@ -319,3 +319,22 @@ def test_dialogue_script_error_exit_2(isolated, capsys, tmp_path):
     path.write_text("cast: {A: ja-JP-NanamiNeural}\nlines: [{Z: x}]\n", encoding="utf-8")
     assert azspeech_cli.main(["dialogue", str(path), "--dry-run"]) == 2
     assert "cast にありません" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", [["say", "--ssml"], ["dialogue"]])
+def test_non_utf8_input_file_exit_1(configured, capsys, tmp_path, command):
+    _, requests = configured
+    path = tmp_path / "input.txt"
+    path.write_bytes("こんにちは".encode("cp932"))
+    assert azspeech_cli.main([*command, str(path)]) == 1
+    err = capsys.readouterr().err
+    assert str(path) in err
+    assert "を読めません" in err
+    assert requests == []
+
+
+def test_dialogue_dry_run_continues_with_non_utf8_config(isolated, capsys, tmp_path):
+    _, home = isolated
+    (home / "config.toml").write_bytes('region = "東日本"\n'.encode("cp932"))
+    assert azspeech_cli.main(["dialogue", str(_two_voice_script(tmp_path)), "--dry-run"]) == 0
+    assert "<speak" in capsys.readouterr().out

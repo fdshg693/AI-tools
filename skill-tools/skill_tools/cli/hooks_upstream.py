@@ -21,6 +21,7 @@ from ..config import HooksConfig, create_source
 from ..hooks.catalog import hook_catalog_path, load_hook_catalog
 from ..hooks.install import parse_agents, select_managed_hooks
 from ..hooks.registrars import RegistrationDocument
+from ..hooks.registration_records import remove_recorded
 from ..hooks.sourcemap import Sourcemap, SourcemapUnavailable, load_sourcemap
 from ..hooks.upstream import (
     SourceEdit,
@@ -103,11 +104,10 @@ def _registration_notes(root: Path, entry: dict) -> None:
         path = root / registration["file"]
         try:
             raw = path.read_bytes() if path.is_file() else None
-            found = RegistrationDocument(entry["agent"], registration["file"], raw).remove(
+            found = remove_recorded(
+                RegistrationDocument(entry["agent"], registration["file"], raw),
                 entry["hookId"],
-                registration["event"],
-                registration["matcher"],
-                registration["sha256"],
+                registration,
             )
         except (OSError, InstallError, ValueError):
             found = False

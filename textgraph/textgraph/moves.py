@@ -11,7 +11,19 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from .check import AMBIGUOUS, MOVED, SUGGESTED, Finding, posix_relpath
-from .resolve import EXACT, UNRESOLVED, FileIndex, _join, _parent, _split_target, resolve_link
+from .frontmatter import is_safe_replacement
+from .resolve import (
+    EXACT,
+    FRONTMATTER,
+    IMPLIED_SUFFIX,
+    UNRESOLVED,
+    FileIndex,
+    _join,
+    _parent,
+    _split_target,
+    resolve_link,
+    written_from,
+)
 from .scope import Scope
 
 # Written into a Markdown link as it is, any of these would end the target.
@@ -48,13 +60,13 @@ def _follow(scope: Scope, finding: Finding, destinations: Mapping[str, str]) -> 
     path_part, anchor = _split_target(finding.raw)
     if origin is None or not path_part:
         return finding
-    old = _old_target(scope, path_part, origin)
+    old = _old_target(scope, path_part, written_from(origin, finding.kind))
     if old is None:
         return finding
     new = _new_path(scope, old.path, destinations)
     if new is None:
         return finding
-    written = _write(path_part, new, source, old)
+    written = _write(path_part, new, written_from(source, finding.kind), old)
     if anchor:
         written += f"#{anchor}"
     if finding.raw.startswith("@"):
@@ -88,7 +100,7 @@ def _old_target(scope: Scope, path_part: str, origin: str) -> _Target | None:
 
 
 def _hits(path: str, files: FileIndex) -> bool:
-    return path in files or path in files.dirs or f"{path}.md" in files
+    return path in files or path in files.dirs or f"{path}{IMPLIED_SUFFIX}" in files
 
 
 def _new_path(scope: Scope, old: str, destinations: Mapping[str, str]) -> str | None:
@@ -97,9 +109,10 @@ def _new_path(scope: Scope, old: str, destinations: Mapping[str, str]) -> str | 
     before, after = scope.before.files, scope.after.files
     if old in before:
         return old if old in after else destinations.get(old)
-    if f"{old}.md" in before:
-        new = f"{old}.md" if f"{old}.md" in after else destinations.get(f"{old}.md")
-        return None if new is None else new.removesuffix(".md")
+    page = f"{old}{IMPLIED_SUFFIX}"
+    if page in before:
+        new = page if page in after else destinations.get(page)
+        return None if new is None else new.removesuffix(IMPLIED_SUFFIX)
     if old not in before.dirs or old in after.dirs:
         return old
     # A directory moved when everything that was moved out of it kept its
@@ -128,6 +141,9 @@ def _write(path_part: str, new: str, source: str, old: _Target) -> str:
 
 
 def _is_safe(scope: Scope, finding: Finding, written: str, new: str, old: _Target) -> bool:
+    if finding.kind == FRONTMATTER:
+        # It is read from the root only, and ends where YAML says.
+        return is_safe_replacement(finding.raw, written)
     if finding.kind != "wiki" and _NEEDS_BRACKETS & (set(written) - set(finding.raw)):
         return False
     if not old.from_root:

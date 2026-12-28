@@ -129,6 +129,8 @@ install_skills:
 
 使い方のフィードバック（`feedback add`）の保存先は `fb.path` です。checkout または editable install（隣に `pyproject.toml` がある）では `<skill-tools プロジェクト>/fb`、wheel などで `pyproject.toml` が同梱されないときは OS キャッシュ領域の `skill-tools/fb`（`SKILL_TOOLS_HOME` を含む）が既定です。優先順は環境変数 `SKILL_TOOLS_FB_DIR`、設定の `fb.path`、既定値です。設定ファイル内の相対パスは、その設定ファイルのあるディレクトリ基準で解決します（`index.path` と同じ）。実行ログの `logs/` とは別のディレクトリです。
 
+既定の保存先は全プロジェクトで共通です。FB ファイルの `from` に、書いたリポジトリの [`repo_id`](#repo_id) が残るので、`feedback list --from .` で今いるリポジトリの分だけを見られます。新しいスキルの申請（[proposals.md](proposals.md)）も、このフォルダの `proposals/` に入ります。
+
 `source.type: local` のファイル一覧は `git ls-files --cached --others --exclude-standard` で取得します。チェックアウト済みのサブモジュールは、その中でも同じ `git ls-files` を実行し、サブモジュールのパスの下のファイルとして数えます（未初期化のサブモジュールの中身は見えません。アンブレラでは `just sub-init` を先に実行します）。対象が git 管理下でない（`.git` が無い、git が使えない等）場合はディレクトリ走査へフォールバックし、その際は `.git` / `.venv` / `venv` / `node_modules` / `__pycache__` / `.mypy_cache` / `.pytest_cache` / `.ruff_cache` / `.tox` / `.codegraph` / `.pnpm-store` / `.turbo` / `.next` / `.astro` を除外します。フォールバックは gitignore を解釈しないため、fingerprint 計算（`index build` など）が git 管理下より遅くなります。`config show` は fingerprint を再計算しません。
 
 ## グローバル設定だけで読むキー
@@ -140,25 +142,60 @@ projects:
   record: false
 ```
 
-`telemetry`（`enabled`・`user`・`endpoint`）は、利用記録を収集 API へ送るかどうかと、付けるユーザー名・送信先です。**既定で有効**です。送る内容・止め方・環境変数は [telemetry.md](telemetry.md)。`config show` が `telemetry.enabled: true (default)` のように値と根拠を出します。旧版が止まらないよう、`config init` はこのキーを書き出しません。
+`telemetry`（`enabled`・`user`・`endpoint`・`fetch_feedback`・`my_installs`）は、利用記録を収集 API へ送るかどうかと、付けるユーザー名・送信先、`feedback list` で届いたフィードバックも読むかどうかと、そのうち自分のものとみなす端末です。**既定では送らず**、`enabled: true` を書いたときだけ送ります。`user` を書かないと、フィードバックには Git の名前が付きます（`user: ""` で匿名）。送る内容・止め方・環境変数は [telemetry.md](telemetry.md)。`config show` が `telemetry.enabled: false (default)` のように値と根拠を出します。旧版が止まらないよう、`config init` はこのキーを書き出しません。
 
 ```yaml
 telemetry:
-  enabled: false
+  enabled: true
 ```
 
 `doctor`（`profile`・`skip`）は、`skill-tools doctor` と導入時の警告がこの端末で何を調べるかです。`--config`・`SKILL_TOOLS_CONFIG` を使っても、グローバル設定のファイルから読みます。書き方は [doctor.md](doctor.md#端末側の設定)。`config show` が `doctor.profile`・`doctor.skip` を出し、`config init` はこのキーを書き出しません。
 
 この 3 つのキーは**グローバル設定でだけ**読みます。プロジェクトの `skill-tools.yaml`・`--config`・`SKILL_TOOLS_CONFIG` に書いた `projects:`・`telemetry:`・`doctor:` は警告を出して無視します。設定のトップレベルの未知のキーは `ConfigError`（終了コード `2`）になるので、この版で足したキーをコミットされ得るプロジェクトの設定に書くと、旧版の skill-tools がそのプロジェクトで全コマンドを止めてしまうためです。
 
-| キー              | 足した版 | 旧版での扱い                                                                                       |
-| ----------------- | -------- | -------------------------------------------------------------------------------------------------- |
-| `projects.record` | 0.9.0    | グローバル設定にあると旧版は全コマンドが終了コード `2`。旧版に戻すときはグローバル設定から消す     |
-| `lockfile`        | 0.10.0   | プロジェクトの設定にでも書けるキー（下記）。書いたプロジェクトでは旧版の全コマンドが終了コード `2` |
-| `telemetry`       | 0.20.0   | グローバル設定にあると旧版は全コマンドが終了コード `2`。旧版に戻すときはグローバル設定から消す     |
-| `doctor`          | 0.21.0   | グローバル設定にあると旧版は全コマンドが終了コード `2`。先に skill-tools を更新してから書く        |
-| `needs`           | 0.28.0   | プロジェクトの設定にでも書けるキー（下記）。書いたプロジェクトでは旧版の全コマンドが終了コード `2` |
-| `sync.update`     | 0.11.0   | プロジェクトの設定にでも書けるキー（下記）。書いたプロジェクトでは旧版の全コマンドが終了コード `2` |
+| キー                       | 足した版 | 旧版での扱い                                                                                       |
+| -------------------------- | -------- | -------------------------------------------------------------------------------------------------- |
+| `projects.record`          | 0.9.0    | グローバル設定にあると旧版は全コマンドが終了コード `2`。旧版に戻すときはグローバル設定から消す     |
+| `lockfile`                 | 0.10.0   | プロジェクトの設定にでも書けるキー（下記）。書いたプロジェクトでは旧版の全コマンドが終了コード `2` |
+| `telemetry`                | 0.20.0   | グローバル設定にあると旧版は全コマンドが終了コード `2`。旧版に戻すときはグローバル設定から消す     |
+| `telemetry.fetch_feedback` | 0.35.0   | グローバル設定にあると旧版は全コマンドが終了コード `2`。先に skill-tools を更新してから書く        |
+| `telemetry.my_installs`    | 0.47.0   | グローバル設定にあると旧版は全コマンドが終了コード `2`。先に skill-tools を更新してから書く        |
+| `doctor`                   | 0.21.0   | グローバル設定にあると旧版は全コマンドが終了コード `2`。先に skill-tools を更新してから書く        |
+| `needs`                    | 0.28.0   | プロジェクトの設定にでも書けるキー（下記）。書いたプロジェクトでは旧版の全コマンドが終了コード `2` |
+| `repo_id`                  | 0.37.0   | プロジェクトの設定に書くキー（下記）。書いたプロジェクトでは旧版の全コマンドが終了コード `2`       |
+| `repo_notes`               | 0.44.0   | プロジェクトの設定にでも書けるキー（下記）。書いたプロジェクトでは旧版の全コマンドが終了コード `2` |
+| `sync.update`              | 0.11.0   | プロジェクトの設定にでも書けるキー（下記）。書いたプロジェクトでは旧版の全コマンドが終了コード `2` |
+
+## repo_id
+
+`repo_id` は、プロジェクトのリポジトリを指す名前です。clone や worktree の場所、端末が違っても同じ値になります。試験的な機能で、形は今後変わることがあります。
+
+書かなければ `origin` の URL から作ります。github.com なら `owner/repo`、ほかのホストなら `host/owner/repo` で、すべて小文字です。https と ssh で同じ値になり、URL のユーザー名・トークン・ポートは入りません。サブモジュールの中では、サブモジュールの `origin` を使います。`origin` が無い、ローカルのパスを指す、使えない文字を含むときは「無し」になります。
+
+```yaml
+repo_id: example/my-app
+```
+
+- 書くのは、`origin` が無い・fork で値が変わる・ssh の `Host` の別名を使っている・本当の名前を出したくない、などのときです。`/` で区切った 2 つ以上の要素で書き、使える文字は英数字と `.`・`_`・`-` です（大文字は小文字にします）。
+- 読むのは、プロジェクトの `skill-tools.yaml` と `--config`・`SKILL_TOOLS_CONFIG` のファイルだけです。全プロジェクトが同じ名前になるのを防ぐため、グローバル設定に書くと終了コード `2` で止まります。
+- ほかの設定と同じく、プロジェクトのルートで実行したときだけ効きます。サブフォルダで実行すると `skill-tools.yaml` を読まず、`origin` から作った値になります。
+- `config show` が `repo_id: owner/repo (origin)` のように、値と根拠を出します。
+
+## repo_notes
+
+スキルのフォルダの `repo-notes/<repo_id>/` には、そのリポジトリで使って分かったこと（リポジトリごとのメモ）が Markdown で入っていることがあります。`skills install` などは、既定では自分の [`repo_id`](#repo_id) の分だけを入れます。ほかのリポジトリの分も入れるときに `repo_notes.include` を書きます。メモを使ってよい場面と書き方は [repo-notes.md](repo-notes.md)。試験的な機能です。
+
+```yaml
+repo_notes:
+  include:
+    - example/other-app # ほかのリポジトリの repo_id。"*" は全部
+```
+
+- 変えた後は、次の `skills update` でメモが増減します（`repo note added:` のように、スキル本体の変更と分けて出ます）。メモだけの変更では、スキルの版は変わりません。
+- グローバル設定にも書けます。プロジェクトの一覧があれば、連結せずに置き換えます。どのスキルにもメモが無い `repo_id` を書くと警告します（打ち間違いを見つけるため）。
+- `--mode link` と `--global` では、メモを入れません。1 つのコピーを複数のリポジトリで使うためです。省いたスキルを `note:` で知らせます。本文は `notes show <skill>` で読めます。
+- 自分の `repo_id` が決まらないときは、`include` の分だけを入れます。実行した場所で読まない `skill-tools.yaml`（サブフォルダで実行したときの、リポジトリのルートのもの。`--config` を付けたときの、プロジェクトのもの）に `repo_id` があるときも、決まらない扱いにします。別名で隠した名前を、`origin` から取って使わないためです。
+- `config show` が `repo_notes.include:` に解決結果を出します。
 
 ## lockfile
 
@@ -189,6 +226,6 @@ sync:
 
 ## `repo-tools.yaml` の `description` locator
 
-source の `repo-tools.yaml` の各エントリは、`description` にそのツールの概要の取得元を `<repo相対path>[#<dotted key>]` の1文字列で書けます（例: `tools/llm/aim/pyproject.toml#project.description`）。path は `repo-tools.yaml` からの相対で、`install` と同じ基準です。形式は拡張子で決まり、`.toml` / `.json` / `.yaml` / `.yml` は `#key` が必須でその値を、それ以外はプレーンテキストとして最初の見出し行（先頭の YAML frontmatter は読み飛ばす）を概要にします。`#key` はドット区切りでテーブルや配列を辿れます。locator 未指定のエントリは概要を空で表示し、ファイル・key・型が壊れているときは `tools list` がエラーで止まります。
+source の `repo-tools.yaml` の各エントリは、`description` にそのツールの概要の取得元を `<repo相対path>[#<dotted key>]` の1文字列で書けます（例: `tools/llm/imagegen/pyproject.toml#project.description`）。path は `repo-tools.yaml` からの相対で、`install` と同じ基準です。形式は拡張子で決まり、`.toml` / `.json` / `.yaml` / `.yml` は `#key` が必須でその値を、それ以外はプレーンテキストとして最初の見出し行（先頭の YAML frontmatter は読み飛ばす）を概要にします。`#key` はドット区切りでテーブルや配列を辿れます。locator 未指定のエントリは概要を空で表示し、ファイル・key・型が壊れているときは `tools list` がエラーで止まります。
 
 設定例は [skill-tools.yaml.example](../skill-tools.yaml.example) を参照してください。

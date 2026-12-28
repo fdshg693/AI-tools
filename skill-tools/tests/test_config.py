@@ -465,9 +465,10 @@ def test_hooks_destination_is_checked_before_separators_are_replaced(
 
 
 @pytest.mark.parametrize("key", ["destination", "global_destination"])
-def test_hooks_destination_without_parts_raises_index_error(tmp_path: Path, key: str) -> None:
-    with pytest.raises(IndexError):
+def test_hooks_destination_without_parts_overlaps_metadata(tmp_path: Path, key: str) -> None:
+    with pytest.raises(ConfigError) as caught:
         _load_claude_hooks(tmp_path, f"{{{key}: '.'}}")
+    assert f"hooks.agents.claude.{key} overlaps metadata" in str(caught.value)
 
 
 @pytest.mark.parametrize(

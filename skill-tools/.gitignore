@@ -19,3 +19,8 @@ __pycache__/
 .astro/
 *.egg-info/
 .env
+
+# スキルの repo-notes/（リポジトリごとのメモ）。0.43.x 以前の skill-tools は、この行が無いと
+# 全リポジトリのメモを配る。新しい版はこの行をメモにだけ効かせない。行を消さず、書き方も
+# 変えない（docs/bundle-policy.md）。
+repo-notes/

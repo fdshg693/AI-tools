@@ -12,6 +12,8 @@ from ..catalog import discover_catalog, select_records
 from ..config import create_source
 from ..install.installer import execute_install
 from ..hooks.install import parse_agents
+from ..install.manifest_entries import bundle_file_hashes
+from ..install.note_guard import refuse_unsaved_notes, unsaved_notes
 from ..install.plan import InstallPlan, build_plan, check_plan, check_targets, plan_items
 from ..install.scope import (
     InstallScope,
@@ -34,6 +36,7 @@ from ..models import (
 from ..needs.check import InstalledSkill, installed_skills
 from ..needs.closure import new_placement
 from ..projects.report import count_current
+from ..repo_notes import project_records
 from ..source import display_skill_path
 from .arguments import (
     _load_runtime_config,
@@ -50,7 +53,14 @@ from .needs_install import (
     warn_left_out,
 )
 from .recording import SkillChange, record_skill_changes
-from .skills_common import SELF_SELECTOR, _forget_referrers, _managed_entries, _version_column
+from .skills_common import (
+    SELF_SELECTOR,
+    _forget_referrers,
+    _managed_entries,
+    _version_column,
+    note_omitted_repo_notes,
+    warn_unknown_note_repositories,
+)
 
 
 def _command_list(args: argparse.Namespace, cwd: Path) -> int:
@@ -87,6 +97,9 @@ def _command_install(args: argparse.Namespace, cwd: Path, scope: InstallScope) -
     agents = None if args.agent is None else parse_agents(args.agent, config.hooks)
     source = create_source(config)
     records = discover_catalog(source)
+    warn_unknown_note_repositories(records, config, scope)
+    if mode == "copy":
+        records = project_records(records, config, scope)
     selected = _select_bundles(source, config, args.skills, records)
     targets = tuple(args.target.split(",")) if args.target is not None else None
     check_targets(config, targets)
@@ -201,9 +214,10 @@ def _plan_install(
 def _show_plan(
     scope: InstallScope, config, source, plan: Sequence[InstallPlan], mode: str, dry_run: bool
 ) -> None:
-    """Print a validated plan, and refuse a destination inside the link store."""
+    """Print a validated plan; refuse a destination inside the link store or one with unsaved notes."""
 
     store = Store.from_config(config)
+    _refuse_replacing_notes(scope, source, plan, mode)
     for item in plan:
         action = "would install" if dry_run else "install"
         path = display_skill_path(item.bundle.canonical_id, source.descriptor)
@@ -228,11 +242,30 @@ def _show_plan(
                 f"{action}\t{path}\t{item.bundle.canonical_id}"
                 f"\t{item.target_name}\t{relative_target}{version}{suffix}"
             )
+    note_omitted_repo_notes([item.bundle for item in plan], config, scope, link=mode == "link")
     if not scope.is_global:
         _warn_about_global_duplicates(config, plan)
     if mode == "link":
         for item in plan:
             store.ensure_outside(item.target.parent, "skill destination")
+
+
+def _refuse_replacing_notes(
+    scope: InstallScope, source, plan: Sequence[InstallPlan], mode: str
+) -> None:
+    replaced = [item for item in plan if os.path.lexists(item.target)]
+    if not replaced:
+        return
+    entries = load_project_manifest(scope.root, state_dir=scope.state_dir)["entries"]
+    recorded = {entry["installPath"].casefold(): entry["files"] for entry in entries}
+    for item in replaced:
+        files = recorded.get(item.target.relative_to(scope.root).as_posix().casefold(), {})
+        if unsaved_notes(item.target, files, {}):
+            incoming = {} if mode == "link" else bundle_file_hashes(source, item.bundle)
+            # `skills upstream` works on managed skills only.
+            managed = files and not scope.is_global
+            skill = item.bundle.canonical_id if managed else None
+            refuse_unsaved_notes(item.target, files, incoming, skill=skill)
 
 
 def _apply_install(
