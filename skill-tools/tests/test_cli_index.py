@@ -489,7 +489,7 @@ def test_build_index_rebuilds_when_only_an_install_command_changed(
     assert main(build, cwd=tmp_path, embedder=embedder) == 0
     capsys.readouterr()
 
-    registry = source / "repo-tools.yaml"
+    registry = source / "registry" / "repo-tools.yaml"
     registry.write_text(
         registry.read_text(encoding="utf-8").replace(
             "uv tool install --editable tools/beta-tool", "pnpm add -g tools/beta-tool"

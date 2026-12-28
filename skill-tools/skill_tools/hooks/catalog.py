@@ -1,12 +1,12 @@
 """Read the distributable hook catalog announced by repo-hooks.yaml.
 
-``repo-hooks.yaml`` at the source root only names where the generated hook
-catalog lives (agent-tooling's builder writes it from each scenario's
-``hook.yaml``). This module reads that entry point and the catalog through the
-configured ``CatalogSource``, so a local clone and a GitHub source both work
-without walking the tree. Validation is strict because Step 4 installs from
-these records: unknown keys, unsafe paths, and files missing from the source
-are errors. A source without ``repo-hooks.yaml`` simply has no hooks.
+``registry/repo-hooks.yaml`` only names where the generated hook catalog lives
+(agent-tooling's builder writes it from each scenario's ``hook.yaml``). This
+module reads that entry point and the catalog through the configured
+``CatalogSource``, so a local clone and a GitHub source both work without
+walking the tree. Validation is strict because Step 4 installs from these
+records: unknown keys, unsafe paths, and files missing from the source are
+errors. A source without ``registry/repo-hooks.yaml`` simply has no hooks.
 
 The hook catalog is independent of the skill catalog: ``hooks``, ``status``,
 ``projects report``, and ``feedback add`` load it, and a broken hook catalog

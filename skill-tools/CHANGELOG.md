@@ -8,6 +8,12 @@ skill-tools の利用者から見た変更の記録。形は [Keep a Changelog](
 - 内部のリファクタリングは載せない。
 - 0.8.4 より前の変更は `git log -- skill-tools`（[AI-tools](https://github.com/fdshg693/AI-tools)）を参照。
 
+## 0.49.0 - 2026-12-29
+
+### Removed
+
+- source の SSOT yaml（`ai-tools.yaml`・`repo-tools.yaml`・`repo-hooks.yaml`・`repo-templates.yaml`・`device-setup.yaml`）を、source のルートから読まなくなった。`registry/<name>` だけを読む。**`registry/` ができた 2026-11-10 より前のコミットを source に固定していると読めないので、新しいコミットに変える。** yaml をルートに置いている自作の source は、`registry/` に移す。
+
 ## 0.48.2 - 2026-12-28
 
 ### Fixed

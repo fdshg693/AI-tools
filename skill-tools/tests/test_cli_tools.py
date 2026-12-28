@@ -62,7 +62,7 @@ def test_list_tools_fails_on_a_broken_description_locator(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], make_repo, write_config
 ) -> None:
     source = make_repo(tmp_path / "source")
-    (source / "repo-tools.yaml").write_text(
+    (source / "registry" / "repo-tools.yaml").write_text(
         "tools:\n"
         "  alpha-tool:\n"
         "    path: tools/alpha-tool\n"
@@ -188,7 +188,7 @@ def test_list_tools_json_marks_non_editable_tools(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], make_repo, write_config
 ) -> None:
     source = make_repo(tmp_path / "source")
-    (source / "repo-tools.yaml").write_text(MIXED_TOOLS, encoding="utf-8")
+    (source / "registry" / "repo-tools.yaml").write_text(MIXED_TOOLS, encoding="utf-8")
     config = write_config(tmp_path / "cfg.yaml", source, tmp_path / "index.json")
 
     assert main(["tools", "list", "--config", str(config), "--json"], cwd=tmp_path) == 0
@@ -216,7 +216,7 @@ def test_reinstall_skips_editable_tools_and_runs_the_rest(
     write_config,
 ) -> None:
     source = make_repo(tmp_path / "source")
-    (source / "repo-tools.yaml").write_text(MIXED_TOOLS, encoding="utf-8")
+    (source / "registry" / "repo-tools.yaml").write_text(MIXED_TOOLS, encoding="utf-8")
     config = write_config(tmp_path / "cfg.yaml", source, tmp_path / "index.json")
     calls: list[tuple[tuple[str, ...], Path]] = []
 
@@ -285,7 +285,7 @@ def test_reinstall_dry_run_runs_nothing(
     write_config,
 ) -> None:
     source = make_repo(tmp_path / "source")
-    (source / "repo-tools.yaml").write_text(MIXED_TOOLS, encoding="utf-8")
+    (source / "registry" / "repo-tools.yaml").write_text(MIXED_TOOLS, encoding="utf-8")
     config = write_config(tmp_path / "cfg.yaml", source, tmp_path / "index.json")
 
     def fail_install(*args, **kwargs):
@@ -308,7 +308,7 @@ def test_reinstall_prints_the_git_status_of_the_tool_path(
     import subprocess
 
     source = make_repo(tmp_path / "source")
-    (source / "repo-tools.yaml").write_text(MIXED_TOOLS, encoding="utf-8")
+    (source / "registry" / "repo-tools.yaml").write_text(MIXED_TOOLS, encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(source)], check=True)
     (source / "tools" / "beta-tool" / "edited.txt").write_text("x", encoding="utf-8")
     config = write_config(tmp_path / "cfg.yaml", source, tmp_path / "index.json")

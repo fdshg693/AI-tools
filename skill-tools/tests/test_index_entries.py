@@ -68,8 +68,8 @@ def test_tool_entry_uses_the_readme_for_lexical_text_only(repo: Path) -> None:
 
 
 def test_missing_registries_are_silent(repo: Path) -> None:
-    (repo / "repo-tools.yaml").unlink()
-    (repo / "repo-hooks.yaml").unlink()
+    (repo / "registry" / "repo-tools.yaml").unlink()
+    (repo / "registry" / "repo-hooks.yaml").unlink()
     entries, skipped = collect_entries(LocalSource(repo))
     assert {entry.kind for entry in entries} == {"skill"}
     assert skipped == ()
@@ -89,7 +89,7 @@ def test_an_unreadable_catalog_skips_only_its_kind(repo: Path) -> None:
 
 
 def test_a_broken_skill_catalog_still_raises(repo: Path) -> None:
-    (repo / "ai-tools.yaml").write_text("tools: []\n", encoding="utf-8")
+    (repo / "registry" / "ai-tools.yaml").write_text("tools: []\n", encoding="utf-8")
     with pytest.raises(CatalogError):
         collect_entries(LocalSource(repo))
 

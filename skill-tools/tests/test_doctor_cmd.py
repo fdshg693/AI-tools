@@ -65,7 +65,6 @@ def env(tmp_path, isolated_home, make_repo, make_hook_repo, monkeypatch):
     monkeypatch.delenv("ALPHA_API_KEY", raising=False)
     monkeypatch.setattr(device_module, "managed_settings_dir", lambda: tmp_path / "managed")
     source = make_hook_repo(make_repo(tmp_path / "source"))
-    (source / "registry").mkdir()
     (source / "registry/device-setup.yaml").write_text(REGISTRY, encoding="utf-8")
     project = tmp_path / "project"
     project.mkdir()

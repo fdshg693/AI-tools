@@ -1,5 +1,7 @@
 from pathlib import Path, PurePosixPath
 
+import pytest
+from skill_tools.models import CatalogError
 from skill_tools.registry import registry_file
 from skill_tools.repo_tools import load_repo_tools
 from skill_tools.source import LocalSource
@@ -27,7 +29,8 @@ def test_registry_dir_is_preferred_over_root(tmp_path: Path) -> None:
     assert [tool.key for tool in load_repo_tools(source)] == ["beta"]
 
 
-def test_root_file_is_the_fallback(tmp_path: Path) -> None:
+def test_root_only_file_is_not_read(tmp_path: Path) -> None:
     source = _repo(tmp_path, root_file=True, registry_file_=False)
-    assert registry_file(source, "repo-tools.yaml") == PurePosixPath("repo-tools.yaml")
-    assert [tool.key for tool in load_repo_tools(source)] == ["alpha"]
+    assert registry_file(source, "repo-tools.yaml") == PurePosixPath("registry/repo-tools.yaml")
+    with pytest.raises(CatalogError, match="could not read repo-tools.yaml"):
+        load_repo_tools(source)

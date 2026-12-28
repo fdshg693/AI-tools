@@ -35,8 +35,8 @@ def load_entries(source: LocalSource):
 
 def make_source(tmp_path: Path) -> LocalSource:
     root = tmp_path / "source"
-    root.mkdir()
-    (root / "ai-tools.yaml").write_text(
+    (root / "registry").mkdir(parents=True)
+    (root / "registry" / "ai-tools.yaml").write_text(
         "tools:\n  cursor:\n    plugins:\n      - path: plugin\n        kind: plugin\n        skills_layout: direct\n",
         encoding="utf-8",
     )

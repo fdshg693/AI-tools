@@ -1,9 +1,9 @@
 ---
 type: Plan
-status: ready
+status: implementing-in-progress
 steps:
-  skill-tools: todo
-  agents-rules: todo
+  skill-tools: done
+  agents-rules: in-progress
   wrap-up: todo
 ---
 
@@ -37,7 +37,7 @@ steps:
 
 - 変更: `skill-tools/skill_tools/registry.py` — ルートへの切り替えと、その説明を消す
 - 変更: `skill-tools/skill_tools/hooks/catalog.py` — 冒頭の「at the source root」の説明
-- 変更: `skill-tools/tests/` — `conftest.py`・`test_registry.py`・`test_cli_index.py`・`test_cli_tools.py`・`test_fb.py`・`test_hooks_catalog.py`・`test_index_entries.py`・`test_index_search.py`・`test_needs.py`・`test_repo_tools.py`・`test_source_catalog.py` の置き場所を `registry/` にする
+- 変更: `skill-tools/tests/` — `conftest.py`・`test_registry.py`・`test_cli_index.py`・`test_cli_tools.py`・`test_fb.py`・`test_hooks_catalog.py`・`test_index_entries.py`・`test_index_search.py`・`test_needs.py`・`test_doctor_cmd.py`・`test_repo_tools.py`・`test_source_catalog.py` の置き場所を `registry/` にする
 - 変更: `skill-tools/README.md`、`_plugin/my-tools/skills/skill-tools-cli/SKILL.md` — 「無ければルート」の記述
 - 変更: `skill-tools/pyproject.toml`・`skill-tools/CHANGELOG.md` — マイナーを上げ、`Removed` に書く
 - 変更: `plans/skill-tools-1-0/06-release-1-0.md` — 2 週間を数え始める版と日付
@@ -82,6 +82,10 @@ steps:
 - 全体のテストは `skill-tools` で 1 回 4 分強かかる。ファイルを分けて並列に実行する。
 - 最後に、手元の source で `skill-tools skills list`・`hooks list`・`tools list` が動くことを確かめる。
 - コミットは `skill-tools`・`agents-rules` の順に 1 つずつ。`steps` もこの単位で更新する。
+
+## 計画との差分
+
+- `test_doctor_cmd.py` も直した。共通の source に `registry/` ができ、このテストの `mkdir` が重複して失敗したため。
 
 ## 報告事項
 

@@ -589,7 +589,7 @@ def test_hooks_install_names_the_skill_it_is_for(env) -> None:
 
 
 def test_hooks_install_works_without_a_readable_skill_catalog(env) -> None:
-    (env.source / "ai-tools.yaml").write_text("tools: 1\n", encoding="utf-8")
+    (env.source / "registry" / "ai-tools.yaml").write_text("tools: 1\n", encoding="utf-8")
     env.ok("hooks", "install", "--agent", "claude", "nested_rules")
     assert env.managed() == {"nested_rules"}
 
