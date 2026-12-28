@@ -59,13 +59,37 @@ def test_cursor_is_opt_in(repo: Path) -> None:
     assert not (repo / ".clinerules").exists()
 
 
+CUSTOM_OUTPUT_YAML = "tools:\n  cline:\n    rules_from_agents_md:\n      output_dir: custom/cline\n"
+
+
 def test_output_dir_from_ai_tools_yaml(repo: Path) -> None:
-    (repo / "ai-tools.yaml").write_text(
-        "tools:\n  cline:\n    rules_from_agents_md:\n      output_dir: custom/cline\n",
-        encoding="utf-8",
-    )
+    (repo / "registry").mkdir()
+    (repo / "registry" / "ai-tools.yaml").write_text(CUSTOM_OUTPUT_YAML, encoding="utf-8")
     assert main(["--repo-root", str(repo), "-t", "cline", "-q"]) == 0
     assert (repo / "custom" / "cline" / "root.md").is_file()
+
+
+def test_root_ai_tools_yaml_is_not_used_for_output_dir(repo: Path) -> None:
+    (repo / "ai-tools.yaml").write_text(CUSTOM_OUTPUT_YAML, encoding="utf-8")
+    assert main(["--repo-root", str(repo), "-t", "cline", "-q"]) == 0
+    assert (repo / ".clinerules" / "root.md").is_file()
+    assert not (repo / "custom").exists()
+
+
+def test_repo_root_discovery_uses_only_registry_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "registry").mkdir()
+    (tmp_path / "registry" / "ai-tools.yaml").write_text("tools: {}\n", encoding="utf-8")
+    inner = tmp_path / "inner"
+    inner.mkdir()
+    (inner / "ai-tools.yaml").write_text("tools: {}\n", encoding="utf-8")
+    (inner / "AGENTS.md").write_text("inner rules\n", encoding="utf-8")
+    monkeypatch.chdir(inner)
+
+    assert main(["-t", "cline", "-q"]) == 0
+    assert (tmp_path / ".clinerules" / "inner.md").is_file()
+    assert not (inner / ".clinerules").exists()
 
 
 def test_output_dir_requires_single_target(repo: Path, tmp_path: Path) -> None:

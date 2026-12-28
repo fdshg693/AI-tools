@@ -3,8 +3,8 @@ type: Plan
 status: implementing-in-progress
 steps:
   skill-tools: done
-  agents-rules: in-progress
-  wrap-up: todo
+  agents-rules: done
+  wrap-up: in-progress
 ---
 
 # SSOT yaml を `registry/` からだけ読む 実装プラン
