@@ -14,9 +14,7 @@ import yaml
 from .targets import Target, output_name, render
 
 IGNORED_DIR_NAMES = {".git", "node_modules", ".venv", "__pycache__"}
-CONFIG_FILE_NAME = "ai-tools.yaml"
-# registry/ai-tools.yaml is preferred; a root ai-tools.yaml is the older layout.
-CONFIG_CANDIDATES = (f"registry/{CONFIG_FILE_NAME}", CONFIG_FILE_NAME)
+CONFIG_PATH = "registry/ai-tools.yaml"
 
 
 class GenerateError(RuntimeError):
@@ -38,16 +36,16 @@ class Planned:
 
 
 def find_repo_root(start: Path) -> Path:
-    """Walk up from ``start`` to the nearest dir with ``.git`` (then ``ai-tools.yaml``)."""
+    """Walk up from ``start`` to the nearest dir with ``.git`` (then ``registry/ai-tools.yaml``)."""
 
     start = start.resolve()
     candidates = [start, *start.parents]
-    for marker in (".git", *CONFIG_CANDIDATES):
+    for marker in (".git", CONFIG_PATH):
         for directory in candidates:
             if (directory / marker).exists():
                 return directory
     raise GenerateError(
-        f"{start} から親を辿っても .git / {CONFIG_FILE_NAME} が見つかりません。"
+        f"{start} から親を辿っても .git / {CONFIG_PATH} が見つかりません。"
         "--repo-root でリポジトリルートを指定してください。"
     )
 
@@ -88,12 +86,10 @@ def _excluded(rel_path: str, excludes: list[str]) -> bool:
 
 
 def configured_output_dir(repo_root: Path, target: Target) -> str:
-    """Return ``output_dir`` from ai-tools.yaml when present, else the target default."""
+    """Return ``output_dir`` from registry/ai-tools.yaml when present, else the target default."""
 
-    config_path = next(
-        (repo_root / name for name in CONFIG_CANDIDATES if (repo_root / name).is_file()), None
-    )
-    if config_path is None:
+    config_path = repo_root / CONFIG_PATH
+    if not config_path.is_file():
         return target.default_output_dir
     data: Any = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
     tool_key, section_key = target.config_key

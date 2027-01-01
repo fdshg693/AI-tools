@@ -280,7 +280,7 @@ def test_broken_hooks_file_still_saves_skill_feedback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, make_repo, write_config
 ) -> None:
     source, config, fb_dir = _prepare(tmp_path, monkeypatch, make_repo, write_config)
-    (source / "repo-hooks.yaml").write_text("catalog: [\n", encoding="utf-8")
+    (source / "registry" / "repo-hooks.yaml").write_text("catalog: [\n", encoding="utf-8")
 
     code = main(
         ["feedback", "add", "--config", str(config), "alpha", "--text", "still saved"],
@@ -352,7 +352,7 @@ def test_broken_hook_catalog_only_stops_kind_hook(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, make_repo, write_config
 ) -> None:
     source, config, fb_dir = _prepare(tmp_path, monkeypatch, make_repo, write_config)
-    (source / "repo-hooks.yaml").write_text("catalog: [\n", encoding="utf-8")
+    (source / "registry" / "repo-hooks.yaml").write_text("catalog: [\n", encoding="utf-8")
     command = ["feedback", "add", "--config", str(config)]
 
     assert main([*command, "nested_rules", "--kind", "hook", "--text", "x"], cwd=tmp_path) == 2
@@ -375,7 +375,7 @@ def _add_tool(source: Path, name: str) -> None:
         f'[project]\nname = "{name}"\nversion = "0.1.0"\n',
         encoding="utf-8",
     )
-    catalog = source / "repo-tools.yaml"
+    catalog = source / "registry" / "repo-tools.yaml"
     catalog.write_text(
         catalog.read_text(encoding="utf-8")
         + f'  {name}:\n    path: tools/{name}\n    install: "echo {name}"\n',

@@ -109,11 +109,11 @@ HOOK_CATALOG = {
 
 
 def write_hook_repo(root: Path, catalog: dict | None = None) -> Path:
-    """Write repo-hooks.yaml, the catalog, and every file it references under ``root``."""
+    """Write registry/repo-hooks.yaml, the catalog, and every file it references under ``root``."""
 
     catalog = HOOK_CATALOG if catalog is None else catalog
-    root.mkdir(parents=True, exist_ok=True)
-    (root / "repo-hooks.yaml").write_text(
+    (root / "registry").mkdir(parents=True, exist_ok=True)
+    (root / "registry" / "repo-hooks.yaml").write_text(
         f"version: 1\ncatalog: {HOOK_CATALOG_DIR}/catalog.json\n", encoding="utf-8"
     )
     generated = root / HOOK_CATALOG_DIR
@@ -134,8 +134,9 @@ def skill_document(name: str) -> bytes:
 
 def make_repository(root: Path) -> Path:
     root.mkdir()
-    (root / "ai-tools.yaml").write_text(CATALOG, encoding="utf-8")
-    (root / "repo-tools.yaml").write_text(REPO_TOOLS, encoding="utf-8")
+    (root / "registry").mkdir(exist_ok=True)
+    (root / "registry" / "ai-tools.yaml").write_text(CATALOG, encoding="utf-8")
+    (root / "registry" / "repo-tools.yaml").write_text(REPO_TOOLS, encoding="utf-8")
     tool_summaries = {
         "alpha-tool": "Alpha tool summary",
         "beta-tool": "Beta tool summary",

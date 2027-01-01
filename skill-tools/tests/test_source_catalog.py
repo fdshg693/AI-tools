@@ -33,7 +33,8 @@ def _skill(name: str) -> bytes:
 
 def make_repository(root: Path) -> Path:
     root.mkdir()
-    (root / "ai-tools.yaml").write_text(CATALOG, encoding="utf-8")
+    (root / "registry").mkdir()
+    (root / "registry" / "ai-tools.yaml").write_text(CATALOG, encoding="utf-8")
     alpha = root / "plugins" / "one" / "skills" / "alpha"
     alpha.mkdir(parents=True)
     (alpha / "SKILL.md").write_bytes(_skill("alpha"))
@@ -122,7 +123,9 @@ def test_duplicate_short_name_requires_canonical_id(tmp_path: Path) -> None:
 def test_github_catalog_matches_local_catalog(fake_github, tmp_path: Path) -> None:
     root = make_repository(tmp_path / "source")
     local_source = LocalSource(root)
-    paths = local_source.list_files((PurePosixPath("plugins"), PurePosixPath("ai-tools.yaml")))
+    paths = local_source.list_files(
+        (PurePosixPath("plugins"), PurePosixPath("registry/ai-tools.yaml"))
+    )
     fake_github.add("owner/repo", {path.as_posix(): local_source.read_file(path) for path in paths})
     remote = GitHubSource("owner", "repo", "main")
     assert discover_catalog(remote) == discover_catalog(local_source)
@@ -190,7 +193,7 @@ def test_include_rescue_skips_symlinks(tmp_path: Path) -> None:
 
 def test_github_catalog_applies_excludes_and_include_to_tree(fake_github) -> None:
     base = {
-        "ai-tools.yaml": CATALOG.encode(),
+        "registry/ai-tools.yaml": CATALOG.encode(),
         "plugins/one/skills/alpha/SKILL.md": _skill("alpha"),
         "plugins/one/skills/alpha/.env": b"SECRET=tree-only\n",
         "plugins/two/beta/SKILL.md": _skill("beta"),
@@ -215,7 +218,7 @@ def _write_site_overrides(root: Path, body: str) -> None:
 
 
 def _register_alpha_twice(root: Path) -> None:
-    (root / "ai-tools.yaml").write_text(
+    (root / "registry" / "ai-tools.yaml").write_text(
         CATALOG + "      - path: plugins/one/skills/alpha\n        skills_layout: direct\n",
         encoding="utf-8",
     )
@@ -307,8 +310,8 @@ def test_skill_whose_skill_md_is_excluded_is_rejected(tmp_path: Path) -> None:
 
 def test_catalog_without_skills_is_an_empty_tuple(tmp_path: Path) -> None:
     root = tmp_path / "source"
-    root.mkdir()
-    (root / "ai-tools.yaml").write_text(CATALOG, encoding="utf-8")
+    (root / "registry").mkdir(parents=True)
+    (root / "registry" / "ai-tools.yaml").write_text(CATALOG, encoding="utf-8")
     assert discover_catalog(LocalSource(root)) == ()
 
 
@@ -331,7 +334,7 @@ def test_github_source_follows_submodules(fake_github) -> None:
     )
     fake_github.add(
         "owner/repo",
-        {"ai-tools.yaml": CATALOG.encode(), ".gitmodules": gitmodules},
+        {"registry/ai-tools.yaml": CATALOG.encode(), ".gitmodules": gitmodules},
         {"plugins": "plugins-sha", "extra": "extra-sha"},
     )
     fake_github.add(
@@ -362,7 +365,7 @@ def test_github_source_follows_submodules(fake_github) -> None:
 def test_github_source_refuses_unresolvable_submodules(
     fake_github, gitmodules: bytes | None, message: str
 ) -> None:
-    blobs = {"ai-tools.yaml": CATALOG.encode()}
+    blobs = {"registry/ai-tools.yaml": CATALOG.encode()}
     if gitmodules is not None:
         blobs[".gitmodules"] = gitmodules
     fake_github.add("owner/repo", blobs, {"plugins": "sha"})
@@ -763,8 +766,9 @@ def test_local_source_lists_files_inside_checked_out_submodules(tmp_path: Path) 
     root = tmp_path / "umbrella"
     root.mkdir()
     git(root, "init", "-q")
-    (root / "ai-tools.yaml").write_text(CATALOG, encoding="utf-8")
-    git(root, "add", "ai-tools.yaml")
+    (root / "registry").mkdir()
+    (root / "registry" / "ai-tools.yaml").write_text(CATALOG, encoding="utf-8")
+    git(root, "add", "registry/ai-tools.yaml")
     git(root, "submodule", "add", "-q", str(upstream), "plugins")
     (root / "plugins" / "one" / "skills" / "alpha" / "notes.md").write_text("x\n", encoding="utf-8")
 

@@ -90,7 +90,7 @@ def test_invalid_repo_hooks_yaml(
     tmp_path: Path, make_hook_repo, content: str, message: str
 ) -> None:
     root = make_hook_repo(tmp_path / "repo")
-    (root / "repo-hooks.yaml").write_text(content, encoding="utf-8")
+    (root / "registry" / "repo-hooks.yaml").write_text(content, encoding="utf-8")
 
     with pytest.raises(CatalogError, match=message):
         load_hook_catalog(LocalSource(root))
@@ -135,7 +135,8 @@ def test_catalog_validation_is_strict(hook_catalog: dict, mutate, message: str) 
 
 
 @pytest.mark.skipif(
-    not (REPO_ROOT / "repo-hooks.yaml").is_file(), reason="not inside the ai repository"
+    not (REPO_ROOT / "registry" / "repo-hooks.yaml").is_file(),
+    reason="not inside the ai repository",
 )
 def test_repository_catalog_satisfies_the_contract() -> None:
     """The committed agent-tooling catalog is what `skill-tools hooks` reads in practice."""

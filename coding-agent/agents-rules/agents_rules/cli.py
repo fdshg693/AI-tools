@@ -49,7 +49,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--repo-root",
         type=Path,
         default=None,
-        help="走査するリポジトリルート（既定: cwd から親へ .git、次に ai-tools.yaml を探す）",
+        help="走査するリポジトリルート（既定: cwd から親へ .git、次に registry/ai-tools.yaml を探す）",
     )
     parser.add_argument(
         "--output-dir",
@@ -57,7 +57,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "出力先ディレクトリ（--target を1つだけ指定したときのみ）。"
-            "既定: ai-tools.yaml の output_dir、無ければ各ツールの標準位置"
+            "既定: registry/ai-tools.yaml の output_dir、無ければ各ツールの標準位置"
         ),
     )
     parser.add_argument(

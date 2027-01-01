@@ -124,7 +124,8 @@ def test_load_repo_tools_validates_description_paths(tmp_path: Path) -> None:
     root = tmp_path / "source"
     (root / "tools" / "aim").mkdir(parents=True)
     (root / "tools" / "aim" / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
-    (root / "repo-tools.yaml").write_text(
+    (root / "registry").mkdir()
+    (root / "registry" / "repo-tools.yaml").write_text(
         "tools:\n"
         "  aim:\n"
         "    path: tools/aim\n"
@@ -136,7 +137,7 @@ def test_load_repo_tools_validates_description_paths(tmp_path: Path) -> None:
         load_repo_tools(LocalSource(root))
 
     (root / "tools" / "aim" / "README.md").write_text("# aim\n", encoding="utf-8")
-    (root / "repo-tools.yaml").write_text(
+    (root / "registry" / "repo-tools.yaml").write_text(
         "tools:\n"
         "  aim:\n"
         "    path: tools/aim\n"
@@ -150,8 +151,8 @@ def test_load_repo_tools_validates_description_paths(tmp_path: Path) -> None:
 
 def test_load_repo_tools_validates_registered_paths(tmp_path: Path) -> None:
     root = tmp_path / "source"
-    root.mkdir()
-    (root / "repo-tools.yaml").write_text(
+    (root / "registry").mkdir(parents=True)
+    (root / "registry" / "repo-tools.yaml").write_text(
         "tools:\n  aim:\n    path: tools/aim\n    install: x\n", encoding="utf-8"
     )
     with pytest.raises(CatalogError, match="does not exist"):
